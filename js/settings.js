@@ -1,0 +1,82 @@
+// Settings panel and key storage. The key lives only in this browser's
+// localStorage and is handed only to the provider that it belongs to.
+import { getProvider } from "./providers/index.js";
+import { friendlyMessage } from "./providers/errors.js";
+
+const KEY_NAME = "margin.key.gemini";
+
+export function loadKey() {
+  try { return localStorage.getItem(KEY_NAME) || ""; } catch { return ""; }
+}
+function storeKey(key) {
+  try { localStorage.setItem(KEY_NAME, key); return true; } catch { return false; }
+}
+function removeKey() {
+  try { localStorage.removeItem(KEY_NAME); } catch { /* nothing stored */ }
+}
+
+export function initSettings() {
+  const $ = (id) => document.getElementById(id);
+  const dialog = $("settingsDialog");
+  const input = $("keyInput");
+  const status = $("settingsStatus");
+  const testBtn = $("testKey");
+  let testing = null;
+
+  function say(text, tone = "") {
+    status.textContent = text;
+    status.className = "status" + (tone ? " " + tone : "");
+  }
+
+  function save() {
+    const key = input.value.trim();
+    if (!key) { say("Paste your key into the box first.", "bad"); return false; }
+    if (!storeKey(key)) {
+      say("This browser wouldn't save the key. Private browsing can cause this.", "bad");
+      return false;
+    }
+    return true;
+  }
+
+  function open() {
+    input.value = loadKey();
+    input.type = "password";
+    $("showKey").checked = false;
+    say(input.value ? "A key is saved in this browser." : "No key saved yet.");
+    dialog.showModal();
+    input.focus();
+  }
+
+  $("settingsBtn").addEventListener("click", open);
+  $("showKey").addEventListener("change", (e) => {
+    input.type = e.target.checked ? "text" : "password";
+  });
+  $("saveKey").addEventListener("click", () => {
+    if (save()) say("Key saved in this browser.", "ok");
+  });
+  $("removeKey").addEventListener("click", () => {
+    removeKey();
+    input.value = "";
+    say("Key removed from this browser.");
+  });
+  testBtn.addEventListener("click", async () => {
+    const key = input.value.trim();
+    if (!key) { say("Paste your key into the box first.", "bad"); return; }
+    const provider = getProvider();
+    testing?.abort();
+    testing = new AbortController();
+    testBtn.disabled = true;
+    say("Testing the key…");
+    try {
+      await provider.testKey(key, testing.signal);
+      say(save() ? "This key works. It has been saved." : status.textContent, "ok");
+    } catch (err) {
+      if (err?.name !== "AbortError") say(friendlyMessage(err, provider.name), "bad");
+    } finally {
+      testBtn.disabled = false;
+    }
+  });
+  dialog.addEventListener("close", () => testing?.abort());
+
+  return { open };
+}

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Margin</title>
+  <link rel="icon" href="data:,">
+
+  <!-- Library versions are pinned here and nowhere else. -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/web/pdf_viewer.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "pdfjs": "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.min.mjs",
+      "pdfjs-worker": "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.min.mjs",
+      "pdfjs-viewer": "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/web/pdf_viewer.mjs",
+      "katex": "https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.mjs",
+      "katex-auto-render": "https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/contrib/auto-render.mjs"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header class="toolbar">
+    <span class="brand">Margin</span>
+    <label class="btn" for="fileInput">Open PDF</label>
+    <input id="fileInput" class="visually-hidden" type="file" accept="application/pdf,.pdf">
+
+    <div class="toolbar-group" id="docControls" hidden>
+      <button class="btn icon" id="zoomOut" type="button" aria-label="Zoom out">−</button>
+      <span id="zoomLevel" class="readout" aria-live="polite">100%</span>
+      <button class="btn icon" id="zoomIn" type="button" aria-label="Zoom in">+</button>
+      <button class="btn" id="zoomFit" type="button">Fit width</button>
+      <span id="pageInfo" class="readout"></span>
+    </div>
+
+    <span class="spacer"></span>
+    <span id="mockBadge" class="badge" hidden>Practice mode: sample answers, no key needed</span>
+    <button class="btn" id="settingsBtn" type="button">Settings</button>
+  </header>
+
+  <main>
+    <div id="viewerContainer" tabindex="0">
+      <div id="viewer" class="pdfViewer"></div>
+    </div>
+
+    <section id="emptyState" class="empty">
+      <h1>Open a PDF to start</h1>
+      <p>Drop a PDF anywhere on this page, or choose one from your device.</p>
+      <label class="btn primary" for="fileInput">Choose a PDF</label>
+      <p class="hint">Then highlight any passage and press <strong>Explain</strong>.</p>
+      <p id="openError" class="error" role="alert" hidden></p>
+    </section>
+
+    <div id="dropHint" aria-hidden="true">Drop the PDF to open it</div>
+    <p id="loadError" class="error load-error" role="alert" hidden>
+      Margin couldn't load some of its parts. Check your internet connection, then reload this page.
+    </p>
+  </main>
+
+  <dialog id="settingsDialog" aria-labelledby="settingsTitle">
+    <form method="dialog" id="settingsForm">
+      <h2 id="settingsTitle">Settings</h2>
+      <label for="keyInput">Google Gemini key (free)</label>
+      <input id="keyInput" type="password" autocomplete="off" spellcheck="false"
+             placeholder="Paste your key here">
+      <label class="check"><input id="showKey" type="checkbox"> Show key</label>
+      <p class="hint">
+        Get a free key at
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.
+        Your key is kept only in this browser and is sent only to Google.
+      </p>
+      <p id="settingsStatus" class="status" role="status"></p>
+      <div class="row">
+        <button class="btn primary" id="saveKey" type="button">Save key</button>
+        <button class="btn" id="testKey" type="button">Test key</button>
+        <button class="btn" id="removeKey" type="button">Remove key</button>
+        <span class="spacer"></span>
+        <button class="btn" id="closeSettings" type="submit">Close</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    // If any part of the app fails to download, say so in plain words.
+    window.addEventListener("error", function (e) {
+      if (e.target && e.target.tagName === "SCRIPT") {
+        document.getElementById("loadError").hidden = false;
+      }
+    }, true);
+  </script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
