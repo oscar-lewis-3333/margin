@@ -4,6 +4,7 @@ import { getProvider } from "./providers/index.js";
 import { friendlyMessage } from "./providers/errors.js";
 
 const KEY_NAME = "margin.key.gemini";
+const AUTO_NAME = "margin.autoExplain";
 
 export function loadKey() {
   try { return localStorage.getItem(KEY_NAME) || ""; } catch { return ""; }
@@ -13,6 +14,12 @@ function storeKey(key) {
 }
 function removeKey() {
   try { localStorage.removeItem(KEY_NAME); } catch { /* nothing stored */ }
+}
+
+// Automatic (the default): an explanation starts when a highlight is finished.
+// Manual: the highlight waits in the panel for a click on "Explain".
+export function isAutoExplain() {
+  try { return localStorage.getItem(AUTO_NAME) !== "0"; } catch { return true; }
 }
 
 export function initSettings() {
@@ -42,6 +49,7 @@ export function initSettings() {
     input.value = loadKey();
     input.type = "password";
     $("showKey").checked = false;
+    $("autoExplain").checked = isAutoExplain();
     say(input.value ? "A key is saved in this browser." : "No key saved yet.");
     dialog.showModal();
     input.focus();
@@ -50,6 +58,9 @@ export function initSettings() {
   $("settingsBtn").addEventListener("click", open);
   $("showKey").addEventListener("change", (e) => {
     input.type = e.target.checked ? "text" : "password";
+  });
+  $("autoExplain").addEventListener("change", (e) => {
+    try { localStorage.setItem(AUTO_NAME, e.target.checked ? "1" : "0"); } catch { /* not kept */ }
   });
   $("saveKey").addEventListener("click", () => {
     if (save()) say("Key saved in this browser.", "ok");

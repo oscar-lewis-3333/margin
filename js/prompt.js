@@ -8,12 +8,13 @@ const INSTRUCTION =
   "Put inline maths between single dollar signs and displayed maths between " +
   "double dollar signs. Otherwise reply in plain text with no Markdown.";
 
+// pageText may be empty (the hidden ?context=off test switch).
 export function buildRequest({ highlight, pageText }) {
-  const user =
-    "Text of the page the passage is on (extracted from a PDF, so symbols and " +
-    "formulas may be garbled):\n" +
-    "<page>\n" + pageText.trim() + "\n</page>\n\n" +
-    "Highlighted passage:\n" +
-    "<highlight>\n" + highlight.trim() + "\n</highlight>";
+  const page = pageText.trim()
+    ? "Text of the page the passage is on (extracted from a PDF, so symbols and " +
+      "formulas may be garbled):\n" +
+      "<page>\n" + pageText.trim() + "\n</page>\n\n"
+    : "";
+  const user = page + "Highlighted passage:\n<highlight>\n" + highlight.trim() + "\n</highlight>";
   return { system: INSTRUCTION, user };
 }

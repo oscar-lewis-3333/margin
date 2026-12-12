@@ -36,28 +36,49 @@
       <span id="pageInfo" class="readout"></span>
     </div>
 
+    <span id="toolbarError" class="error" role="alert" hidden></span>
     <span class="spacer"></span>
     <span id="mockBadge" class="badge" hidden>Practice mode: sample answers, no key needed</span>
+    <button class="btn" id="sidebarToggle" type="button" aria-controls="sidebar" aria-expanded="true">Hide panel</button>
     <button class="btn" id="settingsBtn" type="button">Settings</button>
   </header>
 
   <main>
-    <div id="viewerContainer" tabindex="0">
-      <div id="viewer" class="pdfViewer"></div>
+    <div id="viewerPane">
+      <div id="viewerContainer" tabindex="0">
+        <div id="viewer" class="pdfViewer"></div>
+      </div>
+
+      <section id="emptyState" class="empty">
+        <h1>Open a PDF to start</h1>
+        <p>Drop a PDF anywhere on this page, or choose one from your device.</p>
+        <label class="btn primary" for="fileInput">Choose a PDF</label>
+        <p class="hint">Then highlight any passage. Its explanation appears in the panel on the right.</p>
+        <p id="openError" class="error" role="alert" hidden></p>
+      </section>
+
+      <p id="loadError" class="error load-error" role="alert" hidden>
+        Margin couldn't load some of its parts. Check your internet connection, then reload this page.
+      </p>
     </div>
 
-    <section id="emptyState" class="empty">
-      <h1>Open a PDF to start</h1>
-      <p>Drop a PDF anywhere on this page, or choose one from your device.</p>
-      <label class="btn primary" for="fileInput">Choose a PDF</label>
-      <p class="hint">Then highlight any passage and press <strong>Explain</strong>.</p>
-      <p id="openError" class="error" role="alert" hidden></p>
-    </section>
+    <div id="sidebarHandle" role="separator" aria-orientation="vertical" tabindex="0"
+         aria-label="Resize the explanations panel" title="Drag to resize"></div>
+
+    <aside id="sidebar" aria-label="Explanations">
+      <div class="sidebar-head">
+        <h2>Explanations</h2>
+        <span class="spacer"></span>
+        <button class="btn icon plain" id="sidebarClose" type="button" aria-label="Hide the explanations panel">×</button>
+      </div>
+      <div id="pending" class="pending" hidden></div>
+      <p id="sidebarEmpty" class="hint sidebar-empty">
+        Highlight a passage in the PDF and its explanation appears here.
+      </p>
+      <div id="cards"></div>
+    </aside>
 
     <div id="dropHint" aria-hidden="true">Drop the PDF to open it</div>
-    <p id="loadError" class="error load-error" role="alert" hidden>
-      Margin couldn't load some of its parts. Check your internet connection, then reload this page.
-    </p>
   </main>
 
   <dialog id="settingsDialog" aria-labelledby="settingsTitle">
@@ -73,6 +94,9 @@
         Your key is kept only in this browser and is sent only to Google.
       </p>
       <p id="settingsStatus" class="status" role="status"></p>
+      <label class="check"><input id="autoExplain" type="checkbox" checked>
+        Explain automatically when I highlight text</label>
+      <p class="hint">When this is off, a highlight waits in the panel until you press Explain.</p>
       <div class="row">
         <button class="btn primary" id="saveKey" type="button">Save key</button>
         <button class="btn" id="testKey" type="button">Test key</button>

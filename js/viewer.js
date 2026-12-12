@@ -29,13 +29,17 @@ export function createViewer(container, { onScale, onPage } = {}) {
   eventBus.on("scalechanging", (e) => onScale?.(e.scale));
   eventBus.on("pagechanging", (e) => onPage?.(e.pageNumber, pdfViewer.pagesCount));
 
-  // Keep "fit width" fitting when the window changes size.
-  window.addEventListener("resize", () => {
-    const value = pdfViewer.currentScaleValue;
-    if (doc && (value === "page-width" || value === "auto" || value === "page-fit")) {
-      pdfViewer.currentScaleValue = value;
-    }
-  });
+  // Keep "fit width" fitting when the window or the side panel changes size.
+  let refitTimer = null;
+  new ResizeObserver(() => {
+    clearTimeout(refitTimer);
+    refitTimer = setTimeout(() => {
+      const value = pdfViewer.currentScaleValue;
+      if (doc && (value === "page-width" || value === "auto" || value === "page-fit")) {
+        pdfViewer.currentScaleValue = value;
+      }
+    }, 120);
+  }).observe(container);
 
   // data: ArrayBuffer of the PDF file. Throws an Error with a plain-English message.
   async function open(data) {
@@ -103,9 +107,34 @@ export function createViewer(container, { onScale, onPage } = {}) {
     pdfViewer.currentScaleValue = String(Math.round(next * 100) / 100);
   }
 
+  // Scroll to a passage and flash it. anchor: { page, marks: [{x, y, w, h}] }
+  // with positions as fractions of the page, so it works at any zoom.
+  function showPassage(anchor) {
+    const pageEl = container.querySelector(`.page[data-page-number="${anchor.page}"]`);
+    if (!pageEl || !anchor.marks.length) return;
+    const pageBox = pageEl.getBoundingClientRect();
+    const boxTop = container.getBoundingClientRect().top;
+    const top = Math.min(...anchor.marks.map((m) => m.y));
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    container.scrollTo({
+      top: container.scrollTop + (pageBox.top - boxTop) + top * pageBox.height - container.clientHeight / 3,
+      behavior: still ? "auto" : "smooth",
+    });
+    for (const old of container.querySelectorAll(".passage-flash")) old.remove();
+    for (const m of anchor.marks) {
+      const mark = document.createElement("div");
+      mark.className = "passage-flash";
+      mark.style.cssText =
+        `left:${m.x * 100}%;top:${m.y * 100}%;width:${m.w * 100}%;height:${m.h * 100}%`;
+      pageEl.append(mark);
+      setTimeout(() => mark.remove(), 2200);
+    }
+  }
+
   return {
     open,
     getPagesText,
+    showPassage,
     zoomIn: () => zoomBy(ZOOM_STEP),
     zoomOut: () => zoomBy(1 / ZOOM_STEP),
     fitWidth: () => { if (doc) pdfViewer.currentScaleValue = "page-width"; },

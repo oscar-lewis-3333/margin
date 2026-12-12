@@ -8,18 +8,42 @@ JavaScript modules, no backend and no build step.
 
 | # | Part | Status |
 |---|------|--------|
-| 1 | Highlight and explain | Built and self-tested with the practice provider. Waiting for the owner's test with a real Gemini key. |
+| 1 | Highlight and explain | First version tested by the owner with a real key (worked, too slow). Revision built and self-tested with the practice provider; waiting for the owner's real-key test. |
 | 2 | Understands maths and the whole document | Not started |
-| 3 | Any provider, free or paid | Not started |
+| 3 | Any provider, free or paid | Not started (Gemini streaming already done in the Part 1 revision) |
 | 4 | Anyone can start in a minute | Not started |
 | 5 | Keeps your work | Not started |
 | 6 | Public release | Not started |
+
+### Additions agreed on 2026-12-12
+
+Part 2 also includes:
+- Box selection: a "drag a box" mode beside text highlighting that sends the
+  region as an image, for equations, figures and scanned PDFs.
+- Free-tier size limits: check the current limits for the model in use, trim
+  document context to fit, and show a plain message if a document is too large.
+- The 5-second target still applies with images and document context. Report
+  timings; if full context cannot meet it, propose what to trim.
+- Preload the KaTeX fonts so the first answer does not flash blank.
+
+Part 4 also includes:
+- Make the app installable from the browser: web app manifest, icons, and a
+  service worker so the app shell loads offline.
+
+Part 6 also includes:
+- A Tauri wrapper producing Mac and Windows installers, built by GitHub
+  Actions and published on GitHub Releases. The web app stays plain files with
+  no build step; only the wrapper has one.
+- The builds are unsigned (accepted). The README explains in plain steps how
+  to open the app past the operating-system warning on Mac and on Windows.
 
 ## How to run it
 
 From this folder: `python3 -m http.server 8765`, then open
 <http://localhost:8765/>. Add `?mock=1` to the address for practice mode
-(sample answers, no key, no network).
+(sample answers, no key, no network). Add `?timing=1` to show time to
+first words and total time on each card, and `?context=off` to send the
+highlight without the page text (for comparing speed).
 
 ## Decisions
 
@@ -58,10 +82,47 @@ Part 1
 13. **Zoom** is by the toolbar buttons (and "Fit width"). Pinch and
     Ctrl-scroll zoom are not built.
 
+Part 1 revision (2026-12-12). These replace decisions 4, 5, 9 (in part) and 12.
+
+14. **Models.** Normal answers use `gemini-3.5-flash-lite`, which Google's
+    "choosing a model" page lists as its fastest and which is free. Thinking is
+    set to `MINIMAL`, the lowest it allows ("near-off"; fully off is not
+    offered). "Think harder" uses `gemini-4-hydrogen`, the strongest model on
+    the free tier, with thinking `HIGH`. Both are constants in
+    `js/providers/gemini.js`.
+15. **Streaming.** Replies come from `streamGenerateContent?alt=sse` and are
+    drawn as they arrive.
+16. **Thinking-setting fallback.** If Google rejects the thinking setting, the
+    request is sent once more without it, so a documentation change cannot
+    break every answer.
+17. **Side panel.** Replaces the Explain button and popover. Open by default on
+    wide screens; width and open/closed state are remembered in the browser.
+    On screens under 760 px it starts closed and slides over the page when an
+    explanation starts. A closed panel reopens when a new explanation starts.
+18. **Automatic start.** Half a second after the selection stops changing and
+    the mouse button is up, for highlights of three words or more. One- and
+    two-word highlights show the manual "Explain" action instead, so a slip of
+    the mouse does not spend a request.
+19. **Cancelling.** Only one request runs at a time. A new selection (or
+    opening another PDF) cancels it: a card with no finished answer is
+    removed; a card waiting on "Think harder" keeps the answer it had.
+20. **Think harder.** The old answer stays on the card until the first words
+    of the deeper one arrive. A card that already has the deeper answer no
+    longer offers the action.
+21. **Card click.** Scrolls the PDF to the passage and flashes it for two
+    seconds. Lasting highlight marks belong to Part 5.
+22. **Same passage twice.** Re-selecting a passage after clicking elsewhere
+    asks again and makes a new card. Caching is Part 5.
+23. **Retired file.** `js/popover.js` was moved to
+    `~/Desktop/python/_to_delete/2026-12-12_margin/` (the workspace rule is
+    never to delete).
+
 ## Known gaps and risks
 
-- No real Gemini answer has been seen yet (no key). The request format follows
-  the documentation, and a made-up key is rejected as expected from a browser.
+- The revision's real-key speed is unmeasured (no key here). `?timing=1`
+  shows it on each card. Google publishes no free-tier requests-per-minute
+  figure for these models in its docs; automatic explanations use more
+  requests than the button did.
 - Google's documentation advises against keys in browser apps. That warning
   is about a developer's own key shipped to every visitor. Here each user's
   own key stays in their own browser. Worth one line in the Part 4 privacy
