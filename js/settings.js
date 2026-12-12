@@ -50,6 +50,7 @@ export function initSettings() {
     input.type = "password";
     $("showKey").checked = false;
     $("autoExplain").checked = isAutoExplain();
+    $("appVersion").textContent = "Margin version " + (window.MARGIN_VERSION || "unknown");
     say(input.value ? "A key is saved in this browser." : "No key saved yet.");
     dialog.showModal();
     input.focus();

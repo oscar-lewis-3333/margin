@@ -24,7 +24,7 @@ function splitParagraphs(text) {
   const blocks = [];
   let current = "";
   let inDisplay = false;
-  for (const line of text.trim().split("\n")) {
+  for (const line of String(text ?? "").trim().split("\n")) {
     const marks = (line.match(/\$\$/g) || []).length;
     if (line.trim() === "" && !inDisplay) {
       if (current.trim()) blocks.push(current.trim());

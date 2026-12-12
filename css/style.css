@@ -298,3 +298,5 @@ dialog input[type="password"], dialog input[type="text"] {
 .status { min-height: 1.45em; margin: 8px 0; }
 .status.ok { color: var(--ok); }
 .status.bad { color: var(--danger); }
+
+.version { margin: 12px 0 0; font-size: 12px; }

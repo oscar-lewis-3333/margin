@@ -5,6 +5,7 @@
 //   errors    { error: { code, status, message, details[].reason } }
 // The API answers browser (CORS) requests and accepts the key in a header.
 import { ProviderError } from "./errors.js";
+import { sseEvents } from "./sse.js";
 
 // Fast: Google's "fastest" free model; MINIMAL is the lowest thinking it allows.
 // Deep: the strongest model on the free tier, with thinking on.
@@ -13,10 +14,11 @@ const MODELS = {
   deep: { id: "gemini-4-hydrogen", thinkingLevel: "HIGH" },
 };
 const BASE = "https://generativelanguage.googleapis.com/v1beta/models/";
+const BLOCKED = ["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"];
 
-async function post(model, body, key, signal) {
+async function post(address, body, key, signal) {
   try {
-    return await fetch(`${BASE}${model}:streamGenerateContent?alt=sse`, {
+    return await fetch(BASE + address, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify(body),
@@ -28,43 +30,51 @@ async function post(model, body, key, signal) {
   }
 }
 
-// onText(delta) is called as each piece of the reply arrives.
-// Returns { text, model } when the reply is complete.
-async function explain({ system, user, key, signal, deep = false, onText }) {
-  const { id: model, thinkingLevel } = deep ? MODELS.deep : MODELS.fast;
-  const body = {
-    contents: [{ role: "user", parts: [{ text: user }] }],
-    generationConfig: { thinkingConfig: { thinkingLevel } },
-  };
-  if (system) body.systemInstruction = { parts: [{ text: system }] };
-
-  let res = await post(model, body, key, signal);
-  if (!res.ok) {
-    let error = await readError(res);
-    // If Google ever refuses the thinking setting, ask again without it
-    // rather than failing: the model's own default still gives an answer.
-    if (res.status === 400 && /thinking/i.test(error?.message || "")) {
-      delete body.generationConfig;
-      res = await post(model, body, key, signal);
-      if (!res.ok) error = await readError(res);
-    }
-    if (!res.ok) throw classify(res.status, error);
+// Sends the request. If Google refuses the thinking setting, asks once more
+// without it rather than failing: the model's own default still gives an answer.
+async function send(address, body, key, signal, info) {
+  let res = await post(address, body, key, signal);
+  if (res.ok) return res;
+  let error = await readError(res);
+  if (res.status === 400 && body.generationConfig && /thinking/i.test(error?.message || "")) {
+    delete body.generationConfig;
+    info.thinkingRetry = true;
+    info.thinking = "model default (setting refused)";
+    res = await post(address, body, key, signal);
+    if (res.ok) return res;
+    error = await readError(res);
   }
+  throw classify(res.status, error);
+}
 
+// Text of one reply object (a whole reply, or one streamed piece of it).
+function readChunk(chunk, state) {
+  if (chunk.error) throw classify(chunk.error.code || 500, chunk.error);
+  if (chunk.promptFeedback?.blockReason) {
+    throw new ProviderError("blocked", `blockReason ${chunk.promptFeedback.blockReason}`);
+  }
+  const candidate = chunk.candidates?.[0];
+  if (candidate?.finishReason) state.finishReason = candidate.finishReason;
+  return (candidate?.content?.parts || [])
+    .filter((p) => typeof p.text === "string" && !p.thought)
+    .map((p) => p.text)
+    .join("");
+}
+
+// Marks "this browser could not read the stream": the caller then falls back.
+class StreamUnreadable extends Error {}
+
+async function viaStream(model, body, key, signal, info, state, onText) {
+  const res = await send(`${model}:streamGenerateContent?alt=sse`, body, key, signal, info);
+  if (!res.body || typeof res.body.getReader !== "function") {
+    throw new StreamUnreadable("this browser gives no readable stream");
+  }
   let text = "";
-  let finishReason = "none";
+  let events = 0;
   try {
     for await (const chunk of sseEvents(res.body)) {
-      if (chunk.error) throw classify(chunk.error.code || 500, chunk.error);
-      if (chunk.promptFeedback?.blockReason) {
-        throw new ProviderError("blocked", `blockReason ${chunk.promptFeedback.blockReason}`);
-      }
-      const candidate = chunk.candidates?.[0];
-      if (candidate?.finishReason) finishReason = candidate.finishReason;
-      const delta = (candidate?.content?.parts || [])
-        .filter((p) => typeof p.text === "string" && !p.thought)
-        .map((p) => p.text)
-        .join("");
+      events++;
+      const delta = readChunk(chunk, state);
       if (delta) {
         text += delta;
         onText?.(delta);
@@ -72,39 +82,52 @@ async function explain({ system, user, key, signal, deep = false, onText }) {
     }
   } catch (err) {
     if (err?.name === "AbortError" || err instanceof ProviderError) throw err;
+    if (!text) throw new StreamUnreadable(String(err?.message || err));
     throw new ProviderError("network", "connection lost while reading the reply: " + (err?.message || err));
+  }
+  if (!events) throw new StreamUnreadable("the stream ended without any readable piece");
+  return text;
+}
+
+async function viaPlain(model, body, key, signal, info, state) {
+  const res = await send(`${model}:generateContent`, body, key, signal, info);
+  let data;
+  try { data = await res.json(); } catch (err) {
+    throw new ProviderError("unknown", "reply was not readable: " + (err?.message || err));
+  }
+  return readChunk(data, state);
+}
+
+// onText(delta) is called as each piece of the reply arrives.
+// Returns { text, model, thinking, streamed, thinkingRetry, fallbackReason }.
+async function explain({ system, user, key, signal, deep = false, onText }) {
+  const { id: model, thinkingLevel } = deep ? MODELS.deep : MODELS.fast;
+  const body = {
+    contents: [{ role: "user", parts: [{ text: user }] }],
+    generationConfig: { thinkingConfig: { thinkingLevel } },
+  };
+  if (system) body.systemInstruction = { parts: [{ text: system }] };
+  const info = { model, thinking: thinkingLevel, streamed: true, thinkingRetry: false, fallbackReason: "" };
+  const state = { finishReason: "none" };
+
+  let text;
+  try {
+    text = await viaStream(model, body, key, signal, info, state, onText);
+  } catch (err) {
+    if (!(err instanceof StreamUnreadable)) throw err;
+    // The stream could not be read here: ask again the ordinary way, so the
+    // answer still appears (all at once instead of word by word).
+    info.streamed = false;
+    info.fallbackReason = err.message;
+    text = await viaPlain(model, body, key, signal, info, state);
+    if (text) onText?.(text);
   }
 
   if (!text.trim()) {
-    const blocked = ["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"].includes(finishReason);
-    throw new ProviderError(blocked ? "blocked" : "empty", `finishReason ${finishReason}`);
+    const kind = BLOCKED.includes(state.finishReason) ? "blocked" : "empty";
+    throw new ProviderError(kind, `finishReason ${state.finishReason}`);
   }
-  return { text: text.trim(), model };
-}
-
-// Reads a "text/event-stream" body and yields each event's JSON.
-async function* sseEvents(stream) {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  const parse = (block) => {
-    const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("");
-    if (!data || data === "[DONE]") return null;
-    try { return JSON.parse(data); } catch { return null; }
-  };
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
-    let cut;
-    while ((cut = buffer.indexOf("\n\n")) >= 0) {
-      const event = parse(buffer.slice(0, cut));
-      buffer = buffer.slice(cut + 2);
-      if (event) yield event;
-    }
-  }
-  const last = parse(buffer);
-  if (last) yield last;
+  return { text: text.trim(), ...info };
 }
 
 // Google sends refusals as plain JSON, even on the streaming address.

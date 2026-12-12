@@ -8,7 +8,7 @@ JavaScript modules, no backend and no build step.
 
 | # | Part | Status |
 |---|------|--------|
-| 1 | Highlight and explain | First version tested by the owner with a real key (worked, too slow). Revision built and self-tested with the practice provider; waiting for the owner's real-key test. |
+| 1 | Highlight and explain | First version tested by the owner with a real key (worked, too slow). Revision met the speed target in Chrome with a real key (1.1 s / 1.4 s) but failed in Safari; fixed (stale cached scripts) and verified in Chrome and WebKit. Waiting for the owner's Safari retest. |
 | 2 | Understands maths and the whole document | Not started |
 | 3 | Any provider, free or paid | Not started (Gemini streaming already done in the Part 1 revision) |
 | 4 | Anyone can start in a minute | Not started |
@@ -116,6 +116,30 @@ Part 1 revision (2026-12-12). These replace decisions 4, 5, 9 (in part) and 12.
 23. **Retired file.** `js/popover.js` was moved to
     `~/Desktop/python/_to_delete/2026-12-12_margin/` (the workspace rule is
     never to delete).
+
+Safari fix (2026-12-12)
+
+24. **Versioned file addresses.** `index.html` holds one constant,
+    `MARGIN_VERSION`, and builds the import map from it, so every script and
+    the stylesheet load as `file?v=<version>`. Cause: on reload Safari/WebKit
+    re-fetched `index.html` but reused every cached script without asking the
+    server, which ran new page code against an old Gemini file. **Release
+    step: change `MARGIN_VERSION` whenever any file changes, and add any new
+    `.js` file to `APP_FILES` in `index.html`.**
+25. **Non-streamed fallback.** If the streamed reply cannot be read (no
+    readable stream, a read error before any text, or a stream with no
+    readable piece), the same question is sent once to `generateContent` and
+    the answer is shown all at once.
+26. **Timing line** (`?timing=1`) also shows the thinking setting sent,
+    streamed or fallback (with the reason), whether the thinking-setting
+    retry happened, and the app version. Settings shows the app version too.
+27. **Testing.** Every part is verified in Chrome and in WebKit before it is
+    reported. The test tool (Playwright with its WebKit build) is kept outside
+    the project folder, so the app still has no dependencies beyond PDF.js and
+    KaTeX. Safari itself cannot be driven here without switching on its
+    "Allow remote automation" setting, which is the owner's to change.
+28. **File chosen early.** A PDF picked before the app has finished loading is
+    opened once loading completes.
 
 ## Known gaps and risks
 

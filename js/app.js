@@ -59,6 +59,9 @@ $("fileInput").addEventListener("change", (e) => {
   e.target.value = ""; // so choosing the same file again still works
 });
 
+// A file chosen while the app was still loading is opened now.
+if ($("fileInput").files[0]) openFile($("fileInput").files[0]);
+
 // Drag and drop anywhere on the page.
 let dragDepth = 0;
 const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
@@ -249,16 +252,25 @@ async function ask(entry, deep) {
     });
     if (ctrl.signal.aborted) return;
     const done = performance.now();
+    if (typeof result?.text !== "string" || !result.text) throw new Error("the provider returned no text");
     entry.answer = result.text;
     entry.deep = deep;
     card.setText(result.text);
     card.setStatus(deep ? "Deeper answer" : "");
     card.setActions(cardActions(entry));
     if (SHOW_TIMING) {
-      card.setTiming(
-        `First words ${seconds((firstAt ?? done) - started)} · full answer ${seconds(done - started)}` +
-        ` · ${result.model} · ${(system.length + user.length).toLocaleString("en")} characters sent`,
-      );
+      card.setTiming([
+        `First words ${seconds((firstAt ?? done) - started)}`,
+        `full answer ${seconds(done - started)}`,
+        result.model ?? "model not reported",
+        `thinking ${result.thinking ?? "not reported"}`,
+        result.streamed === false
+          ? `not streamed (fallback: ${result.fallbackReason || "stream unreadable"})`
+          : "streamed",
+        `thinking retry: ${result.thinkingRetry ? "yes" : "no"}`,
+        `${(system.length + user.length).toLocaleString("en")} characters sent`,
+        `app ${window.MARGIN_VERSION || "version unknown"}`,
+      ].join(" · "));
     }
   } catch (err) {
     if (ctrl.signal.aborted || err?.name === "AbortError") return;
@@ -274,3 +286,6 @@ async function ask(entry, deep) {
     if (active?.ctrl === ctrl) active = null;
   }
 }
+
+// Everything is wired up (tests wait for this).
+document.documentElement.dataset.ready = "1";

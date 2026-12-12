@@ -47,7 +47,13 @@ export function createMock(mode) {
         await wait(30, signal);
         onText?.(pieces.slice(i, i + 3).join(""));
       }
-      return { text: reply, model: deep ? "practice-deep" : "practice-fast" };
+      return {
+        text: reply,
+        model: deep ? "practice-deep" : "practice-fast",
+        thinking: deep ? "HIGH" : "MINIMAL",
+        streamed: true,
+        thinkingRetry: false,
+      };
     },
     async testKey(key, signal) {
       await wait(300, signal);
