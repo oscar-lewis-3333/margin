@@ -3,9 +3,11 @@ import { createViewer, pageInnerBox } from "./viewer.js";
 import { createSidebar } from "./sidebar.js";
 import { createBoxSelect } from "./boxselect.js";
 import { createDocText } from "./doctext.js";
-import { buildContext, CONTEXT_BUDGET_CHARS } from "./context.js";
+import { buildContext } from "./context.js";
 import { buildRequest, MODES } from "./prompt.js";
-import { getProvider, isMock, variant } from "./providers/index.js";
+import { getProvider, isMock } from "./providers/index.js";
+import { testing } from "./testing.js";
+import { runCompare } from "./compare.js";
 import { friendlyMessage } from "./providers/errors.js";
 import { initSettings, loadKey, isAutoExplain, readerLevel, currentMode, setMode } from "./settings.js";
 
@@ -13,17 +15,8 @@ const $ = (id) => document.getElementById(id);
 const container = $("viewerContainer");
 const viewerEl = $("viewer");
 
-// Hidden switches for testing, set in the address:
-//   ?timing=1      show timings and what was sent on each card
-//   ?context=off   send the lines only; ?context=page sends just their page
-//   ?budget=N      treat documents longer than N characters as "long"
-//   ?image=off     do not send a picture with highlighted text
-//   ?try=NAME      use another model/thinking setting (see providers/gemini.js)
-const params = new URLSearchParams(location.search);
-const SHOW_TIMING = params.get("timing") === "1";
-const CONTEXT_SCOPE = { off: "off", page: "page" }[params.get("context")] || "auto";
-const CONTEXT_BUDGET = Number(params.get("budget")) || CONTEXT_BUDGET_CHARS;
-const SEND_IMAGE = params.get("image") !== "off";
+// Development switches (timing, model, picture, earlier text) live in
+// Settings > Testing; see testing.js.
 
 const SETTLE_MS = 500; // how long a selection must stay unchanged
 const MIN_WORDS = 3;   // shorter highlights wait for a click on "Explain"
@@ -82,8 +75,8 @@ function startReading() {
   });
 }
 
-// With ?timing=1 the document index can be inspected from the browser console.
-if (SHOW_TIMING) window.marginDebug = { doc: () => docText };
+// The document index can be inspected from the browser console.
+window.marginDebug = { doc: () => docText };
 
 $("fileInput").addEventListener("change", (e) => {
   const file = e.target.files[0];
@@ -238,7 +231,7 @@ function startCard(selection) {
   const mode = currentMode();
   const entry = { selection, mode, answer: "", deep: false, card: null, image: Promise.resolve(null) };
   // The picture is taken once, now, and reused by "Think harder" and retries.
-  if (selection.region && (selection.box || SEND_IMAGE)) {
+  if (selection.region && (selection.box || testing.sendPicture())) {
     entry.image = viewer.captureRegion(selection.anchor.page, selection.region).catch(() => null);
   }
   entry.card = sidebar.addCard({
@@ -264,8 +257,72 @@ function cancelActive() {
 }
 
 function cardActions(entry) {
-  if (entry.deep || !entry.answer) return [];
-  return [{ label: "Think harder (slower)", run: () => ask(entry, true) }];
+  const list = [];
+  if (!entry.deep && entry.answer) list.push({ label: "Think harder (slower)", run: () => ask(entry, true) });
+  if (testing.showTiming()) list.push({ label: "Compare models", run: () => compare(entry) });
+  return list;
+}
+
+// Everything that is sent for one card: the picture, the earlier text, the request.
+async function prepare(entry) {
+  const { selection } = entry;
+  const image = await entry.image;
+  const context = await buildContext(docText, {
+    page: selection.firstPage,
+    linesText: selection.text,
+    wholePage: selection.box,
+    scope: testing.contextScope(),
+    budget: testing.budget(),
+  });
+  const { system, user } = buildRequest({
+    mode: entry.mode,
+    reader: readerLevel(),
+    lines: selection.text,
+    earlier: context.earlier,
+    cited: context.cited,
+    hasImage: !!image,
+  });
+  const sent = [
+    `${(system.length + user.length).toLocaleString("en")} characters sent`,
+    `context ${context.kind} (${context.earlier.length.toLocaleString("en")} characters, ${context.cited.length} cited results)`,
+    image ? `image ${image.width}×${image.height}, ${Math.round(image.base64.length * 0.75 / 1024)} kB` : "no image",
+    `mode ${entry.mode}`,
+  ];
+  return { system, user, image, context, sent };
+}
+
+// Development: the same question to every model option, one after another.
+async function compare(entry) {
+  cancelActive();
+  const provider = getProvider();
+  const key = loadKey();
+  const { card, selection } = entry;
+  const area = card.compareArea();
+  if (provider.needsKey && !key) {
+    area.hidden = false;
+    area.textContent = `Add your ${provider.name} key in Settings first.`;
+    return;
+  }
+  const ctrl = new AbortController();
+  active = { ctrl, undo: () => {} }; // answers already gathered stay on the card
+  try {
+    const { system, user, image, sent } = await prepare(entry);
+    if (ctrl.signal.aborted) return;
+    await runCompare({
+      area, provider, key,
+      options: provider.variants || [{ id: "", label: "default" }],
+      request: { system, user, image },
+      header: [
+        `Margin model comparison · app ${window.MARGIN_VERSION} · ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`,
+        `Lines: “${quoteOf(selection)}”`,
+        `Page ${selection.firstPage} · ${sent.join(" · ")}`,
+      ],
+      signal: ctrl.signal,
+      onStop: () => { if (active?.ctrl === ctrl) cancelActive(); },
+    });
+  } finally {
+    if (active?.ctrl === ctrl) active = null;
+  }
 }
 
 const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
@@ -307,14 +364,7 @@ async function ask(entry, deep) {
   let firstAt = null;
   let streamed = "";
   try {
-    const image = await entry.image;
-    const context = await buildContext(docText, {
-      page: selection.firstPage,
-      linesText: selection.text,
-      wholePage: selection.box,
-      scope: CONTEXT_SCOPE,
-      budget: CONTEXT_BUDGET,
-    });
+    const { system, user, image, context, sent } = await prepare(entry);
     if (ctrl.signal.aborted) return;
     if (context.long && !longNoteShown) {
       longNoteShown = true;
@@ -323,14 +373,7 @@ async function ask(entry, deep) {
         "and any numbered results it mentions, not everything before it.",
       );
     }
-    const { system, user } = buildRequest({
-      mode: entry.mode,
-      reader: readerLevel(),
-      lines: selection.text,
-      earlier: context.earlier,
-      cited: context.cited,
-      hasImage: !!image,
-    });
+    const variant = testing.model();
     const result = await provider.explain({
       system, user, image, key, deep, variant,
       signal: ctrl.signal,
@@ -349,7 +392,7 @@ async function ask(entry, deep) {
     card.setText(result.text);
     card.setStatus(deep ? "Deeper answer" : "");
     card.setActions(cardActions(entry));
-    if (SHOW_TIMING) {
+    if (testing.showTiming()) {
       card.setTiming([
         `First words ${seconds((firstAt ?? done) - started)}`,
         `full answer ${seconds(done - started)}`,
@@ -359,10 +402,7 @@ async function ask(entry, deep) {
           ? `not streamed (fallback: ${result.fallbackReason || "stream unreadable"})`
           : "streamed",
         `thinking retry: ${result.thinkingRetry ? "yes" : "no"}`,
-        `${(system.length + user.length).toLocaleString("en")} characters sent`,
-        `context ${context.kind} (${context.earlier.length.toLocaleString("en")} characters, ${context.cited.length} cited results)`,
-        image ? `image ${image.width}×${image.height}, ${Math.round(image.base64.length * 0.75 / 1024)} kB` : "no image",
-        `mode ${entry.mode}`,
+        ...sent,
         variant && !deep ? `try=${variant}` : "default model",
         `app ${window.MARGIN_VERSION || "version unknown"}`,
       ].join(" · "));

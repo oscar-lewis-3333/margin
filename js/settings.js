@@ -3,6 +3,7 @@
 import { getProvider } from "./providers/index.js";
 import { friendlyMessage } from "./providers/errors.js";
 import { DEFAULT_READER, MODES } from "./prompt.js";
+import { testing } from "./testing.js";
 
 const KEY_NAME = "margin.key.gemini";
 const AUTO_NAME = "margin.autoExplain";
@@ -45,7 +46,7 @@ export function initSettings() {
   const input = $("keyInput");
   const status = $("settingsStatus");
   const testBtn = $("testKey");
-  let testing = null;
+  let keyTest = null;
 
   function say(text, tone = "") {
     status.textContent = text;
@@ -68,6 +69,10 @@ export function initSettings() {
     $("showKey").checked = false;
     $("autoExplain").checked = isAutoExplain();
     $("readerLevel").value = readerLevel();
+    $("testTiming").checked = testing.saved.timing();
+    $("testModel").value = testing.saved.model();
+    $("testPicture").checked = testing.saved.picture();
+    $("testEarlier").checked = testing.saved.earlier();
     $("appVersion").textContent = "Margin version " + (window.MARGIN_VERSION || "unknown");
     say(input.value ? "A key is saved in this browser." : "No key saved yet.");
     dialog.showModal();
@@ -81,6 +86,13 @@ export function initSettings() {
   $("autoExplain").addEventListener("change", (e) => {
     try { localStorage.setItem(AUTO_NAME, e.target.checked ? "1" : "0"); } catch { /* not kept */ }
   });
+  // Testing section (development): each control is saved as soon as it changes.
+  for (const v of getProvider().variants || []) $("testModel").add(new Option(v.label, v.id));
+  $("testTiming").addEventListener("change", (e) => testing.save("timing", e.target.checked));
+  $("testModel").addEventListener("change", (e) => testing.save("model", e.target.value));
+  $("testPicture").addEventListener("change", (e) => testing.save("picture", e.target.checked));
+  $("testEarlier").addEventListener("change", (e) => testing.save("earlier", e.target.checked));
+
   $("readerLevel").placeholder = DEFAULT_READER;
   $("readerLevel").addEventListener("change", (e) => {
     const value = e.target.value.trim();
@@ -102,12 +114,12 @@ export function initSettings() {
     const key = input.value.trim();
     if (!key) { say("Paste your key into the box first.", "bad"); return; }
     const provider = getProvider();
-    testing?.abort();
-    testing = new AbortController();
+    keyTest?.abort();
+    keyTest = new AbortController();
     testBtn.disabled = true;
     say("Testing the key…");
     try {
-      await provider.testKey(key, testing.signal);
+      await provider.testKey(key, keyTest.signal);
       say(save() ? "This key works. It has been saved." : status.textContent, "ok");
     } catch (err) {
       if (err?.name !== "AbortError") say(friendlyMessage(err, provider.name), "bad");
@@ -115,7 +127,7 @@ export function initSettings() {
       testBtn.disabled = false;
     }
   });
-  dialog.addEventListener("close", () => testing?.abort());
+  dialog.addEventListener("close", () => keyTest?.abort());
 
   return { open };
 }

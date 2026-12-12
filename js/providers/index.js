@@ -4,8 +4,6 @@ import { createMock } from "./mock.js";
 
 const params = new URLSearchParams(location.search);
 const mockMode = params.get("mock");
-// Hidden test switch: ?try=<name> swaps the fast model (see VARIANTS in gemini.js).
-export const variant = params.get("try") || "";
 const provider = mockMode !== null ? createMock(mockMode) : gemini;
 
 export const isMock = mockMode !== null;

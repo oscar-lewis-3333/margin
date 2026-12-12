@@ -3,6 +3,7 @@
 // ?mock=key, ?mock=rate, ?mock=busy, ?mock=network, ?mock=blocked or ?mock=empty.
 // ?mock=slow makes the fast answer take several seconds (to test cancelling).
 import { ProviderError } from "./errors.js";
+import { gemini, VARIANTS } from "./gemini.js";
 
 const FAILURES = ["key", "rate", "busy", "model", "network", "blocked", "empty", "unknown"];
 
@@ -25,11 +26,24 @@ export function createMock(mode) {
     id: "mock",
     name: "Practice mode",
     needsKey: false,
+    variants: gemini.variants,
     lastRequest: null, // what the app sent, kept so tests can inspect it
+    history: [],
     requests: 0,
+    inFlight: 0,
+    mostAtOnce: 0,
     async explain({ system, user, image, signal, deep = false, variant, onText }) {
       this.lastRequest = { system, user, deep, variant, image: image ? { mime: image.mime, bytes: Math.round(image.base64.length * 0.75) } : null };
+      this.history.push(this.lastRequest);
       this.requests++;
+      this.mostAtOnce = Math.max(this.mostAtOnce, ++this.inFlight);
+      try {
+        return await this.reply({ system, user, image, signal, deep, variant, onText });
+      } finally {
+        this.inFlight--;
+      }
+    },
+    async reply({ system, user, image, signal, deep, variant, onText }) {
       await wait(deep ? 2500 : slow ? 4000 : 300, signal);
       if (failure) throw new ProviderError(failure, `mock failure: ${failure}`);
       const lines = between(user, "lines");
@@ -54,7 +68,7 @@ export function createMock(mode) {
       return {
         text: reply,
         model: (deep ? "practice-deep" : "practice-fast") + (variant && !deep ? ` (try=${variant})` : ""),
-        thinking: deep ? "HIGH" : "MINIMAL",
+        thinking: deep ? "HIGH" : (VARIANTS[variant]?.thinkingLevel || "MINIMAL"),
         streamed: true,
         thinkingRetry: false,
       };

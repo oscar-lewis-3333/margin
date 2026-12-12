@@ -177,6 +177,12 @@ export const gemini = {
   id: "gemini",
   name: "Google Gemini",
   needsKey: true,
+  // The model options offered in Settings > Testing, the default first.
+  // id "" means the default.
+  variants: Object.entries(VARIANTS).map(([id, v]) => ({
+    id: v === MODELS.fast ? "" : id,
+    label: `${v.id} · thinking ${v.thinkingLevel.toLowerCase()}` + (v === MODELS.fast ? " (current default)" : ""),
+  })),
   explain,
   // A real (tiny) request, because Google's key-listing check does not prove
   // that the key can actually get answers.

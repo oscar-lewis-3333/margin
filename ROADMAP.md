@@ -40,7 +40,8 @@ Part 6 also includes:
 ## How to run it
 
 From this folder: `python3 -m http.server 8765`, then open
-<http://localhost:8765/>. Add `?mock=1` to the address for practice mode
+<http://localhost:8765/>. Timing, model choice and model comparison are in
+Settings > Testing. Add `?mock=1` to the address for practice mode
 (sample answers, no key, no network). Add `?timing=1` to show time to
 first words, total time and what was sent on each card. Other hidden test
 switches: `?context=off` (lines only), `?context=page` (their page only),
@@ -199,6 +200,25 @@ Part 2 (2026-12-12)
 42. **Maths fonts** are preloaded from the pinned KaTeX version.
 43. **Console handle.** With `?timing=1`, `marginDebug.doc()` exposes the
     document index for inspection.
+
+Testing controls (2026-12-12)
+
+44. **Settings > Testing** (collapsed, labelled for development) replaces the
+    address switches for the owner: "Show timing on cards", "Model" (the nine
+    options, default marked), "Send picture", "Send earlier text". Saved in
+    the browser and applied to the next explanation without a reload. The
+    address switches still work, and win over the saved settings; they are
+    for the automated tests. `?context=page` and `?budget=N` exist only as
+    address switches.
+45. **Compare models.** With "Show timing" on, each new card has a "Compare
+    models" button. It sends that card's exact question (same instruction,
+    earlier text and picture) to every option in the Model list, one at a
+    time with a one-second gap, and stacks the answers under the card with
+    model, thinking setting and timings. If the free limit is hit it waits 20
+    seconds and tries that option once more. "Stop" ends it and keeps what
+    has arrived; a new highlight also stops it. "Copy all" copies the
+    question summary and every answer (LaTeX source) as plain text.
+46. **"Send earlier text" off** also leaves out the cited results.
 
 ## Known gaps and risks
 

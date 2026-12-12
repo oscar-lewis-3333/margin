@@ -15,11 +15,11 @@
     // address, so a browser can never run a mix of old and new files (Safari
     // otherwise reuses cached scripts on reload without asking the server).
     // A new .js file must be added to APP_FILES.
-    window.MARGIN_VERSION = "2026.12.12-6";
+    window.MARGIN_VERSION = "2026.12.12-8";
     (function () {
       var APP_FILES = [
         "app.js", "viewer.js", "sidebar.js", "settings.js", "prompt.js", "math.js",
-        "doctext.js", "context.js", "boxselect.js",
+        "doctext.js", "context.js", "boxselect.js", "testing.js", "compare.js",
         "providers/index.js", "providers/errors.js", "providers/sse.js",
         "providers/gemini.js", "providers/mock.js"
       ];
@@ -153,6 +153,15 @@
         <span class="spacer"></span>
         <button class="btn" id="closeSettings" type="submit">Close</button>
       </div>
+      <details id="testing" class="testing">
+        <summary>Testing (for development)</summary>
+        <p class="hint">These are for checking speed and answer quality. Ordinary use does not need them.</p>
+        <label class="check"><input id="testTiming" type="checkbox"> Show timing on cards (adds a Compare models button to new cards)</label>
+        <label for="testModel">Model</label>
+        <select id="testModel"></select>
+        <label class="check"><input id="testPicture" type="checkbox"> Send picture</label>
+        <label class="check"><input id="testEarlier" type="checkbox"> Send earlier text</label>
+      </details>
       <p id="appVersion" class="hint version"></p>
     </form>
   </dialog>
