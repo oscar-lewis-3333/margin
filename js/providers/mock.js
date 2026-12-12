@@ -2,8 +2,9 @@
 // Switched on by adding ?mock=1 to the address. To rehearse a failure use
 // ?mock=key, ?mock=rate, ?mock=busy, ?mock=network, ?mock=blocked or ?mock=empty.
 // ?mock=slow makes the fast answer take several seconds (to test cancelling).
+// ?mock=stuck makes "Think harder" never start (to test the switch to the fallback).
 import { ProviderError } from "./errors.js";
-import { gemini, VARIANTS } from "./gemini.js";
+import { gemini } from "./gemini.js";
 
 const FAILURES = ["key", "rate", "busy", "model", "network", "blocked", "empty", "unknown"];
 
@@ -22,11 +23,18 @@ const between = (text, tag) => (text.match(new RegExp(`<${tag}>\\n([\\s\\S]*?)\\
 export function createMock(mode) {
   const failure = FAILURES.includes(mode) ? mode : null;
   const slow = mode === "slow";
+  const stuck = mode === "stuck";
   return {
     id: "mock",
     name: "Practice mode",
     needsKey: false,
-    variants: gemini.variants,
+    free: true,
+    keyUrl: "",
+    keyHelp: "Practice mode needs no key.",
+    models: gemini.models,
+    deepLabel: "practice-deep",
+    deepFallbackLabel: "practice-fallback",
+    deepFallbackAfterMs: 30000,
     lastRequest: null, // what the app sent, kept so tests can inspect it
     history: [],
     requests: 0,
@@ -44,6 +52,7 @@ export function createMock(mode) {
       }
     },
     async reply({ system, user, image, signal, deep, variant, onText }) {
+      if (stuck && deep === true) await wait(3600000, signal); // never answers; only an abort ends it
       await wait(deep ? 2500 : slow ? 4000 : 300, signal);
       if (failure) throw new ProviderError(failure, `mock failure: ${failure}`);
       const lines = between(user, "lines");
@@ -67,8 +76,8 @@ export function createMock(mode) {
       }
       return {
         text: reply,
-        model: (deep ? "practice-deep" : "practice-fast") + (variant && !deep ? ` (try=${variant})` : ""),
-        thinking: deep ? "HIGH" : (VARIANTS[variant]?.thinkingLevel || "MINIMAL"),
+        model: deep === "fallback" ? "practice-fallback" : deep ? "practice-deep" : "practice-fast" + (variant ? ` (${variant})` : ""),
+        thinking: deep ? "LOW" : (/minimal/.test(variant || "lite-low") ? "MINIMAL" : "LOW"),
         streamed: true,
         thinkingRetry: false,
       };

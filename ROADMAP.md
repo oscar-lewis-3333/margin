@@ -9,8 +9,8 @@ JavaScript modules, no backend and no build step.
 | # | Part | Status |
 |---|------|--------|
 | 1 | Highlight and explain | First version tested by the owner with a real key (worked, too slow). Done. Real key: Safari 0.5 s / 0.9 s, Chrome 0.5 s / 1.0 s on version 2026.12.12-4. |
-| 2 | Understands maths and the whole document | Built; verified in Chrome and WebKit with the practice provider and intercepted Gemini calls. Waiting for the owner's real-key test and choice of default model. |
-| 3 | Any provider, free or paid | Not started (Gemini streaming already done in the Part 1 revision) |
+| 2 | Understands maths and the whole document | Done. Owner compared models with a real key on 2026-12-12 and chose the default (decision 47). |
+| 3 | Any provider, free or paid | Built; verified in Chrome and WebKit with intercepted replies and made-up keys. Only Gemini has been run with a real key. |
 | 4 | Anyone can start in a minute | Not started |
 | 5 | Keeps your work | Not started |
 | 6 | Public release | Not started |
@@ -204,8 +204,9 @@ Part 2 (2026-12-12)
 Testing controls (2026-12-12)
 
 44. **Settings > Testing** (collapsed, labelled for development) replaces the
-    address switches for the owner: "Show timing on cards", "Model" (the nine
-    options, default marked), "Send picture", "Send earlier text". Saved in
+    address switches for the owner: "Show timing on cards", "Send picture",
+    "Send earlier text" (the Model list later moved to the main Settings,
+    decision 54). Saved in
     the browser and applied to the next explanation without a reload. The
     address switches still work, and win over the saved settings; they are
     for the automated tests. `?context=page` and `?budget=N` exist only as
@@ -220,26 +221,97 @@ Testing controls (2026-12-12)
     question summary and every answer (LaTeX source) as plain text.
 46. **"Send earlier text" off** also leaves out the cited results.
 
+Owner's decisions after the model comparison (2026-12-12)
+
+47. **Default model:** `gemini-3.5-flash-lite` with thinking LOW. On three
+    highlights it gave the most intuitive answers in 1.4 s, 4.1 s and 4.1 s.
+48. **Speed limit:** ordinary explanations must finish within about 6 seconds.
+    The Model list keeps only options that did: lite low (default), lite
+    minimal, 3.6-flash minimal, 3.6-flash low. Removed: `gemini-3.8-flash`
+    (15-48 s), `gemini-4-hydrogen` (8-125 s), lite medium and lite high
+    (slower, no better).
+49. **Think harder:** `gemini-4-hydrogen` with thinking LOW (was HIGH). The
+    card counts the seconds while waiting and has a Stop action. If no words
+    have arrived after 30 seconds, the request is dropped and
+    `gemini-3.6-flash` with thinking LOW is asked instead, and the card says so.
+50. **Voice:** three bullets added to the instruction for every mode: explain
+    the specific formula or result; address every idea the lines contain; one
+    paragraph with no line breaks.
+
+Part 3 (2026-12-12)
+
+51. **Provider interface.** Every provider is one file exporting the same
+    shape (described at the top of `js/providers/index.js`): name, whether it
+    is free, key page, model list, the Think harder model, `explain` and
+    `testKey`. Groq, OpenRouter and OpenAI share `providers/chat.js`, because
+    all three use the "chat completions" format.
+52. **Direct browser access.** All five providers answer browser requests
+    directly (checked in Chrome and WebKit with made-up keys). No proxy is
+    used anywhere. Anthropic requires the header
+    `anthropic-dangerous-direct-browser-access: true`.
+53. **Order and choice.** Settings lists free providers first (Gemini, Groq,
+    OpenRouter), then paid (Anthropic, OpenAI). Each provider keeps its own
+    key and its own model choice in the browser. Gemini stays the default.
+54. **Model drop-down** moved from Testing into the main Settings, per
+    provider, with the default first.
+55. **Models (documentation read 2026-12-12; none but Gemini's run with a real key).**
+    - Groq: `openai/gpt-oss-20b` (default, text only), `openai/gpt-oss-120b`
+      (text only), `qwen/qwen3.8-27b` (reads pictures, preview). Think harder:
+      `openai/gpt-oss-120b` at high reasoning.
+    - OpenRouter: `openrouter/free` (default; OpenRouter picks a free model
+      that can handle the request), two named free models, two paid "latest"
+      aliases. Think harder: `nvidia/nemotron-3.5-super-vl:free`.
+    - OpenAI: `gpt-6-luna` (default), `gpt-6.1-terra`, `gpt-6.2-sol`, all at
+      low reasoning. Think harder: `gpt-6.3-astra` at medium.
+    - Anthropic: `claude-opus-5-5` (default), `claude-sonnet-5-5`,
+      `claude-haiku-5-5`, all at low effort. Think harder: `claude-opus-5-5`
+      at high effort. Opus and Sonnet requests opt into Anthropic's
+      server-side refusal fallback.
+56. **Per-model limits.** Each model option says whether it reads pictures and
+    how much earlier text it may be sent. Groq's free plan allows about 8,000
+    tokens a minute, so Groq gets 12,000 characters of earlier text (6,000
+    with a picture) instead of 80,000. A text-only model is not sent the
+    picture, and a picture-only box on such a model shows a plain message.
+57. **Failures in plain words**, by kind: key refused, too fast (per minute),
+    day's allowance used up, no credit, overloaded, model gone, request too
+    large, privacy settings (OpenRouter), declined, empty, no connection.
+    Where another provider would help, the card has a "Switch provider"
+    button that opens Settings on the provider list.
+58. **Telling a daily cap from a per-minute limit.** OpenRouter: its key
+    report says how many free requests are left today (documented). Gemini
+    and Groq: the wording of the error or a long retry time (not documented
+    by either; a best guess that falls back to the per-minute message).
+59. **Key test.** One tiny real request, except OpenRouter, which has a
+    key-report address that does not use up a free request.
+60. **OpenAI address.** The older "chat completions" address, which OpenAI
+    still supports, so that three providers share one piece of code. OpenAI
+    recommends its newer "Responses" address for new projects.
+
 ## Known gaps and risks
 
-- No real answer has been seen with the new instruction, pictures or document
-  context. Voice, accuracy and the 2-5 second budget need the owner's real-key
-  test.
-- Free-tier requests-per-minute and tokens-per-minute are not published for
-  these models. A full-budget request is about 20,000 tokens; several a minute
-  may hit the limit on long documents.
+- Only Gemini has been run with a real key. Groq, OpenRouter, OpenAI and
+  Anthropic are built from their documentation and tested with canned replies
+  and made-up keys, so their speed, answer quality, and exact error wording
+  are unseen. The 6-second rule has not been checked for them.
+- OpenRouter's free allowance is 50 requests a day (1,000 after buying $10 of
+  credit). Automatic explanations will use that up quickly.
+- OpenRouter's documentation says not to keep its keys in browser storage and
+  offers a sign-in flow (OAuth PKCE) for apps like this one. Margin keeps keys
+  in localStorage, as specified. Worth a decision before public release.
+- OpenAI's and Anthropic's documentation also advise against keys in browser
+  code. Here each user's own key stays in their own browser.
+- Free model names change often (Groq's picture model is a preview; OpenRouter's
+  free list rotates). A removed model shows the "model gone" message.
+- Groq's free limits allow little earlier text, so its answers lean on nearby
+  text and cited results only.
 - Heading and result detection is by pattern. Unnumbered headings, results
   numbered in an unusual style ("1.1 Theorem"), and two-column or scanned
   layouts will be missed; the explanation then falls back to nearby text.
 - A highlight whose text cannot be found again in the page text (heavy
   formulas) is sent with its whole page as earlier text.
-- Google's documentation advises against keys in browser apps. That warning
-  is about a developer's own key shipped to every visitor. Here each user's
-  own key stays in their own browser. Worth one line in the Part 4 privacy
-  note.
-- Google's free tier uses submitted content to improve its products (pricing
-  page, 2026-12-11). Now includes pictures of the page. To be stated in the
-  Part 4 privacy note.
+- What each provider does with submitted text and pictures differs (Google's
+  free tier and OpenRouter's free models may use it for training). To be
+  stated in the Part 4 privacy note.
 - On narrow screens the toolbar scrolls sideways. Proper layout is Part 4.
 - CDN files are loaded without integrity hashes. Consider adding them in
   Part 6.

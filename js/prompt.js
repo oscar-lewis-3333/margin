@@ -19,7 +19,12 @@ const VOICE =
 const NOTATION =
   "- Use only notation and concepts already introduced in the document, or " +
   "more elementary ones. Define any other term in a few words.\n" +
-  "- Two to four sentences. No preamble, no closing summary.\n";
+  "- Two to four sentences. No preamble, no closing summary.\n" +
+  "- When the lines state a specific formula or result, explain that " +
+  "specific formula or result, not only the general rule behind it.\n" +
+  "- Address every idea the lines contain. If they announce or combine " +
+  "several topics, give the crux of each in turn.\n" +
+  "- Write one paragraph, with no line breaks.\n";
 
 // The Intuition text is the owner's wording, word for word. The other two
 // modes keep its shape: crux first, build outward, same voice.

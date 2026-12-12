@@ -8,8 +8,8 @@ import { buildRequest, MODES } from "./prompt.js";
 import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
 import { runCompare } from "./compare.js";
-import { friendlyMessage } from "./providers/errors.js";
-import { initSettings, loadKey, isAutoExplain, readerLevel, currentMode, setMode } from "./settings.js";
+import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
+import { initSettings, loadKey, modelChoice, isAutoExplain, readerLevel, currentMode, setMode } from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
 const container = $("viewerContainer");
@@ -264,15 +264,18 @@ function cardActions(entry) {
 }
 
 // Everything that is sent for one card: the picture, the earlier text, the request.
+// How much earlier text, and whether a picture goes, depend on the model in use.
 async function prepare(entry) {
   const { selection } = entry;
-  const image = await entry.image;
+  const option = modelChoice();
+  const image = option.image === false ? null : await entry.image;
+  const budgets = [testing.budget(), option.contextChars].filter(Boolean);
   const context = await buildContext(docText, {
     page: selection.firstPage,
     linesText: selection.text,
     wholePage: selection.box,
     scope: testing.contextScope(),
-    budget: testing.budget(),
+    budget: budgets.length ? Math.min(...budgets) : undefined,
   });
   const { system, user } = buildRequest({
     mode: entry.mode,
@@ -288,7 +291,7 @@ async function prepare(entry) {
     image ? `image ${image.width}×${image.height}, ${Math.round(image.base64.length * 0.75 / 1024)} kB` : "no image",
     `mode ${entry.mode}`,
   ];
-  return { system, user, image, context, sent };
+  return { system, user, image, context, sent, option };
 }
 
 // Development: the same question to every model option, one after another.
@@ -310,7 +313,7 @@ async function compare(entry) {
     if (ctrl.signal.aborted) return;
     await runCompare({
       area, provider, key,
-      options: provider.variants || [{ id: "", label: "default" }],
+      options: provider.models,
       request: { system, user, image },
       header: [
         `Margin model comparison · app ${window.MARGIN_VERSION} · ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`,
@@ -336,17 +339,27 @@ async function ask(entry, deep) {
   const previous = entry.answer;
 
   const restore = () => {
-    card.setStatus(entry.deep ? "Deeper answer" : "");
+    card.setStatus(entry.deep ? entry.deepNote : "");
     card.setActions(cardActions(entry));
     if (previous) card.setText(previous);
   };
   const openSettings = { label: "Open Settings", run: () => settings.open() };
+  const switchProvider = { label: "Switch provider", run: () => settings.open("provider") };
   const retry = { label: "Try again", primary: true, run: () => ask(entry, deep) };
 
   if (provider.needsKey && !key) {
-    const message = `To get explanations, add your free ${provider.name} key in Settings.`;
+    const message = `To get explanations, add your ${provider.free ? "free " : ""}${provider.name} key in Settings.`;
     if (previous) card.setStatus(message); else card.setMessage(message);
     card.setActions([{ ...openSettings, primary: true }, { ...retry, primary: false }]);
+    return;
+  }
+  const option = modelChoice();
+  if (!selection.text && option.image === false) {
+    card.setMessage(
+      `The model in use (${option.label}) cannot read pictures, so it cannot explain a boxed region with no text. ` +
+      "Choose a model that reads pictures, or another provider, in Settings.",
+    );
+    card.setActions([{ ...switchProvider, primary: true }, { ...retry, primary: false }]);
     return;
   }
 
@@ -355,14 +368,30 @@ async function ask(entry, deep) {
   // a card waiting on "Think harder" keeps the answer it had.
   active = { ctrl, undo: () => (previous ? restore() : card.remove()) };
 
-  card.setActions([]);
   card.setTiming("");
-  if (deep) card.setStatus("Thinking harder. This is slower and can take up to a minute", true);
-  else { card.setStatus(""); card.loading(); }
-
   const started = performance.now();
   let firstAt = null;
   let streamed = "";
+  let ticker = null;
+  let setAsking = () => {};
+  if (deep) {
+    // Show the wait in seconds, with a way out.
+    card.setActions([{ label: "Stop", run: () => { if (active?.ctrl === ctrl) cancelActive(); } }]);
+    let asking = provider.deepLabel;
+    const tick = () => {
+      if (firstAt !== null) return;
+      const waited = Math.round((performance.now() - started) / 1000);
+      card.setStatus(`Thinking harder with ${asking}: ${waited} s so far. This is slower and can take a minute or more`, true);
+    };
+    tick();
+    ticker = setInterval(tick, 1000);
+    setAsking = (name) => { asking = name; tick(); };
+  } else {
+    card.setActions([]);
+    card.setStatus("");
+    card.loading();
+  }
+
   try {
     const { system, user, image, context, sent } = await prepare(entry);
     if (ctrl.signal.aborted) return;
@@ -373,29 +402,62 @@ async function ask(entry, deep) {
         "and any numbered results it mentions, not everything before it.",
       );
     }
-    const variant = testing.model();
-    const result = await provider.explain({
-      system, user, image, key, deep, variant,
-      signal: ctrl.signal,
-      onText: (delta) => {
-        if (ctrl.signal.aborted) return;
-        if (firstAt === null) firstAt = performance.now();
-        streamed += delta;
-        card.setText(streamed); // the first words replace "Thinking" or the old answer
-      },
-    });
+    const onText = (delta) => {
+      if (ctrl.signal.aborted) return;
+      if (firstAt === null) {
+        firstAt = performance.now();
+        if (deep) card.setStatus("Deeper answer arriving", true);
+      }
+      streamed += delta;
+      card.setText(streamed); // the first words replace "Thinking" or the old answer
+    };
+    const explainOnce = (mode, signal) =>
+      provider.explain({ system, user, image, key, deep: mode, variant: option.id, signal, onText });
+
+    let result;
+    let deepNote = "Deeper answer";
+    if (!deep) {
+      result = await explainOnce(false, ctrl.signal);
+    } else {
+      // If the strong model has produced nothing after a set wait, stop it and
+      // ask the provider's quicker fallback instead (where it has one).
+      const waitMs = provider.deepFallbackAfterMs ? (testing.deepWaitMs() ?? provider.deepFallbackAfterMs) : 0;
+      let inner = new AbortController();
+      const relay = () => inner.abort();
+      ctrl.signal.addEventListener("abort", relay);
+      let switched = false;
+      const timer = waitMs
+        ? setTimeout(() => { if (firstAt === null) { switched = true; inner.abort(); } }, waitMs)
+        : null;
+      try {
+        result = await explainOnce(true, inner.signal);
+      } catch (err) {
+        if (!switched || ctrl.signal.aborted) throw err;
+        deepNote =
+          `${provider.deepLabel} had not started after ${Math.round(waitMs / 1000)} seconds, ` +
+          `so this answer is from ${provider.deepFallbackLabel}`;
+        setAsking(provider.deepFallbackLabel);
+        inner = new AbortController();
+        result = await explainOnce("fallback", inner.signal);
+      } finally {
+        clearTimeout(timer);
+        ctrl.signal.removeEventListener("abort", relay);
+      }
+    }
     if (ctrl.signal.aborted) return;
     const done = performance.now();
     if (typeof result?.text !== "string" || !result.text) throw new Error("the provider returned no text");
     entry.answer = result.text;
     entry.deep = deep;
+    entry.deepNote = deep ? deepNote : "";
     card.setText(result.text);
-    card.setStatus(deep ? "Deeper answer" : "");
+    card.setStatus(entry.deepNote);
     card.setActions(cardActions(entry));
     if (testing.showTiming()) {
       card.setTiming([
         `First words ${seconds((firstAt ?? done) - started)}`,
         `full answer ${seconds(done - started)}`,
+        provider.name,
         result.model ?? "model not reported",
         `thinking ${result.thinking ?? "not reported"}`,
         result.streamed === false
@@ -403,7 +465,7 @@ async function ask(entry, deep) {
           : "streamed",
         `thinking retry: ${result.thinkingRetry ? "yes" : "no"}`,
         ...sent,
-        variant && !deep ? `try=${variant}` : "default model",
+        deep ? "think harder" : `model choice: ${option.id}`,
         `app ${window.MARGIN_VERSION || "version unknown"}`,
       ].join(" · "));
     }
@@ -416,8 +478,12 @@ async function ask(entry, deep) {
     } else {
       card.setMessage(message, err?.detail || "");
     }
-    card.setActions(err?.kind === "key" ? [retry, openSettings] : [retry]);
+    const actions = [retry];
+    if (err?.kind === "key") actions.push(openSettings);
+    if (suggestsSwitch(err)) actions.push(switchProvider);
+    card.setActions(actions);
   } finally {
+    clearInterval(ticker);
     if (active?.ctrl === ctrl) active = null;
   }
 }

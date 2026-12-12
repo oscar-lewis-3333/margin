@@ -15,13 +15,14 @@
     // address, so a browser can never run a mix of old and new files (Safari
     // otherwise reuses cached scripts on reload without asking the server).
     // A new .js file must be added to APP_FILES.
-    window.MARGIN_VERSION = "2026.12.12-8";
+    window.MARGIN_VERSION = "2026.12.12-10";
     (function () {
       var APP_FILES = [
         "app.js", "viewer.js", "sidebar.js", "settings.js", "prompt.js", "math.js",
         "doctext.js", "context.js", "boxselect.js", "testing.js", "compare.js",
-        "providers/index.js", "providers/errors.js", "providers/sse.js",
-        "providers/gemini.js", "providers/mock.js"
+        "providers/index.js", "providers/errors.js", "providers/sse.js", "providers/chat.js",
+        "providers/gemini.js", "providers/groq.js", "providers/openrouter.js",
+        "providers/anthropic.js", "providers/openai.js", "providers/mock.js"
       ];
       var KATEX = "https://cdn.jsdelivr.net/npm/katex@0.19.1";
       var v = "?v=" + encodeURIComponent(window.MARGIN_VERSION);
@@ -130,16 +131,21 @@
   <dialog id="settingsDialog" aria-labelledby="settingsTitle">
     <form method="dialog" id="settingsForm">
       <h2 id="settingsTitle">Settings</h2>
-      <label for="keyInput">Google Gemini key (free)</label>
+      <label for="providerSelect">Where explanations come from</label>
+      <select id="providerSelect"></select>
+      <label id="keyLabel" for="keyInput">Key</label>
       <input id="keyInput" type="password" autocomplete="off" spellcheck="false"
              placeholder="Paste your key here">
       <label class="check"><input id="showKey" type="checkbox"> Show key</label>
       <p class="hint">
-        Get a free key at
-        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.
-        Your key is kept only in this browser and is sent only to Google.
+        Get a key at <a id="keyLink" href="#" target="_blank" rel="noopener"></a>.
+        <span id="keyHelp"></span>
+        Your key is kept only in this browser and is sent only to <span id="keyOwner"></span>.
       </p>
       <p id="settingsStatus" class="status" role="status"></p>
+      <label for="modelChoice">Model</label>
+      <select id="modelChoice"></select>
+      <p class="hint">Used for ordinary explanations. "Think harder" uses <span id="deepLabel"></span>.</p>
       <label class="check"><input id="autoExplain" type="checkbox" checked>
         Explain automatically when I highlight text</label>
       <p class="hint">When this is off, a highlight waits in the panel until you press Explain.</p>
@@ -156,9 +162,7 @@
       <details id="testing" class="testing">
         <summary>Testing (for development)</summary>
         <p class="hint">These are for checking speed and answer quality. Ordinary use does not need them.</p>
-        <label class="check"><input id="testTiming" type="checkbox"> Show timing on cards (adds a Compare models button to new cards)</label>
-        <label for="testModel">Model</label>
-        <select id="testModel"></select>
+        <label class="check"><input id="testTiming" type="checkbox"> Show timing on cards (adds a Compare models button to new cards, for the chosen provider's models)</label>
         <label class="check"><input id="testPicture" type="checkbox"> Send picture</label>
         <label class="check"><input id="testEarlier" type="checkbox"> Send earlier text</label>
       </details>

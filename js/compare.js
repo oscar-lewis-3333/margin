@@ -88,7 +88,8 @@ export async function runCompare({ area, provider, key, options, request, header
         let streamed = "";
         try {
           const result = await provider.explain({
-            ...request, key, signal, variant: option.id,
+            ...request, image: option.image === false ? null : request.image,
+            key, signal, variant: option.id,
             onText: (delta) => {
               if (firstAt === null) firstAt = performance.now();
               streamed += delta;
@@ -97,7 +98,7 @@ export async function runCompare({ area, provider, key, options, request, header
           });
           const done = performance.now();
           record.label = [
-            result.model, `thinking ${result.thinking}`,
+            option.label, `answered by ${result.model}`, `thinking ${result.thinking}`,
             `first words ${seconds((firstAt ?? done) - started)}`,
             `full answer ${seconds(done - started)}`,
             result.streamed === false ? "not streamed (fallback)" : "streamed",

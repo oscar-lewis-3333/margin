@@ -1,43 +1,58 @@
-// Settings panel and key storage. The key lives only in this browser's
-// localStorage and is handed only to the provider that it belongs to.
-import { getProvider } from "./providers/index.js";
+// Settings panel: provider, key, model, reading preferences, and the Testing
+// section. Keys live only in this browser's localStorage, one per provider,
+// and each is handed only to the provider it belongs to.
+import { PROVIDERS, chosenProvider, chooseProvider, getProvider } from "./providers/index.js";
 import { friendlyMessage } from "./providers/errors.js";
 import { DEFAULT_READER, MODES } from "./prompt.js";
 import { testing } from "./testing.js";
 
-const KEY_NAME = "margin.key.gemini";
 const AUTO_NAME = "margin.autoExplain";
 const READER_NAME = "margin.readerLevel";
 const MODE_NAME = "margin.mode";
+const keyName = (provider) => "margin.key." + provider.id;
+const modelName = (provider) => "margin.model." + provider.id;
 
+const read = (name) => {
+  try { return localStorage.getItem(name); } catch { return null; }
+};
+const write = (name, value) => {
+  try {
+    if (value === null || value === "") localStorage.removeItem(name);
+    else localStorage.setItem(name, value);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// The key for the provider chosen in Settings.
 export function loadKey() {
-  try { return localStorage.getItem(KEY_NAME) || ""; } catch { return ""; }
+  return read(keyName(chosenProvider())) || "";
 }
-function storeKey(key) {
-  try { localStorage.setItem(KEY_NAME, key); return true; } catch { return false; }
-}
-function removeKey() {
-  try { localStorage.removeItem(KEY_NAME); } catch { /* nothing stored */ }
+
+// The model option in use: the one chosen in Settings for this provider, or its default.
+export function modelChoice() {
+  const provider = getProvider();
+  const id = testing.modelOverride() ?? read(modelName(chosenProvider()));
+  return provider.models.find((m) => m.id === id) || provider.models[0];
 }
 
 // Automatic (the default): an explanation starts when a highlight is finished.
 // Manual: the highlight waits in the panel for a click on "Explain".
 export function isAutoExplain() {
-  try { return localStorage.getItem(AUTO_NAME) !== "0"; } catch { return true; }
+  return read(AUTO_NAME) !== "0";
 }
-
 // Who the explanations are written for, in the reader's own words.
 export function readerLevel() {
-  try { return localStorage.getItem(READER_NAME) || DEFAULT_READER; } catch { return DEFAULT_READER; }
+  return read(READER_NAME) || DEFAULT_READER;
 }
 // Which kind of explanation new highlights get.
 export function currentMode() {
-  let id = null;
-  try { id = localStorage.getItem(MODE_NAME); } catch { /* default */ }
+  const id = read(MODE_NAME);
   return MODES.some((m) => m.id === id) ? id : MODES[0].id;
 }
 export function setMode(id) {
-  try { localStorage.setItem(MODE_NAME, id); } catch { /* not kept */ }
+  write(MODE_NAME, id);
 }
 
 export function initSettings() {
@@ -46,6 +61,8 @@ export function initSettings() {
   const input = $("keyInput");
   const status = $("settingsStatus");
   const testBtn = $("testKey");
+  const providerSelect = $("providerSelect");
+  const modelSelect = $("modelChoice");
   let keyTest = null;
 
   function say(text, tone = "") {
@@ -53,60 +70,90 @@ export function initSettings() {
     status.className = "status" + (tone ? " " + tone : "");
   }
 
+  // Free providers first, then the ones that need a paid account.
+  for (const [label, free] of [["Free", true], ["Paid (your own account)", false]]) {
+    const group = document.createElement("optgroup");
+    group.label = label;
+    for (const p of PROVIDERS.filter((x) => x.free === free)) group.append(new Option(p.name, p.id));
+    providerSelect.append(group);
+  }
+
+  // Fill in everything that depends on the chosen provider.
+  function showProvider() {
+    const provider = chosenProvider();
+    providerSelect.value = provider.id;
+    $("keyLabel").textContent = `${provider.name} key` + (provider.free ? " (free)" : "");
+    $("keyLink").href = provider.keyUrl;
+    $("keyLink").textContent = provider.keyUrl.replace(/^https:\/\//, "");
+    $("keyHelp").textContent = provider.keyHelp;
+    $("keyOwner").textContent = provider.name;
+    input.value = loadKey();
+    input.type = "password";
+    $("showKey").checked = false;
+    modelSelect.textContent = "";
+    const shown = getProvider(); // the practice provider lists its own models
+    shown.models.forEach((m, i) => modelSelect.add(new Option(m.label + (i === 0 ? " (default)" : ""), m.id)));
+    modelSelect.value = modelChoice().id;
+    $("deepLabel").textContent = shown.deepLabel;
+    say(input.value ? "A key is saved in this browser." : "No key saved yet.");
+  }
+
   function save() {
     const key = input.value.trim();
     if (!key) { say("Paste your key into the box first.", "bad"); return false; }
-    if (!storeKey(key)) {
+    if (!write(keyName(chosenProvider()), key)) {
       say("This browser wouldn't save the key. Private browsing can cause this.", "bad");
       return false;
     }
     return true;
   }
 
-  function open() {
-    input.value = loadKey();
-    input.type = "password";
-    $("showKey").checked = false;
+  // focus: "provider" opens with the provider list focused (after a failure
+  // that suggests switching); otherwise the key box.
+  function open(focus) {
+    showProvider();
     $("autoExplain").checked = isAutoExplain();
     $("readerLevel").value = readerLevel();
     $("testTiming").checked = testing.saved.timing();
-    $("testModel").value = testing.saved.model();
     $("testPicture").checked = testing.saved.picture();
     $("testEarlier").checked = testing.saved.earlier();
     $("appVersion").textContent = "Margin version " + (window.MARGIN_VERSION || "unknown");
-    say(input.value ? "A key is saved in this browser." : "No key saved yet.");
     dialog.showModal();
-    input.focus();
+    (focus === "provider" ? providerSelect : input).focus();
   }
 
-  $("settingsBtn").addEventListener("click", open);
+  $("settingsBtn").addEventListener("click", () => open());
+  providerSelect.addEventListener("change", () => {
+    keyTest?.abort();
+    chooseProvider(providerSelect.value);
+    showProvider();
+  });
+  modelSelect.addEventListener("change", () => {
+    const provider = getProvider();
+    // The default is stored as "no choice", so a later change of default is picked up.
+    write(modelName(chosenProvider()), modelSelect.value === provider.models[0].id ? null : modelSelect.value);
+  });
   $("showKey").addEventListener("change", (e) => {
     input.type = e.target.checked ? "text" : "password";
   });
-  $("autoExplain").addEventListener("change", (e) => {
-    try { localStorage.setItem(AUTO_NAME, e.target.checked ? "1" : "0"); } catch { /* not kept */ }
-  });
+  $("autoExplain").addEventListener("change", (e) => write(AUTO_NAME, e.target.checked ? "1" : "0"));
+
   // Testing section (development): each control is saved as soon as it changes.
-  for (const v of getProvider().variants || []) $("testModel").add(new Option(v.label, v.id));
   $("testTiming").addEventListener("change", (e) => testing.save("timing", e.target.checked));
-  $("testModel").addEventListener("change", (e) => testing.save("model", e.target.value));
   $("testPicture").addEventListener("change", (e) => testing.save("picture", e.target.checked));
   $("testEarlier").addEventListener("change", (e) => testing.save("earlier", e.target.checked));
 
   $("readerLevel").placeholder = DEFAULT_READER;
   $("readerLevel").addEventListener("change", (e) => {
     const value = e.target.value.trim();
-    try {
-      if (value && value !== DEFAULT_READER) localStorage.setItem(READER_NAME, value);
-      else localStorage.removeItem(READER_NAME);
-    } catch { /* not kept */ }
+    write(READER_NAME, value && value !== DEFAULT_READER ? value : null);
     if (!value) e.target.value = DEFAULT_READER;
   });
   $("saveKey").addEventListener("click", () => {
     if (save()) say("Key saved in this browser.", "ok");
   });
   $("removeKey").addEventListener("click", () => {
-    removeKey();
+    write(keyName(chosenProvider()), null);
     input.value = "";
     say("Key removed from this browser.");
   });

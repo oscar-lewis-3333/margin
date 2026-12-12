@@ -1,5 +1,7 @@
-// Reads a streamed "text/event-stream" reply and yields each event's JSON.
-// Shared by every provider that streams.
+// Reading streamed replies ("text/event-stream"). Shared by every provider.
+import { ProviderError } from "./errors.js";
+
+// Yields each event's JSON. Comment lines (": keep-alive") and "[DONE]" are skipped.
 export async function* sseEvents(stream) {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
@@ -22,4 +24,54 @@ export async function* sseEvents(stream) {
   }
   const last = parse(buffer);
   if (last) yield last;
+}
+
+// Marks "this browser could not read the stream": the caller then asks again
+// without streaming, so the answer still appears (all at once).
+export class StreamUnreadable extends Error {}
+
+// Reads a whole streamed reply. textOf(event) returns that event's new text
+// ("" for none) and throws a ProviderError for an error event.
+export async function readStream(res, textOf, onText) {
+  if (!res.body || typeof res.body.getReader !== "function") {
+    throw new StreamUnreadable("this browser gives no readable stream");
+  }
+  let text = "";
+  let events = 0;
+  try {
+    for await (const event of sseEvents(res.body)) {
+      events++;
+      const delta = textOf(event);
+      if (delta) {
+        text += delta;
+        onText?.(delta);
+      }
+    }
+  } catch (err) {
+    if (err?.name === "AbortError" || err instanceof ProviderError) throw err;
+    if (!text) throw new StreamUnreadable(String(err?.message || err));
+    throw new ProviderError("network", "connection lost while reading the reply: " + (err?.message || err));
+  }
+  if (!events) throw new StreamUnreadable("the stream ended without any readable piece");
+  return text;
+}
+
+// fetch that turns a failed connection into a plain "network" error.
+export async function send(url, { headers, body, signal, method = "POST" }) {
+  try {
+    return await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined, signal });
+  } catch (err) {
+    if (err?.name === "AbortError") throw err;
+    throw new ProviderError("network", String(err?.message || err));
+  }
+}
+
+// The body of a refused request, as an object ({} if it is not JSON).
+export async function errorBody(res) {
+  try {
+    const parsed = JSON.parse((await res.text()).replace(/^data:\s*/, ""));
+    return (Array.isArray(parsed) ? parsed[0] : parsed) || {};
+  } catch {
+    return {};
+  }
 }
