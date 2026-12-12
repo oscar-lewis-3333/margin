@@ -95,7 +95,8 @@ export function createSidebar() {
 
   // ---- cards ----
   // quote: shortened highlighted text. onJump: scroll the PDF to the passage.
-  function addCard({ quote, page, onJump }) {
+  // tag: the kind of explanation, shown beside the page number.
+  function addCard({ quote, page, tag, onJump }) {
     const el = document.createElement("article");
     el.className = "card";
     const head = document.createElement("button");
@@ -107,8 +108,12 @@ export function createSidebar() {
     q.textContent = "“" + quote + "”";
     const p = document.createElement("span");
     p.className = "card-page";
-    p.textContent = "Page " + page;
-    head.append(q, p);
+    p.textContent = "Page " + page + (tag ? " · " + tag : "");
+    const thumb = document.createElement("img");
+    thumb.className = "card-thumb";
+    thumb.alt = "The boxed region";
+    thumb.hidden = true;
+    head.append(thumb, q, p);
     const body = document.createElement("div");
     body.className = "card-body";
     body.setAttribute("aria-live", "polite");
@@ -180,6 +185,11 @@ export function createSidebar() {
         actions.textContent = "";
         for (const { label, run, primary } of list) actions.append(makeButton(label, run, primary));
       },
+      // A small picture of a boxed region, shown above the quote.
+      setThumb(dataUrl) {
+        thumb.src = dataUrl;
+        thumb.hidden = false;
+      },
       remove() {
         el.remove();
         refreshEmpty();
@@ -187,5 +197,13 @@ export function createSidebar() {
     };
   }
 
-  return { open: () => setOpen(true, false), isOpen, addCard, setPending, clearPending };
+  // ---- a short note at the top of the panel (one at a time) ----
+  const noticeEl = $("notice");
+  function notice(text) {
+    noticeEl.querySelector("p").textContent = text;
+    noticeEl.hidden = !text;
+  }
+  noticeEl.querySelector("button").addEventListener("click", () => notice(""));
+
+  return { open: () => setOpen(true, false), isOpen, addCard, setPending, clearPending, notice };
 }

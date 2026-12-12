@@ -13,6 +13,21 @@ const MODELS = {
   fast: { id: "gemini-3.5-flash-lite", thinkingLevel: "MINIMAL" },
   deep: { id: "gemini-4-hydrogen", thinkingLevel: "HIGH" },
 };
+// Alternatives to the fast model, chosen with the hidden ?try= switch so the
+// owner can compare speed and quality on a real key. All are free-tier models
+// and thinking levels listed in Google's docs (read 2026-12-12).
+// gemini-3.8-flash and gemini-4-hydrogen do not offer MINIMAL; LOW is their floor.
+export const VARIANTS = {
+  "lite-minimal": MODELS.fast,
+  "lite-low": { id: "gemini-3.5-flash-lite", thinkingLevel: "LOW" },
+  "lite-medium": { id: "gemini-3.5-flash-lite", thinkingLevel: "MEDIUM" },
+  "lite-high": { id: "gemini-3.5-flash-lite", thinkingLevel: "HIGH" },
+  "flash36-minimal": { id: "gemini-3.6-flash", thinkingLevel: "MINIMAL" },
+  "flash36-low": { id: "gemini-3.6-flash", thinkingLevel: "LOW" },
+  "flash38-low": { id: "gemini-3.8-flash", thinkingLevel: "LOW" },
+  "flash38-medium": { id: "gemini-3.8-flash", thinkingLevel: "MEDIUM" },
+  "hydrogen-low": { id: "gemini-4-hydrogen", thinkingLevel: "LOW" },
+};
 const BASE = "https://generativelanguage.googleapis.com/v1beta/models/";
 const BLOCKED = ["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"];
 
@@ -99,11 +114,16 @@ async function viaPlain(model, body, key, signal, info, state) {
 }
 
 // onText(delta) is called as each piece of the reply arrives.
+// image: optional { mime, base64 } picture of the lines.
+// variant: optional key of VARIANTS, replacing the fast model (testing only).
 // Returns { text, model, thinking, streamed, thinkingRetry, fallbackReason }.
-async function explain({ system, user, key, signal, deep = false, onText }) {
-  const { id: model, thinkingLevel } = deep ? MODELS.deep : MODELS.fast;
+async function explain({ system, user, image, key, signal, deep = false, variant, onText }) {
+  const choice = deep ? MODELS.deep : (VARIANTS[variant] || MODELS.fast);
+  const { id: model, thinkingLevel } = choice;
+  const parts = [{ text: user }];
+  if (image) parts.push({ inlineData: { mimeType: image.mime, data: image.base64 } });
   const body = {
-    contents: [{ role: "user", parts: [{ text: user }] }],
+    contents: [{ role: "user", parts }],
     generationConfig: { thinkingConfig: { thinkingLevel } },
   };
   if (system) body.systemInstruction = { parts: [{ text: system }] };

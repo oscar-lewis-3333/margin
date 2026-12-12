@@ -1,21 +1,29 @@
 // Wires the page together: opening a PDF, the toolbar, and highlight -> explanation card.
-import { createViewer } from "./viewer.js";
+import { createViewer, pageInnerBox } from "./viewer.js";
 import { createSidebar } from "./sidebar.js";
-import { buildRequest } from "./prompt.js";
-import { getProvider, isMock } from "./providers/index.js";
+import { createBoxSelect } from "./boxselect.js";
+import { createDocText } from "./doctext.js";
+import { buildContext, CONTEXT_BUDGET_CHARS } from "./context.js";
+import { buildRequest, MODES } from "./prompt.js";
+import { getProvider, isMock, variant } from "./providers/index.js";
 import { friendlyMessage } from "./providers/errors.js";
-import { initSettings, loadKey, isAutoExplain } from "./settings.js";
+import { initSettings, loadKey, isAutoExplain, readerLevel, currentMode, setMode } from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
 const container = $("viewerContainer");
 const viewerEl = $("viewer");
 
 // Hidden switches for testing, set in the address:
-//   ?timing=1     show time to first words and total time on each card
-//   ?context=off  send only the highlighted text, without the page text
+//   ?timing=1      show timings and what was sent on each card
+//   ?context=off   send the lines only; ?context=page sends just their page
+//   ?budget=N      treat documents longer than N characters as "long"
+//   ?image=off     do not send a picture with highlighted text
+//   ?try=NAME      use another model/thinking setting (see providers/gemini.js)
 const params = new URLSearchParams(location.search);
 const SHOW_TIMING = params.get("timing") === "1";
-const SEND_PAGE_TEXT = params.get("context") !== "off";
+const CONTEXT_SCOPE = { off: "off", page: "page" }[params.get("context")] || "auto";
+const CONTEXT_BUDGET = Number(params.get("budget")) || CONTEXT_BUDGET_CHARS;
+const SEND_IMAGE = params.get("image") !== "off";
 
 const SETTLE_MS = 500; // how long a selection must stay unchanged
 const MIN_WORDS = 3;   // shorter highlights wait for a click on "Explain"
@@ -42,7 +50,9 @@ async function openFile(file) {
     await viewer.open(await file.arrayBuffer());
     cancelActive();
     sidebar.clearPending();
+    sidebar.notice("");
     lastKey = null;
+    startReading();
     $("emptyState").hidden = true;
     $("docControls").hidden = false;
     document.title = file.name + " – Margin";
@@ -52,6 +62,28 @@ async function openFile(file) {
     errorEl.hidden = false;
   }
 }
+
+// Read the new document's text in the background and index it.
+let docText = null;
+let longNoteShown = false;
+function startReading() {
+  docText?.stop();
+  const mine = (docText = createDocText(viewer));
+  longNoteShown = false;
+  mine.whenAll.then(() => {
+    if (docText !== mine) return;
+    if (mine.length() < 30 * mine.total) {
+      sidebar.open();
+      sidebar.notice(
+        "This PDF has little or no selectable text (it may be a scan). " +
+        "Press Draw a box and drag around what you want explained.",
+      );
+    }
+  });
+}
+
+// With ?timing=1 the document index can be inspected from the browser console.
+if (SHOW_TIMING) window.marginDebug = { doc: () => docText };
 
 $("fileInput").addEventListener("change", (e) => {
   const file = e.target.files[0];
@@ -91,6 +123,21 @@ $("zoomIn").addEventListener("click", viewer.zoomIn);
 $("zoomOut").addEventListener("click", viewer.zoomOut);
 $("zoomFit").addEventListener("click", viewer.fitWidth);
 
+const modeSelect = $("modeSelect");
+for (const m of MODES) modeSelect.add(new Option(m.label, m.id));
+modeSelect.value = currentMode();
+modeSelect.addEventListener("change", () => setMode(modeSelect.value));
+const modeLabel = (id) => MODES.find((m) => m.id === id)?.label || "";
+
+const boxSelect = createBoxSelect(container, {
+  onChange: (on) => $("boxToggle").setAttribute("aria-pressed", String(on)),
+  onBox: ({ page, region, text }) => {
+    lastKey = null;
+    handle({ text, firstPage: page, lastPage: page, anchor: { page, marks: [region] }, region, box: true });
+  },
+});
+$("boxToggle").addEventListener("click", () => boxSelect.setActive(!boxSelect.isActive()));
+
 // ---- reading the selection ----------------------------------------------
 
 const pageElOf = (node) => {
@@ -114,18 +161,26 @@ function readSelection() {
   const last = Number(endPage.dataset.pageNumber);
   // Where the passage sits on its page, as fractions of the page size, so it
   // can be found again at any zoom level.
-  const box = startPage.getBoundingClientRect();
+  const box = pageInnerBox(startPage);
   const marks = rects.map((r) => ({
     x: (r.left - box.left) / box.width,
     y: (r.top - box.top) / box.height,
     w: r.width / box.width,
     h: r.height / box.height,
   }));
+  // The part of the first page that the lines cover, for the picture.
+  const onPage = marks.filter((m) => m.y < 1 && m.y + m.h > 0);
+  const left = Math.max(0, Math.min(...onPage.map((m) => m.x)));
+  const top = Math.max(0, Math.min(...onPage.map((m) => m.y)));
+  const right = Math.min(1, Math.max(...onPage.map((m) => m.x + m.w)));
+  const bottom = Math.min(1, Math.max(...onPage.map((m) => m.y + m.h)));
   return {
     text,
     firstPage: Math.min(first, last),
     lastPage: Math.max(first, last),
     anchor: { page: first, marks },
+    region: onPage.length ? { x: left, y: top, w: right - left, h: bottom - top } : null,
+    box: false,
   };
 }
 
@@ -150,6 +205,7 @@ function scheduleSettle() {
 
 function onSelectionSettled() {
   if (pointerDown) return; // still dragging; pointerup will call back
+  if (boxSelect.isActive()) return;
   const selection = readSelection();
   if (!selection) {
     sidebar.clearPending();
@@ -159,24 +215,39 @@ function onSelectionSettled() {
   const key = selection.firstPage + ":" + selection.text;
   if (key === lastKey) return;
   lastKey = key;
-  const words = selection.text.split(" ").length;
-  if (isAutoExplain() && words >= MIN_WORDS) {
+  handle(selection);
+}
+
+// A finished highlight or box: start at once, or wait for a click on "Explain".
+function handle(selection) {
+  const words = selection.text ? selection.text.split(" ").length : 0;
+  if (isAutoExplain() && (selection.box || words >= MIN_WORDS)) {
     startCard(selection);
   } else {
     sidebar.open();
-    sidebar.setPending(shorten(selection.text, QUOTE_CHARS), () => startCard(selection));
+    sidebar.setPending(quoteOf(selection), () => startCard(selection));
   }
 }
+
+const quoteOf = (selection) =>
+  selection.text ? shorten(selection.text, QUOTE_CHARS) : `Boxed region on page ${selection.firstPage}`;
 
 function startCard(selection) {
   sidebar.clearPending();
   sidebar.open();
-  const entry = { selection, answer: "", deep: false, card: null };
+  const mode = currentMode();
+  const entry = { selection, mode, answer: "", deep: false, card: null, image: Promise.resolve(null) };
+  // The picture is taken once, now, and reused by "Think harder" and retries.
+  if (selection.region && (selection.box || SEND_IMAGE)) {
+    entry.image = viewer.captureRegion(selection.anchor.page, selection.region).catch(() => null);
+  }
   entry.card = sidebar.addCard({
-    quote: shorten(selection.text, QUOTE_CHARS),
+    quote: quoteOf(selection),
     page: selection.firstPage,
+    tag: modeLabel(mode),
     onJump: () => viewer.showPassage(selection.anchor),
   });
+  if (selection.box) entry.image.then((img) => img && entry.card.setThumb(img.dataUrl));
   ask(entry, false);
 }
 
@@ -236,12 +307,32 @@ async function ask(entry, deep) {
   let firstAt = null;
   let streamed = "";
   try {
-    const pageText = SEND_PAGE_TEXT
-      ? await viewer.getPagesText(selection.firstPage, selection.lastPage)
-      : "";
-    const { system, user } = buildRequest({ highlight: selection.text, pageText });
+    const image = await entry.image;
+    const context = await buildContext(docText, {
+      page: selection.firstPage,
+      linesText: selection.text,
+      wholePage: selection.box,
+      scope: CONTEXT_SCOPE,
+      budget: CONTEXT_BUDGET,
+    });
+    if (ctrl.signal.aborted) return;
+    if (context.long && !longNoteShown) {
+      longNoteShown = true;
+      sidebar.notice(
+        "This document is long, so each explanation is given the current section " +
+        "and any numbered results it mentions, not everything before it.",
+      );
+    }
+    const { system, user } = buildRequest({
+      mode: entry.mode,
+      reader: readerLevel(),
+      lines: selection.text,
+      earlier: context.earlier,
+      cited: context.cited,
+      hasImage: !!image,
+    });
     const result = await provider.explain({
-      system, user, key, deep,
+      system, user, image, key, deep, variant,
       signal: ctrl.signal,
       onText: (delta) => {
         if (ctrl.signal.aborted) return;
@@ -269,6 +360,10 @@ async function ask(entry, deep) {
           : "streamed",
         `thinking retry: ${result.thinkingRetry ? "yes" : "no"}`,
         `${(system.length + user.length).toLocaleString("en")} characters sent`,
+        `context ${context.kind} (${context.earlier.length.toLocaleString("en")} characters, ${context.cited.length} cited results)`,
+        image ? `image ${image.width}×${image.height}, ${Math.round(image.base64.length * 0.75 / 1024)} kB` : "no image",
+        `mode ${entry.mode}`,
+        variant && !deep ? `try=${variant}` : "default model",
         `app ${window.MARGIN_VERSION || "version unknown"}`,
       ].join(" · "));
     }

@@ -300,3 +300,55 @@ dialog input[type="password"], dialog input[type="text"] {
 .status.bad { color: var(--danger); }
 
 .version { margin: 12px 0 0; font-size: 12px; }
+
+/* panel tools, notes, card pictures */
+.sidebar-tools { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 14px; }
+.sidebar-tools select {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin-bottom: 10px;
+  padding: 8px 4px 8px 12px;
+  font-size: 13.5px;
+  background: #fff4ce;
+  border: 1px solid #e5c865;
+  border-radius: 8px;
+}
+.notice[hidden] { display: none; }
+.notice p { margin: 0; flex: 1; }
+.card-thumb {
+  display: block;
+  max-width: 100%;
+  max-height: 120px;
+  margin-bottom: 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+}
+.card-thumb[hidden] { display: none; }
+.pending .card-thumb { margin-bottom: 8px; }
+dialog label { margin-top: 10px; }
+dialog h2 + label { margin-top: 0; }
+
+/* draw-a-box mode */
+.btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.box-mode .page { cursor: crosshair; touch-action: none; }
+.box-mode .page, .box-mode .textLayer, .box-mode .textLayer * { user-select: none; -webkit-user-select: none; }
+.box-mode .textLayer, .box-mode .annotationLayer { pointer-events: none; }
+.box-draw {
+  position: absolute;
+  z-index: 4;
+  border: 2px solid var(--accent);
+  background: rgba(31, 95, 191, 0.12);
+  pointer-events: none;
+}

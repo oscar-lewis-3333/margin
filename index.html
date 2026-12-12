@@ -15,20 +15,22 @@
     // address, so a browser can never run a mix of old and new files (Safari
     // otherwise reuses cached scripts on reload without asking the server).
     // A new .js file must be added to APP_FILES.
-    window.MARGIN_VERSION = "2026.12.12-4";
+    window.MARGIN_VERSION = "2026.12.12-6";
     (function () {
       var APP_FILES = [
         "app.js", "viewer.js", "sidebar.js", "settings.js", "prompt.js", "math.js",
+        "doctext.js", "context.js", "boxselect.js",
         "providers/index.js", "providers/errors.js", "providers/sse.js",
         "providers/gemini.js", "providers/mock.js"
       ];
+      var KATEX = "https://cdn.jsdelivr.net/npm/katex@0.19.1";
       var v = "?v=" + encodeURIComponent(window.MARGIN_VERSION);
       var imports = {
         "pdfjs": "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.min.mjs",
         "pdfjs-worker": "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.min.mjs",
         "pdfjs-viewer": "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/web/pdf_viewer.mjs",
-        "katex": "https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.mjs",
-        "katex-auto-render": "https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/contrib/auto-render.mjs"
+        "katex": KATEX + "/dist/katex.mjs",
+        "katex-auto-render": KATEX + "/dist/contrib/auto-render.mjs"
       };
       // Wherever a script asks for "js/x.js", the browser fetches "js/x.js?v=...".
       APP_FILES.forEach(function (f) {
@@ -38,6 +40,16 @@
       map.type = "importmap";
       map.textContent = JSON.stringify({ imports: imports });
       document.head.appendChild(map);
+      // Fetch the maths fonts early so the first answer does not flash blank.
+      ["Main-Regular", "Math-Italic", "Main-Italic", "Main-Bold", "Size1-Regular", "Size2-Regular", "AMS-Regular"].forEach(function (name) {
+        var font = document.createElement("link");
+        font.rel = "preload";
+        font.as = "font";
+        font.type = "font/woff2";
+        font.crossOrigin = "anonymous";
+        font.href = KATEX + "/dist/fonts/KaTeX_" + name + ".woff2";
+        document.head.appendChild(font);
+      });
       var css = document.createElement("link");
       css.rel = "stylesheet";
       css.href = "css/style.css" + v;
@@ -57,6 +69,8 @@
       <button class="btn icon" id="zoomIn" type="button" aria-label="Zoom in">+</button>
       <button class="btn" id="zoomFit" type="button">Fit width</button>
       <span id="pageInfo" class="readout"></span>
+      <button class="btn" id="boxToggle" type="button" aria-pressed="false"
+              title="Drag a box around an equation, a figure, or part of a scanned page">Draw a box</button>
     </div>
 
     <span id="toolbarError" class="error" role="alert" hidden></span>
@@ -94,9 +108,18 @@
         <span class="spacer"></span>
         <button class="btn icon plain" id="sidebarClose" type="button" aria-label="Hide the explanations panel">×</button>
       </div>
+      <div class="sidebar-tools">
+        <label for="modeSelect">Explain as</label>
+        <select id="modeSelect"></select>
+      </div>
+      <div id="notice" class="notice" role="status" hidden>
+        <p></p>
+        <button class="btn icon plain" type="button" aria-label="Dismiss this note">×</button>
+      </div>
       <div id="pending" class="pending" hidden></div>
       <p id="sidebarEmpty" class="hint sidebar-empty">
         Highlight a passage in the PDF and its explanation appears here.
+        For an equation, a figure or a scanned page, press Draw a box and drag around it.
       </p>
       <div id="cards"></div>
     </aside>
@@ -120,6 +143,9 @@
       <label class="check"><input id="autoExplain" type="checkbox" checked>
         Explain automatically when I highlight text</label>
       <p class="hint">When this is off, a highlight waits in the panel until you press Explain.</p>
+      <label for="readerLevel">Explain it for</label>
+      <input id="readerLevel" type="text" autocomplete="off">
+      <p class="hint">Describe the reader in your own words, for example "a first-year physics student" or "a working statistician".</p>
       <div class="row">
         <button class="btn primary" id="saveKey" type="button">Save key</button>
         <button class="btn" id="testKey" type="button">Test key</button>

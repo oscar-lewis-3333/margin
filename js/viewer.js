@@ -13,6 +13,20 @@ const MIN_SCALE = 0.25;
 const MAX_SCALE = 5;
 const ZOOM_STEP = 1.15;
 
+// The printed area of a page element on screen. PDF.js draws a border around
+// each page, so positions are measured from inside it.
+export function pageInnerBox(pageEl) {
+  const r = pageEl.getBoundingClientRect();
+  return {
+    left: r.left + pageEl.clientLeft,
+    top: r.top + pageEl.clientTop,
+    width: pageEl.clientWidth,
+    height: pageEl.clientHeight,
+    right: r.left + pageEl.clientLeft + pageEl.clientWidth,
+    bottom: r.top + pageEl.clientTop + pageEl.clientHeight,
+  };
+}
+
 export function createViewer(container, { onScale, onPage } = {}) {
   const eventBus = new EventBus();
   const linkService = new PDFLinkService({ eventBus });
@@ -21,7 +35,6 @@ export function createViewer(container, { onScale, onPage } = {}) {
 
   let doc = null;
   let task = null;
-  let pageTexts = new Map();
 
   eventBus.on("pagesinit", () => {
     pdfViewer.currentScaleValue = "page-width";
@@ -64,7 +77,6 @@ export function createViewer(container, { onScale, onPage } = {}) {
     const oldTask = task;
     task = newTask;
     doc = newDoc;
-    pageTexts = new Map();
     pdfViewer.setDocument(doc);
     linkService.setDocument(doc, null);
     onPage?.(1, doc.numPages);
@@ -83,22 +95,63 @@ export function createViewer(container, { onScale, onPage } = {}) {
     return "That PDF couldn't be opened. Try another file.";
   }
 
-  // Plain text of one page (1-based), read from the PDF's text layer.
-  async function getPageText(pageNumber) {
-    if (!doc) return "";
-    if (!pageTexts.has(pageNumber)) {
-      const page = await doc.getPage(pageNumber);
-      const content = await page.getTextContent();
-      const text = content.items.map((it) => (it.str ?? "") + (it.hasEOL ? "\n" : "")).join("");
-      pageTexts.set(pageNumber, text);
+  // The text of one page (1-based) as lines: [{ text, h }], where h is the
+  // tallest letter height on the line (used to recognise headings).
+  async function getPageLines(pageNumber) {
+    const page = await doc.getPage(pageNumber);
+    const content = await page.getTextContent();
+    const lines = [];
+    let text = "";
+    let h = 0;
+    for (const it of content.items) {
+      text += it.str ?? "";
+      if (it.height > h && (it.str || "").trim()) h = it.height;
+      if (it.hasEOL) {
+        lines.push({ text, h });
+        text = "";
+        h = 0;
+      }
     }
-    return pageTexts.get(pageNumber);
+    if (text) lines.push({ text, h });
+    return lines;
   }
 
-  async function getPagesText(first, last) {
-    const parts = [];
-    for (let n = first; n <= last; n++) parts.push(await getPageText(n));
-    return parts.join("\n");
+  // A picture of part of a page, drawn fresh from the PDF so it is sharp at
+  // any zoom. region: { x, y, w, h } as fractions of the page.
+  // Returns { dataUrl, mime, base64, width, height }.
+  async function captureRegion(pageNumber, region, maxSide = 1400) {
+    const page = await doc.getPage(pageNumber);
+    const base = page.getViewport({ scale: 1 });
+    // A little white space round the region: 6 points sideways, 4 up and down.
+    const padX = 6 / base.width;
+    const padY = 4 / base.height;
+    const x0 = Math.max(0, region.x - padX);
+    const y0 = Math.max(0, region.y - padY);
+    const x1 = Math.min(1, region.x + region.w + padX);
+    const y1 = Math.min(1, region.y + region.h + padY);
+    const wide = (x1 - x0) * base.width;
+    const tall = (y1 - y0) * base.height;
+    const scale = Math.max(1, Math.min(3, maxSide / Math.max(wide, tall)));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.ceil(wide * scale));
+    canvas.height = Math.max(1, Math.ceil(tall * scale));
+    const ctx = canvas.getContext("2d", { alpha: false });
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const viewport = page.getViewport({
+      scale,
+      offsetX: -x0 * base.width * scale,
+      offsetY: -y0 * base.height * scale,
+    });
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+    return {
+      dataUrl,
+      mime: "image/jpeg",
+      base64: dataUrl.slice(dataUrl.indexOf(",") + 1),
+      width: canvas.width,
+      height: canvas.height,
+    };
   }
 
   function zoomBy(factor) {
@@ -112,7 +165,7 @@ export function createViewer(container, { onScale, onPage } = {}) {
   function showPassage(anchor) {
     const pageEl = container.querySelector(`.page[data-page-number="${anchor.page}"]`);
     if (!pageEl || !anchor.marks.length) return;
-    const pageBox = pageEl.getBoundingClientRect();
+    const pageBox = pageInnerBox(pageEl);
     const boxTop = container.getBoundingClientRect().top;
     const top = Math.min(...anchor.marks.map((m) => m.y));
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -133,7 +186,9 @@ export function createViewer(container, { onScale, onPage } = {}) {
 
   return {
     open,
-    getPagesText,
+    getPageLines,
+    captureRegion,
+    pageCount: () => (doc ? doc.numPages : 0),
     showPassage,
     zoomIn: () => zoomBy(ZOOM_STEP),
     zoomOut: () => zoomBy(1 / ZOOM_STEP),

@@ -2,9 +2,12 @@
 // localStorage and is handed only to the provider that it belongs to.
 import { getProvider } from "./providers/index.js";
 import { friendlyMessage } from "./providers/errors.js";
+import { DEFAULT_READER, MODES } from "./prompt.js";
 
 const KEY_NAME = "margin.key.gemini";
 const AUTO_NAME = "margin.autoExplain";
+const READER_NAME = "margin.readerLevel";
+const MODE_NAME = "margin.mode";
 
 export function loadKey() {
   try { return localStorage.getItem(KEY_NAME) || ""; } catch { return ""; }
@@ -20,6 +23,20 @@ function removeKey() {
 // Manual: the highlight waits in the panel for a click on "Explain".
 export function isAutoExplain() {
   try { return localStorage.getItem(AUTO_NAME) !== "0"; } catch { return true; }
+}
+
+// Who the explanations are written for, in the reader's own words.
+export function readerLevel() {
+  try { return localStorage.getItem(READER_NAME) || DEFAULT_READER; } catch { return DEFAULT_READER; }
+}
+// Which kind of explanation new highlights get.
+export function currentMode() {
+  let id = null;
+  try { id = localStorage.getItem(MODE_NAME); } catch { /* default */ }
+  return MODES.some((m) => m.id === id) ? id : MODES[0].id;
+}
+export function setMode(id) {
+  try { localStorage.setItem(MODE_NAME, id); } catch { /* not kept */ }
 }
 
 export function initSettings() {
@@ -50,6 +67,7 @@ export function initSettings() {
     input.type = "password";
     $("showKey").checked = false;
     $("autoExplain").checked = isAutoExplain();
+    $("readerLevel").value = readerLevel();
     $("appVersion").textContent = "Margin version " + (window.MARGIN_VERSION || "unknown");
     say(input.value ? "A key is saved in this browser." : "No key saved yet.");
     dialog.showModal();
@@ -62,6 +80,15 @@ export function initSettings() {
   });
   $("autoExplain").addEventListener("change", (e) => {
     try { localStorage.setItem(AUTO_NAME, e.target.checked ? "1" : "0"); } catch { /* not kept */ }
+  });
+  $("readerLevel").placeholder = DEFAULT_READER;
+  $("readerLevel").addEventListener("change", (e) => {
+    const value = e.target.value.trim();
+    try {
+      if (value && value !== DEFAULT_READER) localStorage.setItem(READER_NAME, value);
+      else localStorage.removeItem(READER_NAME);
+    } catch { /* not kept */ }
+    if (!value) e.target.value = DEFAULT_READER;
   });
   $("saveKey").addEventListener("click", () => {
     if (save()) say("Key saved in this browser.", "ok");

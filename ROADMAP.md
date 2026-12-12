@@ -8,8 +8,8 @@ JavaScript modules, no backend and no build step.
 
 | # | Part | Status |
 |---|------|--------|
-| 1 | Highlight and explain | First version tested by the owner with a real key (worked, too slow). Revision met the speed target in Chrome with a real key (1.1 s / 1.4 s) but failed in Safari; fixed (stale cached scripts) and verified in Chrome and WebKit. Waiting for the owner's Safari retest. |
-| 2 | Understands maths and the whole document | Not started |
+| 1 | Highlight and explain | First version tested by the owner with a real key (worked, too slow). Done. Real key: Safari 0.5 s / 0.9 s, Chrome 0.5 s / 1.0 s on version 2026.12.12-4. |
+| 2 | Understands maths and the whole document | Built; verified in Chrome and WebKit with the practice provider and intercepted Gemini calls. Waiting for the owner's real-key test and choice of default model. |
 | 3 | Any provider, free or paid | Not started (Gemini streaming already done in the Part 1 revision) |
 | 4 | Anyone can start in a minute | Not started |
 | 5 | Keeps your work | Not started |
@@ -42,8 +42,11 @@ Part 6 also includes:
 From this folder: `python3 -m http.server 8765`, then open
 <http://localhost:8765/>. Add `?mock=1` to the address for practice mode
 (sample answers, no key, no network). Add `?timing=1` to show time to
-first words and total time on each card, and `?context=off` to send the
-highlight without the page text (for comparing speed).
+first words, total time and what was sent on each card. Other hidden test
+switches: `?context=off` (lines only), `?context=page` (their page only),
+`?budget=N` (treat documents over N characters as long), `?image=off` (no
+picture with highlighted text), `?try=NAME` (another model or thinking
+setting; names are in `js/providers/gemini.js`).
 
 ## Decisions
 
@@ -141,21 +144,82 @@ Safari fix (2026-12-12)
 28. **File chosen early.** A PDF picked before the app has finished loading is
     opened once loading completes.
 
+Part 2 (2026-12-12)
+
+29. **Voice.** The instruction is the owner's tutor wording, word for word, for
+    Intuition. "Define the terms" and "Why is this step true" keep its shape
+    (same never-mention rule, crux first, build outward, two to four
+    sentences) with their own task line and poor/good openings. The format
+    sentence gained "Write maths in LaTeX." because the new wording no longer
+    says it. The request labels are "Lines", "Earlier in the document" and
+    "Numbered results that the lines refer to".
+30. **Speed budget.** 2-5 seconds in total is acceptable, with first words in
+    about 2 seconds, and the budget is to be spent on accuracy. The default
+    model stays `gemini-3.5-flash-lite` with minimal thinking until the owner
+    has compared the `?try=` options with a real key.
+31. **`?try=` options** (fast path only; Think harder is unchanged):
+    `lite-minimal`, `lite-low`, `lite-medium`, `lite-high`,
+    `flash36-minimal`, `flash36-low`, `flash38-low`, `flash38-medium`,
+    `hydrogen-low`. `gemini-3.8-flash` and `gemini-4-hydrogen` do not offer
+    minimal thinking; low is their floor.
+32. **Document text.** Read page by page in the background when a PDF opens,
+    and indexed: section headings, numbered results (Theorem, Lemma,
+    Definition, Proposition, Corollary and similar) and numbered equations.
+33. **Context sent.** Everything before the lines, when that is at most
+    80,000 characters (about 20,000 tokens). Past that: the current section
+    up to the lines, or the 12,000 characters just before them if the section
+    is shorter or has no heading, never more than the budget. The model's own
+    limit is about a million tokens; the budget is far lower because Google
+    publishes no free-tier tokens-per-minute figure for these models and
+    because of the speed target. Text after the lines is not sent.
+34. **Cited results.** Any numbered result or equation the lines mention is
+    looked up in the index and sent with its statement, in both the short and
+    long cases. A statement runs to the next result, "Proof", a heading, or
+    1,200 characters.
+35. **Long-document note.** The first time context is trimmed, the panel says
+    so in plain words. No document is refused.
+36. **Picture.** Each highlight is sent with a picture of its lines, drawn
+    fresh from the PDF at up to 3x so it is sharp at any zoom (JPEG, longest
+    side at most 1,400 pixels). A highlight crossing a page break sends the
+    first page's part.
+37. **Draw a box.** A toolbar toggle. Drag a rectangle on a page; the region is
+    sent as a picture, together with any selectable text under it. Stays on
+    until pressed again or Escape. Follows the automatic/manual setting. Box
+    cards show a thumbnail. In box mode a touch drag draws instead of
+    scrolling.
+38. **Scans.** A PDF with almost no selectable text shows a note pointing to
+    Draw a box.
+39. **Modes** are chosen in the panel ("Explain as") and remembered. The mode
+    applies to new explanations; each card shows the mode it used.
+40. **Reader level** is free text in Settings. Default: "a university student
+    who has taken first courses in calculus and linear algebra".
+41. **Voice check.** `node tests/check_voice.mjs` fails if a recorded answer
+    in `tests/highlights.md` contains "highlighted", "passage" or "selected".
+    The browser tests apply the same list to every practice answer.
+42. **Maths fonts** are preloaded from the pinned KaTeX version.
+43. **Console handle.** With `?timing=1`, `marginDebug.doc()` exposes the
+    document index for inspection.
+
 ## Known gaps and risks
 
-- The revision's real-key speed is unmeasured (no key here). `?timing=1`
-  shows it on each card. Google publishes no free-tier requests-per-minute
-  figure for these models in its docs; automatic explanations use more
-  requests than the button did.
+- No real answer has been seen with the new instruction, pictures or document
+  context. Voice, accuracy and the 2-5 second budget need the owner's real-key
+  test.
+- Free-tier requests-per-minute and tokens-per-minute are not published for
+  these models. A full-budget request is about 20,000 tokens; several a minute
+  may hit the limit on long documents.
+- Heading and result detection is by pattern. Unnumbered headings, results
+  numbered in an unusual style ("1.1 Theorem"), and two-column or scanned
+  layouts will be missed; the explanation then falls back to nearby text.
+- A highlight whose text cannot be found again in the page text (heavy
+  formulas) is sent with its whole page as earlier text.
 - Google's documentation advises against keys in browser apps. That warning
   is about a developer's own key shipped to every visitor. Here each user's
   own key stays in their own browser. Worth one line in the Part 4 privacy
   note.
 - Google's free tier uses submitted content to improve its products (pricing
-  page, 2026-12-11). To be stated in the Part 4 privacy note.
-- Scanned PDFs with no text layer cannot be highlighted. The image capture in
-  Part 2 does not fix selection.
-- Text taken from PDFs garbles formulas. Part 2's image capture addresses it.
+  page, 2026-12-11). Now includes pictures of the page. To be stated in the
+  Part 4 privacy note.
 - On narrow screens the toolbar scrolls sideways. Proper layout is Part 4.
 - CDN files are loaded without integrity hashes. Consider adding them in
   Part 6.
