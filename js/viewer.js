@@ -27,7 +27,9 @@ export function pageInnerBox(pageEl) {
   };
 }
 
-export function createViewer(container, { onScale, onPage } = {}) {
+// onPageDrawn(pageNumber): a page has just been drawn (PDF.js empties a page's
+// element when it redraws it, so anything added to it must be added again).
+export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
   const eventBus = new EventBus();
   const linkService = new PDFLinkService({ eventBus });
   const pdfViewer = new PDFViewer({ container, eventBus, linkService });
@@ -41,6 +43,7 @@ export function createViewer(container, { onScale, onPage } = {}) {
   });
   eventBus.on("scalechanging", (e) => onScale?.(e.scale));
   eventBus.on("pagechanging", (e) => onPage?.(e.pageNumber, pdfViewer.pagesCount));
+  eventBus.on("pagerendered", (e) => onPageDrawn?.(e.pageNumber));
 
   // Keep "fit width" fitting when the window or the side panel changes size.
   let refitTimer = null;

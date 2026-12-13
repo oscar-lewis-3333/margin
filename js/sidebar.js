@@ -96,7 +96,8 @@ export function createSidebar() {
   // ---- cards ----
   // quote: shortened highlighted text. onJump: scroll the PDF to the passage.
   // tag: the kind of explanation, shown beside the page number.
-  function addCard({ quote, page, tag, onJump }) {
+  // when: the date shown on a saved note. atEnd: add below the others (restoring).
+  function addCard({ quote, page, tag, when, onJump, atEnd = false }) {
     const el = document.createElement("article");
     el.className = "card";
     const head = document.createElement("button");
@@ -108,7 +109,8 @@ export function createSidebar() {
     q.textContent = "“" + quote + "”";
     const p = document.createElement("span");
     p.className = "card-page";
-    p.textContent = "Page " + page + (tag ? " · " + tag : "");
+    const label = () => ["Page " + page, tag, when].filter(Boolean).join(" · ");
+    p.textContent = label();
     const thumb = document.createElement("img");
     thumb.className = "card-thumb";
     thumb.alt = "The boxed region";
@@ -132,8 +134,11 @@ export function createSidebar() {
     sent.className = "card-sent";
     sent.hidden = true;
     el.append(head, body, status, timing, actions, sent, compare);
-    cards.prepend(el);
-    panel.scrollTop = 0;
+    if (atEnd) cards.append(el);
+    else {
+      cards.prepend(el);
+      panel.scrollTop = 0;
+    }
     refreshEmpty();
 
     // Clicking anywhere on the card (except its buttons, or while selecting
@@ -200,6 +205,21 @@ export function createSidebar() {
         thumb.src = dataUrl;
         thumb.hidden = false;
       },
+      // Saved: show the date on the card.
+      setWhen(text) {
+        when = text;
+        p.textContent = label();
+      },
+      // Bring the card into view and mark it briefly (from a marker on the page).
+      reveal() {
+        setOpen(true, false);
+        el.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        el.classList.remove("card-focus");
+        void el.offsetWidth; // restart the highlight
+        el.classList.add("card-focus");
+        setTimeout(() => el.classList.remove("card-focus"), 2000);
+        head.focus({ preventScroll: true });
+      },
       remove() {
         el.remove();
         refreshEmpty();
@@ -208,12 +228,23 @@ export function createSidebar() {
   }
 
   // ---- a short note at the top of the panel (one at a time) ----
+  // action: optional { label, run } shown as a button in the note (e.g. Undo).
   const noticeEl = $("notice");
-  function notice(text) {
+  const noticeAction = $("noticeAction");
+  function notice(text, action = null) {
     noticeEl.querySelector("p").textContent = text;
     noticeEl.hidden = !text;
+    noticeAction.hidden = !action;
+    noticeAction.textContent = action ? action.label : "";
+    noticeAction.onclick = action ? () => { notice(""); action.run(); } : null;
   }
-  noticeEl.querySelector("button").addEventListener("click", () => notice(""));
+  $("noticeClose").addEventListener("click", () => notice(""));
 
-  return { open: () => setOpen(true, false), isOpen, addCard, setPending, clearPending, notice };
+  // Remove every card (another document was opened).
+  function clearCards() {
+    cards.textContent = "";
+    refreshEmpty();
+  }
+
+  return { open: () => setOpen(true, false), isOpen, addCard, setPending, clearPending, notice, clearCards };
 }

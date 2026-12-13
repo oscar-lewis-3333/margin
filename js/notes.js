@@ -1,0 +1,91 @@
+// Saved notes on the page: a small marker in the right margin of a PDF page
+// beside each explained passage, and the Markdown export.
+
+// Markers live inside PDF.js's page elements, which it empties when it
+// redraws a page (zooming, or scrolling far away and back), so they are put
+// back each time a page is drawn (placeOn).
+export function createMarkers(container, { onOpen }) {
+  let notes = []; // [{ id, anchor: { page, marks }, label }]
+
+  const topOf = (note) => Math.max(0, Math.min(...note.anchor.marks.map((m) => m.y)));
+
+  function placeOn(pageEl) {
+    if (!pageEl) return;
+    const page = Number(pageEl.dataset.pageNumber);
+    for (const old of pageEl.querySelectorAll(".note-marker")) old.remove();
+    const here = notes.filter((n) => n.anchor?.page === page && n.anchor.marks?.length).sort((a, b) => topOf(a) - topOf(b));
+    let lastTop = -1;
+    let shift = 0;
+    for (const note of here) {
+      const top = topOf(note);
+      shift = top - lastTop < 0.025 ? shift + 1 : 0; // markers at the same height sit side by side
+      lastTop = top;
+      const marker = document.createElement("button");
+      marker.type = "button";
+      marker.className = "note-marker";
+      marker.dataset.note = note.id;
+      marker.style.top = `calc(${(top * 100).toFixed(3)}% - 2px)`;
+      marker.style.right = `${4 + shift * 24}px`;
+      marker.title = "Show the explanation of: " + note.label;
+      marker.setAttribute("aria-label", "Show the explanation of: " + note.label);
+      marker.textContent = "✎";
+      marker.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); });
+      marker.addEventListener("click", (e) => { e.stopPropagation(); onOpen(note.id); });
+      pageEl.append(marker);
+    }
+  }
+  const pageEl = (n) => container.querySelector(`.page[data-page-number="${n}"]`);
+  const placeAll = () => container.querySelectorAll(".page").forEach(placeOn);
+
+  return {
+    set(list) { notes = list.slice(); placeAll(); },
+    add(note) { notes = notes.filter((n) => n.id !== note.id).concat(note); placeOn(pageEl(note.anchor.page)); },
+    remove(id) {
+      const gone = notes.find((n) => n.id === id);
+      notes = notes.filter((n) => n.id !== id);
+      if (gone) placeOn(pageEl(gone.anchor.page));
+    },
+    placeOn: (pageNumber) => placeOn(pageEl(pageNumber)),
+  };
+}
+
+// ---- Markdown export ----
+const DATE = { day: "numeric", month: "long", year: "numeric" };
+const dateOf = (ms) => new Date(ms).toLocaleDateString("en-GB", DATE);
+
+// notes: saved note records. modeLabel(id) -> "Intuition" etc.
+export function notesToMarkdown(docName, notes, modeLabel) {
+  const ordered = notes.slice().sort((a, b) =>
+    a.selection.firstPage - b.selection.firstPage ||
+    (a.selection.anchor.marks[0]?.y ?? 0) - (b.selection.anchor.marks[0]?.y ?? 0) ||
+    a.createdAt - b.createdAt);
+  const out = [
+    `# Notes on ${docName}`,
+    "",
+    `Exported from Margin on ${dateOf(Date.now())}. ${ordered.length} note${ordered.length === 1 ? "" : "s"}, in page order. ` +
+    "Maths is written in LaTeX between dollar signs.",
+  ];
+  for (const note of ordered) {
+    const s = note.selection;
+    out.push("", `## Page ${s.firstPage}${s.lastPage > s.firstPage ? `–${s.lastPage}` : ""} · ${modeLabel(note.mode)}`, "");
+    if (s.box && note.thumb) out.push(`![Boxed region on page ${s.firstPage}](${note.thumb})`, "");
+    if (s.text) out.push("> " + s.text.replace(/\s+/g, " ").trim(), "");
+    else if (!note.thumb) out.push(`> (Boxed region on page ${s.firstPage})`, "");
+    out.push(note.answer.trim(), "");
+    const about = [note.deep ? "Deeper answer" : null, [note.provider, note.model].filter(Boolean).join(", "), dateOf(note.updatedAt || note.createdAt)].filter(Boolean);
+    out.push(`*${about.join(" · ")}*`);
+  }
+  return out.join("\n") + "\n";
+}
+
+// Offers text as a file download.
+export function download(filename, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}

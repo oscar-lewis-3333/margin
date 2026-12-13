@@ -1,0 +1,12 @@
+#!/bin/sh
+# Refuses a commit if a file the app serves changed without a new version stamp.
+# Turned on for a copy of the repository with:  git config core.hooksPath tools/hooks
+if ! command -v node >/dev/null 2>&1; then
+  echo "pre-commit: Node.js is not installed, so the version check was skipped." >&2
+  exit 0
+fi
+if ! node tools/stamp.mjs --check; then
+  echo "" >&2
+  echo "Commit stopped: run  node tools/stamp.mjs  then add index.html and commit again." >&2
+  exit 1
+fi

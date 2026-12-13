@@ -10,6 +10,11 @@ import { testing } from "./testing.js";
 import { runCompare, copyText } from "./compare.js";
 import { tidyReply } from "./math.js";
 import { initWelcome } from "./welcome.js";
+import { createMarkers, notesToMarkdown, download } from "./notes.js";
+import {
+  notesFor, saveNote, deleteNote, countNotes, savedAnswer, saveAnswer, deleteEverything,
+  askToKeep, fileDigest, textDigest, newId,
+} from "./store.js";
 import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
 import { initSettings, loadKey, modelChoice, isAutoExplain, readerLevel, currentMode, setMode } from "./settings.js";
 
@@ -31,7 +36,171 @@ $("mockBadge").hidden = !isMock;
 const viewer = createViewer(container, {
   onScale: (scale) => { $("zoomLevel").textContent = Math.round(scale * 100) + "%"; },
   onPage: (n, total) => { $("pageInfo").textContent = `Page ${n} of ${total}`; },
+  onPageDrawn: (n) => markers.placeOn(n),
 });
+
+// ---- saved notes ---------------------------------------------------------
+// Every finished explanation is saved as a note in this browser (store.js),
+// tied to the document by a digest of the file's bytes. Reopening the same PDF
+// brings its notes back as cards, with a marker beside each passage.
+
+let doc = { id: null, name: "" }; // the open document
+const entries = new Map();          // note id -> the card's entry
+const markers = createMarkers(container, { onOpen: (id) => entries.get(id)?.card.reveal() });
+
+const shortDate = (ms) => {
+  const d = new Date(ms);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString("en-GB", sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+};
+const markerOf = (note) => ({ id: note.id, anchor: note.selection.anchor, label: quoteOf(note.selection) });
+
+let storageWarned = false;
+function storageProblem() {
+  if (storageWarned) return;
+  storageWarned = true;
+  sidebar.notice(
+    "This browser is not letting Margin save notes, so explanations will not come back when you reopen " +
+    "this PDF. Private browsing can cause this.",
+  );
+}
+
+function refreshExport() {
+  $("exportNotes").hidden = ![...entries.values()].some((e) => e.note);
+}
+
+// A card for a saved note.
+function restoreCard(note, { atEnd = true } = {}) {
+  const selection = note.selection;
+  const entry = {
+    selection, mode: note.mode, answer: note.answer, deep: note.deep, deepNote: note.deepNote || "",
+    note, card: null, image: null, // the picture is taken again only if it is needed
+  };
+  entry.card = sidebar.addCard({
+    quote: quoteOf(selection),
+    page: selection.firstPage,
+    tag: modeLabel(note.mode),
+    when: shortDate(note.updatedAt || note.createdAt),
+    onJump: () => viewer.showPassage(selection.anchor),
+    atEnd,
+  });
+  if (note.thumb) entry.card.setThumb(note.thumb);
+  entry.card.setText(note.answer);
+  entry.card.setStatus(entry.deepNote);
+  entry.card.setActions(cardActions(entry));
+  entries.set(note.id, entry);
+  return entry;
+}
+
+async function restoreNotes() {
+  const mine = doc;
+  if (!doc.id) { storageProblem(); return; }
+  let list;
+  try { list = await notesFor(doc.id); } catch { storageProblem(); return; }
+  if (doc !== mine) return;
+  list.sort((a, b) => b.createdAt - a.createdAt); // newest at the top, as in a session
+  for (const note of list) restoreCard(note);
+  markers.set(list.map(markerOf));
+  refreshExport();
+}
+
+// A small picture of a boxed region, kept with its note.
+async function thumbOf(entry) {
+  if (!entry.selection.box) return null;
+  const img = await entry.image;
+  if (!img) return null;
+  const picture = new Image();
+  picture.src = img.dataUrl;
+  await picture.decode().catch(() => {});
+  const scale = Math.min(1, 480 / Math.max(picture.naturalWidth || 1, picture.naturalHeight || 1));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(picture.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(picture.naturalHeight * scale));
+  canvas.getContext("2d").drawImage(picture, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.8);
+}
+
+// Save (or update) the note behind a card once it has an answer.
+let askedToKeep = false;
+async function persistNote(entry, { provider, model, requestKey }) {
+  if (!doc.id) { storageProblem(); return; }
+  const now = Date.now();
+  const { text, firstPage, lastPage, anchor, region, box } = entry.selection;
+  const note = entry.note
+    ? { ...entry.note }
+    : {
+        id: newId(), docId: doc.id, docName: doc.name, createdAt: now,
+        selection: { text, firstPage, lastPage, anchor, region, box },
+        mode: entry.mode, requestKey, thumb: await thumbOf(entry),
+      };
+  Object.assign(note, { answer: entry.answer, deep: entry.deep, deepNote: entry.deepNote, provider, model, updatedAt: now });
+  try {
+    await saveNote(note);
+  } catch {
+    storageProblem();
+    return;
+  }
+  if (!askedToKeep) { askedToKeep = true; askToKeep(); }
+  entry.note = note;
+  entries.set(note.id, entry);
+  entry.card.setWhen(shortDate(now));
+  markers.add(markerOf(note));
+  refreshExport();
+}
+
+async function removeNote(entry) {
+  const note = entry.note;
+  entry.card.remove();
+  entries.delete(note.id);
+  markers.remove(note.id);
+  refreshExport();
+  const removed = deleteNote(note.id).catch(() => { /* it may come back on reopening */ });
+  sidebar.notice("Note deleted.", {
+    label: "Undo",
+    run: async () => {
+      await removed; // the deletion finishes before the note is put back
+      try { await saveNote(note); } catch { storageProblem(); }
+      restoreCard(note, { atEnd: false });
+      markers.add(markerOf(note));
+      refreshExport();
+    },
+  });
+}
+
+$("exportNotes").addEventListener("click", () => {
+  const list = [...entries.values()].map((e) => e.note).filter(Boolean);
+  if (!list.length) return;
+  const base = doc.name.replace(/\.pdf$/i, "") || "Document";
+  download(`${base} - notes.md`, notesToMarkdown(doc.name, list, modeLabel));
+});
+
+// Privacy > "Delete all saved notes and answers": two clicks, the second confirms.
+let deleteArmed = null;
+const deleteBtn = $("deleteSaved");
+const deleteLabel = deleteBtn.textContent;
+const disarm = () => { clearTimeout(deleteArmed); deleteArmed = null; deleteBtn.textContent = deleteLabel; };
+deleteBtn.addEventListener("click", async () => {
+  if (!deleteArmed) {
+    const n = await countNotes().catch(() => 0);
+    deleteBtn.textContent = `Click again to delete ${n} note${n === 1 ? "" : "s"} and all saved answers`;
+    $("deleteSavedStatus").textContent = "";
+    deleteArmed = setTimeout(disarm, 8000);
+    return;
+  }
+  disarm();
+  try {
+    await deleteEverything();
+  } catch {
+    $("deleteSavedStatus").textContent = "This browser would not let Margin delete them.";
+    return;
+  }
+  for (const entry of entries.values()) entry.card.remove();
+  entries.clear();
+  markers.set([]);
+  refreshExport();
+  $("deleteSavedStatus").textContent = "Deleted. Nothing saved by Margin remains in this browser except your settings and keys.";
+});
+$("privacyDialog").addEventListener("close", () => { disarm(); $("deleteSavedStatus").textContent = ""; });
 
 // ---- opening a PDF -------------------------------------------------------
 
@@ -42,11 +211,19 @@ async function openFile(file) {
   const looksLikePdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
   try {
     if (!looksLikePdf) throw new Error("That file isn't a PDF. Choose a file ending in .pdf.");
-    await viewer.open(await file.arrayBuffer());
+    const bytes = await file.arrayBuffer();
+    const id = await fileDigest(bytes).catch(() => null); // before PDF.js takes the bytes
+    await viewer.open(bytes);
     cancelActive();
     sidebar.clearPending();
     sidebar.notice("");
+    sidebar.clearCards();
+    entries.clear();
+    markers.set([]);
     lastKey = null;
+    doc = { id, name: file.name };
+    refreshExport();
+    restoreNotes();
     startReading();
     $("emptyState").hidden = true;
     $("docControls").hidden = false;
@@ -78,7 +255,7 @@ function startReading() {
 }
 
 // The document index can be inspected from the browser console.
-window.marginDebug = { doc: () => docText };
+window.marginDebug = { doc: () => docText, docId: () => doc.id, notes: () => [...entries.values()].map((e) => e.note).filter(Boolean) };
 
 $("fileInput").addEventListener("change", (e) => {
   const file = e.target.files[0];
@@ -189,7 +366,12 @@ let pointerDown = false;
 let settleTimer = null;
 let lastKey = null; // the selection already handled, so it is not asked twice
 
-document.addEventListener("pointerdown", () => { pointerDown = true; }, true);
+document.addEventListener("pointerdown", (e) => {
+  pointerDown = true;
+  // A new drag on the PDF is a new highlight, even of the same lines (for
+  // example after changing "Explain as"). Clicks elsewhere are not.
+  if (viewerEl.contains(e.target) && !e.target.closest(".note-marker")) lastKey = null;
+}, true);
 for (const type of ["pointerup", "pointercancel"]) {
   document.addEventListener(type, () => { pointerDown = false; scheduleSettle(); }, true);
 }
@@ -233,11 +415,9 @@ function startCard(selection) {
   sidebar.clearPending();
   sidebar.open();
   const mode = currentMode();
-  const entry = { selection, mode, answer: "", deep: false, card: null, image: Promise.resolve(null) };
+  const entry = { selection, mode, answer: "", deep: false, card: null, note: null };
   // The picture is taken once, now, and reused by "Think harder" and retries.
-  if (selection.region && (selection.box || testing.sendPicture())) {
-    entry.image = viewer.captureRegion(selection.anchor.page, selection.region).catch(() => null);
-  }
+  entry.image = takePicture(selection);
   entry.card = sidebar.addCard({
     quote: quoteOf(selection),
     page: selection.firstPage,
@@ -247,6 +427,12 @@ function startCard(selection) {
   if (selection.box) entry.image.then((img) => img && entry.card.setThumb(img.dataUrl));
   ask(entry, false);
 }
+
+// The picture sent with a highlight (always for a drawn box).
+const takePicture = (selection) =>
+  selection.region && (selection.box || testing.sendPicture())
+    ? viewer.captureRegion(selection.anchor.page, selection.region).catch(() => null)
+    : Promise.resolve(null);
 
 // ---- asking the model ----------------------------------------------------
 
@@ -263,6 +449,7 @@ function cancelActive() {
 function cardActions(entry) {
   const list = [];
   if (!entry.deep && entry.answer) list.push({ label: "Think harder (slower)", run: () => ask(entry, true) });
+  if (entry.note) list.push({ label: "Delete note", run: () => removeNote(entry) });
   if (testing.showTiming()) {
     list.push({ label: "Compare models", run: () => compare(entry) });
     if (entry.lastSent) list.push({ label: "What was sent", run: () => showSent(entry) });
@@ -314,6 +501,7 @@ function showSent(entry) {
 async function prepare(entry) {
   const { selection } = entry;
   const option = modelChoice();
+  if (!entry.image) entry.image = takePicture(selection); // a restored note takes it only when asked again
   const image = option.image === false ? null : await entry.image;
   const budgets = [testing.budget(), option.contextChars].filter(Boolean);
   const context = await buildContext(docText, {
@@ -480,9 +668,37 @@ async function ask(entry, deep) {
     const explainOnce = (mode, signal) =>
       provider.explain({ system, user, parts, stable, image, key, deep: mode, variant: option.id, signal, onText });
 
+    // The identity of this exact request. A picture is part of it only for a
+    // drawn box; with highlighted text the picture just shows the same lines.
+    const region = selection.box && selection.region
+      ? [selection.firstPage, ...["x", "y", "w", "h"].map((k) => Math.round(selection.region[k] * 1000))]
+      : null;
+    const requestKey = await textDigest(JSON.stringify({
+      provider: provider.id, model: deep ? "think-harder" : option.id, system, user, region,
+    })).catch(() => null);
+    if (ctrl.signal.aborted) return;
+
+    // Already explained in this document, in exactly the same way: show that note instead.
+    if (!deep && !entry.note && requestKey) {
+      const twin = [...entries.values()].find((e) => e !== entry && e.note?.requestKey === requestKey);
+      if (twin) {
+        card.remove();
+        twin.card.reveal();
+        return;
+      }
+    }
+
+    // Asked before (here or in another visit): reuse the saved answer, send nothing.
+    const saved = requestKey ? await savedAnswer(requestKey).catch(() => null) : null;
+    if (ctrl.signal.aborted) return;
+
     let result;
     let deepNote = "Deeper answer";
-    if (!deep) {
+    if (saved) {
+      firstAt = performance.now();
+      result = { text: saved.text, model: saved.model, thinking: saved.thinking, savedAt: saved.savedAt, streamed: true };
+      deepNote = saved.deepNote || deepNote;
+    } else if (!deep) {
       result = await explainOnce(false, ctrl.signal);
     } else {
       // If the strong model has produced nothing after a set wait, stop it and
@@ -519,9 +735,9 @@ async function ask(entry, deep) {
     entry.deepNote = deep ? deepNote : "";
     card.setText(result.text);
     card.setStatus(entry.deepNote);
-    card.setActions(cardActions(entry));
     if (testing.showTiming()) {
       card.setTiming([
+        ...(saved ? [`From saved answers (first asked ${shortDate(saved.savedAt)}); nothing was sent`] : []),
         `First words ${seconds((firstAt ?? done) - started)}`,
         `full answer ${seconds(done - started)}`,
         provider.name,
@@ -537,6 +753,12 @@ async function ask(entry, deep) {
         `app ${window.MARGIN_VERSION || "version unknown"}`,
       ].join(" · "));
     }
+    if (requestKey && !saved) {
+      saveAnswer(requestKey, { text: result.text, model: result.model, thinking: result.thinking, provider: provider.id, deepNote: entry.deepNote }).catch(() => {});
+    }
+    // Save the note, then show the card's actions once, so "Delete note" is there from the start.
+    await persistNote(entry, { provider: provider.name, model: result.model, requestKey: entry.note?.requestKey || requestKey });
+    card.setActions(cardActions(entry));
   } catch (err) {
     if (ctrl.signal.aborted || err?.name === "AbortError") return;
     const message = friendlyMessage(err, provider.name);

@@ -11,8 +11,8 @@ JavaScript modules, no backend and no build step.
 | 1 | Highlight and explain | First version tested by the owner with a real key (worked, too slow). Done. Real key: Safari 0.5 s / 0.9 s, Chrome 0.5 s / 1.0 s on version 2026.12.12-4. |
 | 2 | Understands maths and the whole document | Done. Owner compared models with a real key on 2026-12-12 and chose the default (decision 47). |
 | 3 | Any provider, free or paid | Done for Gemini and Groq (owner's retest passed, 2026-12-13). OpenRouter's fixes not yet retested; Anthropic and OpenAI not yet run with real keys. |
-| 4 | Anyone can start in a minute | Done (owner's test 2026-12-13: Draw a box, Safari offline and maths spacing pass). The first-visit walkthrough is moved to Part 6. Follow-up changes before Part 5 (dark mode, bundled libraries, Settings layout, maths detection, version stamping) built; waiting for the owner's retest. |
-| 5 | Keeps your work | Not started |
+| 4 | Anyone can start in a minute | Done. Owner's retest of the follow-up changes passed (2026-12-13: dark mode in Safari, Settings layout, light mode, maths). The first-visit walkthrough is moved to Part 6. |
+| 5 | Keeps your work | Built; verified in Chrome and WebKit, light and dark. Waiting for the owner's test. |
 | 6 | Public release | Not started |
 
 ### Additions agreed on 2026-12-12
@@ -468,6 +468,65 @@ Changes before Part 5 (2026-12-13)
     maths, `\(...\)` inline. A `$` or `$$` that is never closed is shown as
     written.
 
+Part 5 (2026-12-13)
+
+89. **Pre-commit hook.** `tools/hooks/pre-commit` runs `node tools/stamp.mjs
+    --check` and stops a commit if a served file changed without a new stamp.
+    Turned on for this copy with `git config core.hooksPath tools/hooks`;
+    a fresh clone needs the same command (to go in CONTRIBUTING, Part 6).
+90. **Where notes are kept.** The browser's IndexedDB, in a database named
+    "margin" with two stores: notes, and saved answers. Keys and settings stay
+    in localStorage. Nothing in either is ever sent anywhere. The app asks the
+    browser to keep this storage (`navigator.storage.persist`); browsers
+    decide for themselves.
+91. **Which document a note belongs to.** A SHA-256 digest of the PDF file's
+    bytes, so a renamed or moved copy finds its notes, and an edited PDF
+    (different bytes) starts afresh. Opening another PDF clears the panel and
+    shows that document's notes.
+92. **What a note holds.** The lines (full text), page, position on the page,
+    whether it was a drawn box (with a small picture, at most 480 px), the
+    mode, the answer (the deeper one replaces the first after Think harder),
+    provider and model, and dates. Saved as soon as an answer is complete;
+    failed or cancelled explanations are not saved.
+93. **Restoring.** On opening, saved notes come back as cards, newest at the
+    top, with the date on each, and a small marker (✎) in the right margin of
+    the page beside each passage. Clicking a marker brings its card into view,
+    highlighted and focused; clicking a card scrolls to the passage. Markers
+    are put back whenever PDF.js redraws a page. Think harder works on a
+    restored note (the picture is taken again only then).
+94. **Saved answers ("repeats cost nothing").** Every successful answer is
+    kept, looked up by a digest of the exact request: provider, model (or
+    Think harder), instruction, request text, and for a drawn box its page
+    and position. The picture sent with highlighted text is not part of it,
+    since it shows the same lines (and differs slightly with zoom). An
+    identical request is answered from there and nothing is sent; with timing
+    on the card says "From saved answers". Up to 400 are kept, oldest dropped
+    first. Compare models never uses them (it measures speed). A different
+    mode, reader description, model or document is a different request.
+95. **No duplicate notes.** Highlighting lines that already have an identical
+    note in this document shows that note instead of making a second one. A
+    new drag on the PDF always counts as a new highlight, even of the same
+    lines (so changing "Explain as" and highlighting again asks again); clicks
+    elsewhere do not.
+96. **Delete and export.** Each saved card has "Delete note", with Undo in
+    the panel. "Export notes" (in the panel's heading, shown once there are
+    notes) downloads `<document> - notes.md`: a heading per note in page
+    order, the lines as a quotation, the answer with its LaTeX as written,
+    "Deeper answer", provider, model and date, and drawn boxes as embedded
+    pictures (shown by Obsidian, Typora and VS Code; GitHub does not show
+    embedded pictures).
+97. **Delete all.** The Privacy window has "Delete all saved notes and
+    answers", which asks for a second click before deleting. Keys and
+    settings are not touched.
+98. **Privacy note.** New "Saved notes" section: kept in this browser only,
+    never sent; clearing the browser's data deletes them; some browsers,
+    Safari among them, may delete them if Margin is not opened for some
+    weeks; Export notes keeps a copy. The start screen adds "Your notes stay
+    in this browser."
+99. **Dark mode.** Cards for saved notes use the same colours as other cards.
+    Markers sit on white PDF paper, so they keep fixed colours (white on blue)
+    in both modes; they are in the colour block like everything else.
+
 ## Known gaps and risks
 
 - Anthropic and OpenAI have not been run with a real key; OpenRouter's paid
@@ -507,3 +566,13 @@ Changes before Part 5 (2026-12-13)
   cover precisely.
 - The project now carries 8 MB of library files. Updating a library is a
   manual copy (steps in `vendor/README.md`).
+- Safari deletes a site's stored data after a period without visits
+  (counted in days of Safari use, not calendar days); an installed home-screen
+  app is treated differently. Notes in Safari are therefore not a permanent
+  archive; Export notes is the backup. Not tested over real weeks.
+- Notes are tied to the exact file. A re-downloaded PDF that differs by even
+  one byte (some sites stamp each download) will not find its notes.
+- Storage limits: browsers allow far more than notes need, but a private
+  window may refuse or discard storage; the app then says notes will not be
+  kept.
+

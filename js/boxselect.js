@@ -36,7 +36,7 @@ export function createBoxSelect(container, { onBox, onChange }) {
   container.addEventListener("pointerdown", (e) => {
     if (!active || e.button !== 0) return;
     const pageEl = e.target.closest?.(".page");
-    if (!pageEl) return;
+    if (!pageEl || e.target.closest(".note-marker")) return;
     e.preventDefault(); // no text selection while drawing
     const rect = document.createElement("div");
     rect.className = "box-draw";

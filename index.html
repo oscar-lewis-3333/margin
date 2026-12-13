@@ -19,8 +19,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.13-5";
-    window.MARGIN_FINGERPRINT = "0db38f2bd7364b32";
+    window.MARGIN_VERSION = "2026.12.13-9";
+    window.MARGIN_FINGERPRINT = "ba5e04152d24bf89";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -28,6 +28,7 @@
       "context.js",
       "doctext.js",
       "math.js",
+      "notes.js",
       "prompt.js",
       "providers/anthropic.js",
       "providers/chat.js",
@@ -41,6 +42,7 @@
       "providers/sse.js",
       "settings.js",
       "sidebar.js",
+      "store.js",
       "testing.js",
       "viewer.js",
       "welcome.js"
@@ -157,6 +159,7 @@
           <p class="privacy-short">
             What you highlight, a picture of it, and earlier text from the document are sent to the provider you
             choose, and to no one else. Free services may use what you send to improve their models.
+            Your notes stay in this browser.
             <button class="linklike" id="privacyOpen" type="button">Privacy details</button>
           </p>
         </div>
@@ -174,6 +177,7 @@
       <div class="sidebar-head">
         <h2>Explanations</h2>
         <span class="spacer"></span>
+        <button class="btn small" id="exportNotes" type="button" hidden>Export notes</button>
         <button class="btn icon plain" id="sidebarClose" type="button" aria-label="Hide the explanations panel">×</button>
       </div>
       <div class="sidebar-tools">
@@ -182,7 +186,8 @@
       </div>
       <div id="notice" class="notice" role="status" hidden>
         <p></p>
-        <button class="btn icon plain" type="button" aria-label="Dismiss this note">×</button>
+        <button class="btn small" id="noticeAction" type="button" hidden></button>
+        <button class="btn icon plain" id="noticeClose" type="button" aria-label="Dismiss this note">×</button>
       </div>
       <div id="pending" class="pending" hidden></div>
       <p id="sidebarEmpty" class="hint sidebar-empty">
@@ -269,6 +274,15 @@
       <p>Keys are stored in this browser only, and each is sent only to the provider it belongs to. Anyone who
         uses this browser on this computer could read them. Use Remove key in Settings to delete one, and delete the
         key in the provider's account if you think it has been seen.</p>
+      <h3>Saved notes</h3>
+      <p>Each explanation is saved as a note, with the lines it explains, so that it comes back when you open
+        the same PDF again. Notes are kept in this browser only and are never sent anywhere. Answers are also
+        kept for a while, so that asking the identical question again costs nothing.</p>
+      <p>Clearing this browser's data (its history, cookies and site data) deletes them. Some browsers, Safari
+        among them, may also delete them on their own if Margin is not opened for some weeks. Use
+        <b>Export notes</b> in the side panel to keep a copy.</p>
+      <p class="row"><button class="btn" id="deleteSaved" type="button">Delete all saved notes and answers</button>
+        <span id="deleteSavedStatus" class="hint" role="status"></span></p>
       <h3>Paid keys: set a spending limit</h3>
       <p>If you use a paid key, set a monthly spending limit in that provider's account, so that a mistake or a
         leaked key cannot run up a large bill.</p>
