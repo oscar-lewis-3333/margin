@@ -4,7 +4,8 @@
 //   key       the key was refused
 //   rate      too many requests in a short time (clears in about a minute)
 //   cap       the day's allowance is used up
-//   credit    a paid account with no credit or over its spending limit
+//   credit    the account or key has no credit, or is over its spending limit
+//   access    the account, region or key is not allowed to use this model or feature
 //   busy      the provider is overloaded or down
 //   model     the model no longer exists or is not open to this account
 //   toolarge  the request is bigger than the provider allows
@@ -18,12 +19,24 @@ export class ProviderError extends Error {
     super(kind);
     this.name = "ProviderError";
     this.kind = kind;
-    this.detail = detail; // technical text from the provider; never contains the key
+    this.detail = scrub(detail); // technical text from the provider, with links and identifiers removed
   }
 }
 
+// Provider error text can carry web links, account or request identifiers and
+// fragments of the key. None of that is shown anywhere, so it is removed here,
+// at the one place every provider's error text passes through.
+export function scrub(text) {
+  return String(text || "")
+    .replace(/https?:\/\/\S+/gi, "[link removed]")
+    .replace(/\b[\w.-]+@[\w-]+\.[\w.-]+\b/g, "[address removed]")
+    .replace(/\S*\*{2,}\S*/g, "[removed]")
+    .replace(/\b(?:req|request|org|organization|user|usr|key|proj|project|gen|msg|chatcmpl|resp|sk|acct)[-_](?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{6,}/gi, "[id removed]")
+    .replace(/\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{20,}\b/g, "[id removed]");
+}
+
 // Failures where trying another provider is the quickest way forward.
-const SWITCHABLE = ["rate", "cap", "credit", "busy", "model", "toolarge", "privacy"];
+const SWITCHABLE = ["rate", "cap", "credit", "access", "busy", "model", "toolarge", "privacy"];
 export const suggestsSwitch = (err) => err instanceof ProviderError && SWITCHABLE.includes(err.kind);
 
 export function friendlyMessage(err, providerName) {
@@ -37,7 +50,9 @@ export function friendlyMessage(err, providerName) {
     case "cap":
       return `You have used up today's allowance with ${providerName}. It resets tomorrow. To keep going now, ${other}.`;
     case "credit":
-      return `Your ${providerName} account has no credit left, or has reached its spending limit. Add credit on their website, or ${other}.`;
+      return `This model needs credit on your ${providerName} account, and the account or this key has none left. Add credit with ${providerName}, or choose another model or provider in Settings.`;
+    case "access":
+      return `${providerName} would not let this key use that model. This is an account, region or permission limit, not a problem with the text. Choose another model or provider in Settings.`;
     case "busy":
       return `${providerName} is overloaded right now. Try again in a moment, or ${other}.`;
     case "model":

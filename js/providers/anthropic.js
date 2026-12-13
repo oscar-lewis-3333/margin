@@ -5,6 +5,7 @@
 //   stream    events: content_block_delta with delta.type "text_delta";
 //             message_delta carries stop_reason; "error" events carry { error: { type, message } }
 //   thinking  always on for these models; depth is set with output_config.effort
+//   caching   cache_control on the last unchanging block; counts arrive in message_start usage
 //   refusals  arrive as stop_reason "refusal". For Opus and Sonnet the request
 //             opts into Anthropic's server-side fallback, which re-runs a
 //             declined request on another Claude model inside the same call.
@@ -16,19 +17,23 @@ const MAX_TOKENS = 16000; // includes thinking
 const CONTEXT_CHARS = 80000;
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
+// Ordinary explanations use the fastest, cheapest model; "Think harder" uses Sonnet.
 const MODELS = [
-  { id: "opus", model: "claude-opus-5-5", effort: "low", fallbacks: true, label: "Claude Opus 5.5" },
-  { id: "sonnet", model: "claude-sonnet-5-5", effort: "low", fallbacks: true, label: "Claude Sonnet 5.5 · cheaper" },
   { id: "haiku", model: "claude-haiku-5-5", effort: "low", fallbacks: false, label: "Claude Haiku 5.5 · fastest, cheapest" },
+  { id: "sonnet", model: "claude-sonnet-5-5", effort: "low", fallbacks: true, label: "Claude Sonnet 5.5 · stronger" },
+  { id: "opus", model: "claude-opus-5-5", effort: "low", fallbacks: true, label: "Claude Opus 5.5 · strongest, dearest" },
 ];
-const DEEP = { model: "claude-opus-5-5", effort: "high", fallbacks: true };
+const DEEP = { model: "claude-sonnet-5-5", effort: "high", fallbacks: true };
+// Anthropic only caches a beginning of at least 512 tokens on these models.
+const MIN_CACHE_CHARS = 2500;
 
 function classify(status, error) {
   const type = error?.type || "";
   const message = error?.message || "";
   const detail = `${status} ${type}: ${message || "no message"}`;
-  if (status === 401 || type === "authentication_error" || type === "permission_error") return new ProviderError("key", detail);
+  if (status === 401 || type === "authentication_error") return new ProviderError("key", detail);
   if (status === 402 || type === "billing_error" || /credit balance/i.test(message)) return new ProviderError("credit", detail);
+  if (status === 403 || type === "permission_error") return new ProviderError("access", detail);
   if (status === 429 || type === "rate_limit_error") return new ProviderError("rate", detail);
   if (status === 404 || type === "not_found_error") return new ProviderError("model", detail);
   if (status === 413 || type === "request_too_large") return new ProviderError("toolarge", detail);
@@ -36,11 +41,20 @@ function classify(status, error) {
   return new ProviderError("unknown", detail);
 }
 
-async function explain({ system, user, image, key, signal, deep = false, variant, onText }) {
+async function explain({ system, user, parts, stable = 0, image, key, signal, deep = false, variant, onText }) {
   const choice = deep ? DEEP : (MODELS.find((m) => m.id === variant) || MODELS[0]);
+  // The unchanging part first: whole earlier pages, each its own block, with a
+  // cache mark on the last one. A later highlight further down the document
+  // begins with the same pages, so Anthropic reuses them at a tenth of the
+  // price. What changes (the picture, the nearest text, the lines) comes after.
   const content = [];
+  const stablePages = stable > 0 && parts ? parts.slice(0, stable) : [];
+  stablePages.forEach((text) => content.push({ type: "text", text }));
+  if (stablePages.join("").length >= MIN_CACHE_CHARS) {
+    content[content.length - 1].cache_control = { type: "ephemeral" };
+  }
   if (image) content.push({ type: "image", source: { type: "base64", media_type: image.mime, data: image.base64 } });
-  content.push({ type: "text", text: user });
+  content.push({ type: "text", text: stablePages.length ? parts.slice(stable).join("") : user });
   const body = {
     model: choice.model,
     max_tokens: MAX_TOKENS,
@@ -58,7 +72,14 @@ async function explain({ system, user, image, key, signal, deep = false, variant
     body.fallbacks = "default";
     headers["anthropic-beta"] = FALLBACK_BETA;
   }
-  const info = { model: choice.model, thinking: `effort ${choice.effort}`, streamed: true, thinkingRetry: false, fallbackReason: "" };
+  const info = { model: choice.model, thinking: `effort ${choice.effort}`, streamed: true, thinkingRetry: false, fallbackReason: "", cache: "" };
+  const noteUsage = (usage) => {
+    if (!usage || typeof usage.cache_read_input_tokens !== "number") return;
+    const total = (usage.input_tokens || 0) + usage.cache_read_input_tokens + (usage.cache_creation_input_tokens || 0);
+    info.cache =
+      `${usage.cache_read_input_tokens.toLocaleString("en")} of ${total.toLocaleString("en")} input tokens reused from cache` +
+      (usage.cache_creation_input_tokens ? `, ${usage.cache_creation_input_tokens.toLocaleString("en")} stored for next time` : "");
+  };
   const state = { stop: "none" };
 
   const post = async (stream) => {
@@ -72,7 +93,10 @@ async function explain({ system, user, image, key, signal, deep = false, variant
     const res = await post(true);
     text = await readStream(res, (event) => {
       if (event.type === "error") throw classify(event.error?.type === "overloaded_error" ? 529 : 500, event.error);
-      if (event.type === "message_start" && event.message?.model) info.model = event.message.model;
+      if (event.type === "message_start") {
+        if (event.message?.model) info.model = event.message.model;
+        noteUsage(event.message?.usage);
+      }
       if (event.type === "message_delta" && event.delta?.stop_reason) state.stop = event.delta.stop_reason;
       if (event.type === "content_block_delta" && event.delta?.type === "text_delta") return event.delta.text || "";
       return "";
@@ -83,6 +107,7 @@ async function explain({ system, user, image, key, signal, deep = false, variant
     info.fallbackReason = err.message;
     const message = await (await post(false)).json().catch(() => ({}));
     if (message.model) info.model = message.model;
+    noteUsage(message.usage);
     state.stop = message.stop_reason || "none";
     text = (message.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
     if (text) onText?.(text);
@@ -99,6 +124,7 @@ export const anthropic = {
   free: false,
   needsKey: true,
   keyUrl: "https://platform.claude.com/settings/keys",
+  summary: "Your own Anthropic account. Reads pictures. The default is its fastest, cheapest model.",
   keyHelp: "Paid: your Anthropic account needs credit.",
   models: MODELS.map(({ id, label }) => ({ id, label, image: true, contextChars: CONTEXT_CHARS })),
   deepLabel: DEEP.model,

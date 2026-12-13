@@ -4,22 +4,32 @@
 // figure for these models, so this stays far below the model's own limit
 // (about one million tokens) to keep answers fast and leave room for several
 // explanations a minute. Longer documents send the current section instead.
+// Providers with tighter limits set a smaller figure per model.
 export const CONTEXT_BUDGET_CHARS = 80000;
 const NEARBY_CHARS = 12000; // least amount of nearby text sent from a long document
 
 // scope: "auto" (normal), "page" (only the page being read) or "off" (nothing).
-// wholePage: the lines have no text position (a drawn box), so the page is sent whole.
-// Returns { earlier, cited, kind, long }:
-//   kind  "full"     everything before the lines
-//         "section"  the current section up to the lines
-//         "nearby"   the text just before the lines (no usable section heading)
-//         "page" / "none"  the test settings
-export async function buildContext(doc, { page, linesText, wholePage = false, scope = "auto", budget = CONTEXT_BUDGET_CHARS }) {
-  if (scope === "off" || !doc) return { earlier: "", cited: [], kind: "none", long: false };
+// yTop: how far down the page the lines (or the drawn box) start, 0 to 1.
+// boxed: a drawn box, which is placed by position only.
+// Returns { earlier, pieces, cited, kind, long, found }:
+//   kind    "full"     everything before the lines
+//           "section"  the current section up to the lines
+//           "nearby"   the text just before the lines (no usable section heading)
+//           "page" / "none"  the test settings
+//   pieces  the earlier text cut at page breaks (only for "full"), so that
+//           providers that cache can reuse the pages already sent
+//   found   how the lines were placed in the text: "text", "position", or
+//           "none" (then the whole page is sent, which includes text after them)
+export async function buildContext(doc, { page, linesText, yTop, boxed = false, scope = "auto", budget = CONTEXT_BUDGET_CHARS }) {
+  const nothing = { earlier: "", pieces: [], cited: [], kind: "none", long: false, found: "none" };
+  if (scope === "off" || !doc) return nothing;
   await doc.ensureThrough(page);
 
-  let end = wholePage ? -1 : doc.locate(page, linesText);
-  if (end < 0) end = doc.pageEnd(page);
+  let place = boxed
+    ? { offset: doc.offsetAtY(page, yTop), how: "position" }
+    : doc.locate(page, linesText, yTop);
+  if (place.offset < 0) place = { offset: doc.pageEnd(page), how: "none" };
+  const end = place.offset;
   let start = 0;
   let kind = "full";
 
@@ -33,10 +43,26 @@ export async function buildContext(doc, { page, linesText, wholePage = false, sc
     kind = heading && start === heading.offset ? "section" : "nearby";
   }
 
+  // Cut at page breaks when sending from the very start of the document.
+  const cuts = [start];
+  if (kind === "full") {
+    for (let n = 2; n <= page; n++) if (doc.pageStart(n) > start && doc.pageStart(n) < end) cuts.push(doc.pageStart(n));
+  }
+  cuts.push(end);
+  const pieces = [];
+  for (let i = 0; i + 1 < cuts.length; i++) pieces.push(doc.slice(cuts[i], cuts[i + 1]));
+  if (pieces.length) {
+    pieces[0] = pieces[0].trimStart();
+    pieces[pieces.length - 1] = pieces[pieces.length - 1].trimEnd();
+  }
+
+  const own = place.how === "none" ? null : { from: end, to: end + linesText.length + 400 };
   return {
-    earlier: doc.slice(start, end).trim(),
-    cited: doc.cited(linesText),
+    earlier: pieces.join(""),
+    pieces,
+    cited: doc.cited(linesText, own, Math.max(1200, Math.floor(budget / 2))),
     kind,
     long: kind === "section" || kind === "nearby",
+    found: place.how,
   };
 }

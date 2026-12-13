@@ -364,3 +364,21 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
 .compare-status { flex: 1; margin: 0; font-size: 13px; color: var(--muted); }
 .compare-item { border-top: 1px dashed var(--line); }
 .compare-label { margin: 0; padding: 8px 12px 0; font-size: 12.5px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* "What was sent" (development) */
+.card-sent { border-top: 1px solid var(--line); cursor: default; }
+.card-sent[hidden] { display: none; }
+.sent-text {
+  margin: 0;
+  padding: 0 12px 10px;
+  max-height: 320px;
+  overflow: auto;
+  font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.compare-skipped { padding-bottom: 8px; font-weight: 400; }
+#signInRow { margin: 4px 0 8px; }
+#signInRow[hidden] { display: none; }
+#signInRow .hint { margin: 6px 0 0; }

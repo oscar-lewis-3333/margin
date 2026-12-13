@@ -7,7 +7,7 @@ import { buildContext } from "./context.js";
 import { buildRequest, MODES } from "./prompt.js";
 import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
-import { runCompare } from "./compare.js";
+import { runCompare, copyText } from "./compare.js";
 import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
 import { initSettings, loadKey, modelChoice, isAutoExplain, readerLevel, currentMode, setMode } from "./settings.js";
 
@@ -259,8 +259,50 @@ function cancelActive() {
 function cardActions(entry) {
   const list = [];
   if (!entry.deep && entry.answer) list.push({ label: "Think harder (slower)", run: () => ask(entry, true) });
-  if (testing.showTiming()) list.push({ label: "Compare models", run: () => compare(entry) });
+  if (testing.showTiming()) {
+    list.push({ label: "Compare models", run: () => compare(entry) });
+    if (entry.lastSent) list.push({ label: "What was sent", run: () => showSent(entry) });
+  }
   return list;
+}
+
+// Development: the exact request behind a card, as plain text.
+const sentText = (sent) => [
+  `Sent to ${sent.provider}, model ${sent.model}`,
+  sent.summary,
+  "",
+  "=== Instruction ===",
+  sent.system,
+  "",
+  "=== Request ===",
+  sent.user,
+  "",
+  sent.image ? `=== Picture === ${sent.image}` : "=== No picture sent ===",
+].join("\n");
+
+function showSent(entry) {
+  const area = entry.card.sentArea();
+  if (!area.hidden) { area.hidden = true; return; }
+  area.textContent = "";
+  const bar = document.createElement("div");
+  bar.className = "compare-bar";
+  const title = document.createElement("p");
+  title.className = "compare-status";
+  title.textContent = "Exactly what was sent for this card";
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "btn small";
+  copy.textContent = "Copy";
+  copy.addEventListener("click", async () => {
+    copy.textContent = (await copyText(sentText(entry.lastSent))) ? "Copied" : "Could not copy";
+    setTimeout(() => { copy.textContent = "Copy"; }, 2000);
+  });
+  bar.append(title, copy);
+  const pre = document.createElement("pre");
+  pre.className = "sent-text";
+  pre.textContent = sentText(entry.lastSent);
+  area.append(bar, pre);
+  area.hidden = false;
 }
 
 // Everything that is sent for one card: the picture, the earlier text, the request.
@@ -273,15 +315,16 @@ async function prepare(entry) {
   const context = await buildContext(docText, {
     page: selection.firstPage,
     linesText: selection.text,
-    wholePage: selection.box,
+    yTop: selection.region ? selection.region.y : undefined,
+    boxed: selection.box,
     scope: testing.contextScope(),
     budget: budgets.length ? Math.min(...budgets) : undefined,
   });
-  const { system, user } = buildRequest({
+  const { system, user, parts, stable } = buildRequest({
     mode: entry.mode,
     reader: readerLevel(),
     lines: selection.text,
-    earlier: context.earlier,
+    pieces: context.pieces,
     cited: context.cited,
     hasImage: !!image,
   });
@@ -289,9 +332,10 @@ async function prepare(entry) {
     `${(system.length + user.length).toLocaleString("en")} characters sent`,
     `context ${context.kind} (${context.earlier.length.toLocaleString("en")} characters, ${context.cited.length} cited results)`,
     image ? `image ${image.width}×${image.height}, ${Math.round(image.base64.length * 0.75 / 1024)} kB` : "no image",
+    `lines placed by ${context.found === "none" ? "nothing (whole page sent)" : context.found}`,
     `mode ${entry.mode}`,
   ];
-  return { system, user, image, context, sent, option };
+  return { system, user, parts, stable, image, context, sent, option };
 }
 
 // Development: the same question to every model option, one after another.
@@ -309,12 +353,23 @@ async function compare(entry) {
   const ctrl = new AbortController();
   active = { ctrl, undo: () => {} }; // answers already gathered stay on the card
   try {
-    const { system, user, image, sent } = await prepare(entry);
+    const { system, user, parts, stable, image, sent, option } = await prepare(entry);
+    if (ctrl.signal.aborted) return;
+    // Only models this key can use are run; the rest are listed as skipped.
+    let models = provider.models.map((m) => ({ ...m, usable: true }));
+    if (provider.usableModels) {
+      try { models = await provider.usableModels(key, ctrl.signal); } catch { /* run them all; failures are shown per model */ }
+    }
     if (ctrl.signal.aborted) return;
     await runCompare({
       area, provider, key,
-      options: provider.models,
-      request: { system, user, image },
+      options: models.filter((m) => m.usable),
+      skipped: models.filter((m) => !m.usable),
+      request: { system, user, parts, stable, image },
+      footer: ["", "=== What was sent (same for every model) ===", sentText({
+        provider: provider.name, model: "each of the above", summary: sent.join(" · "), system, user,
+        image: image ? `${image.width}×${image.height} JPEG` : "",
+      })],
       header: [
         `Margin model comparison · app ${window.MARGIN_VERSION} · ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`,
         `Lines: “${quoteOf(selection)}”`,
@@ -344,7 +399,7 @@ async function ask(entry, deep) {
     if (previous) card.setText(previous);
   };
   const openSettings = { label: "Open Settings", run: () => settings.open() };
-  const switchProvider = { label: "Switch provider", run: () => settings.open("provider") };
+  const switchProvider = { label: "Choose another model or provider", run: () => settings.open("provider") };
   const retry = { label: "Try again", primary: true, run: () => ask(entry, deep) };
 
   if (provider.needsKey && !key) {
@@ -393,8 +448,15 @@ async function ask(entry, deep) {
   }
 
   try {
-    const { system, user, image, context, sent } = await prepare(entry);
+    const { system, user, parts, stable, image, context, sent } = await prepare(entry);
     if (ctrl.signal.aborted) return;
+    entry.lastSent = {
+      provider: provider.name,
+      model: deep ? provider.deepLabel : option.label,
+      summary: sent.join(" · "),
+      system, user,
+      image: image ? `${image.width}×${image.height} JPEG` : "",
+    };
     if (context.long && !longNoteShown) {
       longNoteShown = true;
       sidebar.notice(
@@ -412,7 +474,7 @@ async function ask(entry, deep) {
       card.setText(streamed); // the first words replace "Thinking" or the old answer
     };
     const explainOnce = (mode, signal) =>
-      provider.explain({ system, user, image, key, deep: mode, variant: option.id, signal, onText });
+      provider.explain({ system, user, parts, stable, image, key, deep: mode, variant: option.id, signal, onText });
 
     let result;
     let deepNote = "Deeper answer";
@@ -464,6 +526,7 @@ async function ask(entry, deep) {
           ? `not streamed (fallback: ${result.fallbackReason || "stream unreadable"})`
           : "streamed",
         `thinking retry: ${result.thinkingRetry ? "yes" : "no"}`,
+        ...(result.cache ? [result.cache] : []),
         ...sent,
         deep ? "think harder" : `model choice: ${option.id}`,
         `app ${window.MARGIN_VERSION || "version unknown"}`,
@@ -481,6 +544,7 @@ async function ask(entry, deep) {
     const actions = [retry];
     if (err?.kind === "key") actions.push(openSettings);
     if (suggestsSwitch(err)) actions.push(switchProvider);
+    if (testing.showTiming() && entry.lastSent) actions.push({ label: "What was sent", run: () => showSent(entry) });
     card.setActions(actions);
   } finally {
     clearInterval(ticker);

@@ -128,7 +128,10 @@ export function createSidebar() {
     const compare = document.createElement("div");
     compare.className = "card-compare";
     compare.hidden = true;
-    el.append(head, body, status, timing, actions, compare);
+    const sent = document.createElement("div");
+    sent.className = "card-sent";
+    sent.hidden = true;
+    el.append(head, body, status, timing, actions, sent, compare);
     cards.prepend(el);
     panel.scrollTop = 0;
     refreshEmpty();
@@ -136,7 +139,7 @@ export function createSidebar() {
     // Clicking anywhere on the card (except its buttons, or while selecting
     // text in it) scrolls the PDF to the passage.
     el.addEventListener("click", (e) => {
-      if (e.target.closest(".card-actions, .card-compare, a, details")) return;
+      if (e.target.closest(".card-actions, .card-compare, .card-sent, a, details")) return;
       const sel = document.getSelection();
       if (!sel.isCollapsed && el.contains(sel.anchorNode)) return;
       onJump();
@@ -188,6 +191,8 @@ export function createSidebar() {
         actions.textContent = "";
         for (const { label, run, primary } of list) actions.append(makeButton(label, run, primary));
       },
+      // Where "What was sent" shows the request (development).
+      sentArea: () => sent,
       // Where "Compare models" stacks its answers.
       compareArea: () => compare,
       // A small picture of a boxed region, shown above the quote.

@@ -37,10 +37,14 @@ export function modelChoice() {
   return provider.models.find((m) => m.id === id) || provider.models[0];
 }
 
-// Automatic (the default): an explanation starts when a highlight is finished.
-// Manual: the highlight waits in the panel for a click on "Explain".
+// Automatic: an explanation starts when a highlight is finished. Manual: the
+// highlight waits in the panel for a click on "Explain". Automatic is the
+// default, except for providers that ration requests, which keep their own setting.
+const autoName = (provider) => (provider.manualByDefault ? `${AUTO_NAME}.${provider.id}` : AUTO_NAME);
 export function isAutoExplain() {
-  return read(AUTO_NAME) !== "0";
+  const provider = chosenProvider();
+  const stored = read(autoName(provider));
+  return stored === null ? !provider.manualByDefault : stored !== "0";
 }
 // Who the explanations are written for, in the reader's own words.
 export function readerLevel() {
@@ -71,10 +75,12 @@ export function initSettings() {
   }
 
   // Free providers first, then the ones that need a paid account.
-  for (const [label, free] of [["Free", true], ["Paid (your own account)", false]]) {
+  for (const [label, free] of [["Free", true], ["Use my own key (paid)", false]]) {
     const group = document.createElement("optgroup");
     group.label = label;
-    for (const p of PROVIDERS.filter((x) => x.free === free)) group.append(new Option(p.name, p.id));
+    for (const p of PROVIDERS.filter((x) => x.free === free)) {
+      group.append(new Option(p.name + (p.recommended ? " (recommended)" : ""), p.id));
+    }
     providerSelect.append(group);
   }
 
@@ -82,6 +88,18 @@ export function initSettings() {
   function showProvider() {
     const provider = chosenProvider();
     providerSelect.value = provider.id;
+    $("providerSummary").textContent = provider.summary || "";
+    $("signInRow").hidden = !provider.signIn;
+    if (provider.signIn) {
+      const can = provider.signIn.available();
+      $("signInBtn").textContent = provider.signIn.label;
+      $("signInBtn").disabled = !can;
+      $("signInNote").textContent = can
+        ? "You approve on their site and are brought back here; no key to copy. Any open PDF will need reopening. Or paste a key below."
+        : "Signing in needs this page to be opened at an https address or at localhost. Paste a key below instead.";
+    }
+    $("autoExplain").checked = isAutoExplain();
+    $("autoNote").textContent = provider.autoNote || "";
     $("keyLabel").textContent = `${provider.name} key` + (provider.free ? " (free)" : "");
     $("keyLink").href = provider.keyUrl;
     $("keyLink").textContent = provider.keyUrl.replace(/^https:\/\//, "");
@@ -112,7 +130,6 @@ export function initSettings() {
   // that suggests switching); otherwise the key box.
   function open(focus) {
     showProvider();
-    $("autoExplain").checked = isAutoExplain();
     $("readerLevel").value = readerLevel();
     $("testTiming").checked = testing.saved.timing();
     $("testPicture").checked = testing.saved.picture();
@@ -136,7 +153,14 @@ export function initSettings() {
   $("showKey").addEventListener("change", (e) => {
     input.type = e.target.checked ? "text" : "password";
   });
-  $("autoExplain").addEventListener("change", (e) => write(AUTO_NAME, e.target.checked ? "1" : "0"));
+  $("autoExplain").addEventListener("change", (e) => write(autoName(chosenProvider()), e.target.checked ? "1" : "0"));
+  $("signInBtn").addEventListener("click", async () => {
+    try {
+      await chosenProvider().signIn.start();
+    } catch {
+      say("The sign-in could not be started in this browser. Paste a key below instead.", "bad");
+    }
+  });
 
   // Testing section (development): each control is saved as soon as it changes.
   $("testTiming").addEventListener("change", (e) => testing.save("timing", e.target.checked));
@@ -166,8 +190,8 @@ export function initSettings() {
     testBtn.disabled = true;
     say("Testing the key…");
     try {
-      await provider.testKey(key, keyTest.signal);
-      say(save() ? "This key works. It has been saved." : status.textContent, "ok");
+      const note = await provider.testKey(key, keyTest.signal);
+      say(save() ? "This key works. It has been saved." + (note ? " " + note : "") : status.textContent, "ok");
     } catch (err) {
       if (err?.name !== "AbortError") say(friendlyMessage(err, provider.name), "bad");
     } finally {
@@ -175,6 +199,29 @@ export function initSettings() {
     }
   });
   dialog.addEventListener("close", () => keyTest?.abort());
+
+  // If a provider's sign-in has just sent the person back here, finish it:
+  // store the key, choose that provider, and tidy the address.
+  async function finishSignIn() {
+    const params = new URLSearchParams(location.search);
+    if (!params.has("code")) return;
+    for (const provider of PROVIDERS.filter((p) => p.signIn)) {
+      let key = null;
+      let failure = null;
+      try { key = await provider.signIn.finish(params); } catch (err) { failure = err; }
+      if (!key && !failure) continue;
+      params.delete("code");
+      params.delete("state");
+      history.replaceState(null, "", location.pathname + (params.toString() ? "?" + params : "") + location.hash);
+      chooseProvider(provider.id);
+      if (key) write(keyName(provider), key);
+      open();
+      if (key) say(`Signed in to ${provider.name}. A key has been saved in this browser.`, "ok");
+      else say(`The ${provider.name} sign-in did not complete. Try again, or paste a key below.`, "bad");
+      return;
+    }
+  }
+  finishSignIn();
 
   return { open };
 }

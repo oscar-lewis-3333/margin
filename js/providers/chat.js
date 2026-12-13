@@ -15,11 +15,18 @@ export async function chatExplain({ url, headers, body, system, user, image, sys
   const messages = [];
   if (system) messages.push({ role: systemRole, content: system });
   messages.push({ role: "user", content });
-  const info = { model: body.model, streamed: true, fallbackReason: "" };
+  const info = { model: body.model, streamed: true, fallbackReason: "", cache: "" };
+  // Providers report how much of the request they reused from an earlier one.
+  const noteUsage = (usage) => {
+    const reused = usage?.prompt_tokens_details?.cached_tokens;
+    if (typeof reused === "number") info.cache = `${reused.toLocaleString("en")} of ${(usage.prompt_tokens || 0).toLocaleString("en")} input tokens reused from cache`;
+  };
   const state = { finish: "none" };
 
   const post = async (stream) => {
-    const res = await send(url, { headers: { "Content-Type": "application/json", ...headers }, body: { ...body, messages, stream }, signal });
+    const payload = { ...body, messages, stream };
+    if (!stream) delete payload.stream_options;
+    const res = await send(url, { headers: { "Content-Type": "application/json", ...headers }, body: payload, signal });
     if (!res.ok) throw await classify(res.status, (await errorBody(res)).error || {}, res);
     return res;
   };
@@ -42,6 +49,7 @@ export async function chatExplain({ url, headers, body, system, user, image, sys
       const error = chunk.error || chunk.choices?.[0]?.error;
       if (error) { failure = error; return ""; }
       if (chunk.model) info.model = chunk.model;
+      if (chunk.usage) noteUsage(chunk.usage);
       const choice = chunk.choices?.[0];
       if (choice?.finish_reason) state.finish = choice.finish_reason;
       const delta = choice?.delta?.content;
@@ -53,9 +61,11 @@ export async function chatExplain({ url, headers, body, system, user, image, sys
     info.streamed = false;
     info.fallbackReason = err.message;
     const res = await post(false);
-    const choice = await check(await res.json().catch(() => ({})));
-    const whole = choice?.message?.content;
-    text = typeof whole === "string" ? whole : "";
+    const whole = await res.json().catch(() => ({}));
+    noteUsage(whole.usage);
+    const choice = await check(whole);
+    const answer = choice?.message?.content;
+    text = typeof answer === "string" ? answer : "";
     if (text) onText?.(text);
   }
 

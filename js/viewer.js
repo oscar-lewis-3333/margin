@@ -95,24 +95,33 @@ export function createViewer(container, { onScale, onPage } = {}) {
     return "That PDF couldn't be opened. Try another file.";
   }
 
-  // The text of one page (1-based) as lines: [{ text, h }], where h is the
-  // tallest letter height on the line (used to recognise headings).
+  // The text of one page (1-based) as lines: [{ text, h, y }]. h is the
+  // tallest letter height on the line (used to recognise headings). y is how
+  // far down the page the line's baseline sits, as a fraction (0 top, 1
+  // bottom), or null on a rotated page.
   async function getPageLines(pageNumber) {
     const page = await doc.getPage(pageNumber);
     const content = await page.getTextContent();
+    const [, bottom, , top] = page.view;
+    const upright = (page.rotate || 0) % 360 === 0 && top > bottom;
     const lines = [];
     let text = "";
     let h = 0;
+    let y = null;
     for (const it of content.items) {
       text += it.str ?? "";
-      if (it.height > h && (it.str || "").trim()) h = it.height;
+      if ((it.str || "").trim()) {
+        if (it.height > h) h = it.height;
+        if (y === null && upright && it.transform) y = 1 - (it.transform[5] - bottom) / (top - bottom);
+      }
       if (it.hasEOL) {
-        lines.push({ text, h });
+        lines.push({ text, h, y });
         text = "";
         h = 0;
+        y = null;
       }
     }
-    if (text) lines.push({ text, h });
+    if (text) lines.push({ text, h, y });
     return lines;
   }
 

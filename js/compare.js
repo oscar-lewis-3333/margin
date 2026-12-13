@@ -25,7 +25,7 @@ function button(label, run) {
   b.addEventListener("click", (e) => { e.stopPropagation(); run(b); });
   return b;
 }
-async function copyText(text) {
+export async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -44,8 +44,9 @@ async function copyText(text) {
 }
 
 // area: element under the card. options: [{ id, label }]. request: { system, user, image }.
-// header: plain-text lines describing the question, for "Copy all".
-export async function runCompare({ area, provider, key, options, request, header, signal, onStop }) {
+// skipped: [{ label, why }] models left out because this key cannot use them.
+// header / footer: plain-text lines for "Copy all" (the question; what was sent).
+export async function runCompare({ area, provider, key, options, skipped = [], request, header, footer = [], signal, onStop }) {
   area.textContent = "";
   area.hidden = false;
   const records = [];
@@ -56,6 +57,8 @@ export async function runCompare({ area, provider, key, options, request, header
     const text = [
       ...header,
       ...records.map((r, i) => `\n--- ${i + 1}. ${r.label}\n${r.text}`),
+      ...skipped.map((s) => `\n--- not run: ${s.label} (${s.why})`),
+      ...footer,
     ].join("\n");
     b.textContent = (await copyText(text)) ? "Copied" : "Could not copy";
     setTimeout(() => { b.textContent = "Copy all"; }, 2000);
@@ -65,6 +68,12 @@ export async function runCompare({ area, provider, key, options, request, header
   bar.append(status, stop, copy);
   const list = document.createElement("div");
   area.append(bar, list);
+  for (const s of skipped) {
+    const note = document.createElement("p");
+    note.className = "compare-label compare-skipped";
+    note.textContent = `Not run: ${s.label} (${s.why})`;
+    area.append(note);
+  }
 
   let finished = 0;
   try {

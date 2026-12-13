@@ -15,7 +15,7 @@
     // address, so a browser can never run a mix of old and new files (Safari
     // otherwise reuses cached scripts on reload without asking the server).
     // A new .js file must be added to APP_FILES.
-    window.MARGIN_VERSION = "2026.12.12-10";
+    window.MARGIN_VERSION = "2026.12.13-2";
     (function () {
       var APP_FILES = [
         "app.js", "viewer.js", "sidebar.js", "settings.js", "prompt.js", "math.js",
@@ -133,6 +133,11 @@
       <h2 id="settingsTitle">Settings</h2>
       <label for="providerSelect">Where explanations come from</label>
       <select id="providerSelect"></select>
+      <p id="providerSummary" class="hint"></p>
+      <div id="signInRow" hidden>
+        <button class="btn primary" id="signInBtn" type="button"></button>
+        <p id="signInNote" class="hint"></p>
+      </div>
       <label id="keyLabel" for="keyInput">Key</label>
       <input id="keyInput" type="password" autocomplete="off" spellcheck="false"
              placeholder="Paste your key here">
@@ -148,7 +153,7 @@
       <p class="hint">Used for ordinary explanations. "Think harder" uses <span id="deepLabel"></span>.</p>
       <label class="check"><input id="autoExplain" type="checkbox" checked>
         Explain automatically when I highlight text</label>
-      <p class="hint">When this is off, a highlight waits in the panel until you press Explain.</p>
+      <p class="hint">When this is off, a highlight waits in the panel until you press Explain. <span id="autoNote"></span></p>
       <label for="readerLevel">Explain it for</label>
       <input id="readerLevel" type="text" autocomplete="off">
       <p class="hint">Describe the reader in your own words, for example "a first-year physics student" or "a working statistician".</p>

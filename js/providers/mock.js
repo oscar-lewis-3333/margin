@@ -31,6 +31,7 @@ export function createMock(mode) {
     free: true,
     keyUrl: "",
     keyHelp: "Practice mode needs no key.",
+    summary: "Practice mode: sample answers, no key, nothing sent anywhere.",
     models: gemini.models,
     deepLabel: "practice-deep",
     deepFallbackLabel: "practice-fallback",
@@ -40,8 +41,8 @@ export function createMock(mode) {
     requests: 0,
     inFlight: 0,
     mostAtOnce: 0,
-    async explain({ system, user, image, signal, deep = false, variant, onText }) {
-      this.lastRequest = { system, user, deep, variant, image: image ? { mime: image.mime, bytes: Math.round(image.base64.length * 0.75) } : null };
+    async explain({ system, user, parts, stable, image, signal, deep = false, variant, onText }) {
+      this.lastRequest = { system, user, deep, variant, parts, stable, image: image ? { mime: image.mime, bytes: Math.round(image.base64.length * 0.75) } : null };
       this.history.push(this.lastRequest);
       this.requests++;
       this.mostAtOnce = Math.max(this.mostAtOnce, ++this.inFlight);

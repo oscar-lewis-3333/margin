@@ -63,7 +63,7 @@ export function createDocText(viewer) {
       const text = line.text.trim();
       const offset = full.length;
       const index = lines.length;
-      lines.push({ text, page: n, offset });
+      lines.push({ text, page: n, offset, y: line.y });
       full += line.text + "\n";
       if (!text) continue;
 
@@ -102,15 +102,41 @@ export function createDocText(viewer) {
     return new Promise((resolve) => waiters.push({ page: want, resolve }));
   }
 
-  // Where the lines begin on their page, as an offset into the whole text, or
-  // -1 if they cannot be found (formulas often extract differently).
-  function locate(page, linesText) {
-    const chars = squash(linesText).replace(/\s/g, "").slice(0, 60);
-    if (chars.length < 6) return -1;
-    const pattern = Array.from(chars, (c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
+  // Where a point part-way down a page falls in the text: the start of the
+  // first line whose baseline is below it. yTop is a fraction of the page
+  // height (0 top, 1 bottom). Returns -1 if the page has no usable positions.
+  function offsetAtY(page, yTop) {
+    if (typeof yTop !== "number") return -1;
+    let known = false;
+    for (const line of lines) {
+      if (line.page !== page || typeof line.y !== "number" || !line.text) continue;
+      known = true;
+      if (line.y > yTop + 0.001) return line.offset;
+    }
+    return known ? pageOffsets[page + 1] : -1;
+  }
+
+  // Where the lines begin, as an offset into the whole text.
+  // First by matching their opening words on the page (shorter and shorter
+  // openings, since formulas often extract differently from how they select);
+  // if the opening occurs more than once, or not at all, by their position on
+  // the page. Returns { offset, how }: how is "text", "position" or "none".
+  function locate(page, linesText, yTop) {
     const pageText = full.slice(pageOffsets[page], pageOffsets[page + 1]);
-    const at = pageText.search(new RegExp(pattern));
-    return at < 0 ? -1 : pageOffsets[page] + at;
+    const chars = squash(linesText).replace(/\s/g, "");
+    const byPosition = offsetAtY(page, yTop);
+    const sizes = [...new Set([60, 40, 24, 12].map((n) => Math.min(n, chars.length)))].filter((n) => n >= 8);
+    for (const size of sizes) {
+      const pattern = Array.from(chars.slice(0, size), (c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
+      const found = [...pageText.matchAll(new RegExp(pattern, "g"))].map((m) => pageOffsets[page] + m.index);
+      if (!found.length) continue;
+      if (found.length === 1 || byPosition < 0) return { offset: found[0], how: "text" };
+      // Several places start this way: take the one nearest where the lines sit.
+      found.sort((a, b) => Math.abs(a - byPosition) - Math.abs(b - byPosition));
+      return { offset: found[0], how: "text" };
+    }
+    if (byPosition >= 0) return { offset: byPosition, how: "position" };
+    return { offset: -1, how: "none" };
   }
 
   function headingBefore(offset) {
@@ -142,15 +168,22 @@ export function createDocText(viewer) {
   }
 
   // Numbered results and equations that the lines mention, with their statements.
-  function cited(linesText) {
-    const own = squash(linesText);
+  // own: { from, to } offsets covered by the lines themselves, so that a
+  // statement or equation inside the lines is not sent back as "cited".
+  // maxChars: total length allowed (small for providers with tight limits).
+  function cited(linesText, own = null, maxChars = Infinity) {
+    const ownText = squash(linesText);
     const out = [];
     const seen = new Set();
+    let used = 0;
     const add = (key, label, index, text) => {
       if (seen.has(key)) return;
       seen.add(key);
       // Leave out a statement when the lines ARE that statement.
-      if (own.includes(text.slice(0, 40))) return;
+      if (ownText.includes(text.slice(0, 40))) return;
+      if (own && lines[index].offset >= own.from && lines[index].offset <= own.to) return;
+      if (used + text.length > maxChars) return;
+      used += text.length;
       out.push({ label, page: lines[index].page, text });
     };
     for (const m of linesText.matchAll(REFERENCE)) {
@@ -174,6 +207,7 @@ export function createDocText(viewer) {
     whenAll,
     ensureThrough,
     locate,
+    offsetAtY,
     headingBefore,
     cited,
     pageStart: (page) => pageOffsets[page],

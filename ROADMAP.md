@@ -10,7 +10,7 @@ JavaScript modules, no backend and no build step.
 |---|------|--------|
 | 1 | Highlight and explain | First version tested by the owner with a real key (worked, too slow). Done. Real key: Safari 0.5 s / 0.9 s, Chrome 0.5 s / 1.0 s on version 2026.12.12-4. |
 | 2 | Understands maths and the whole document | Done. Owner compared models with a real key on 2026-12-12 and chose the default (decision 47). |
-| 3 | Any provider, free or paid | Built; verified in Chrome and WebKit with intercepted replies and made-up keys. Only Gemini has been run with a real key. |
+| 3 | Any provider, free or paid | Built. Owner tested Groq and OpenRouter with real keys on 2026-12-13 and found faults; fixes built and verified in Chrome and WebKit, waiting for the owner's retest. Anthropic and OpenAI not yet run with real keys. |
 | 4 | Anyone can start in a minute | Not started |
 | 5 | Keeps your work | Not started |
 | 6 | Public release | Not started |
@@ -287,17 +287,88 @@ Part 3 (2026-12-12)
     still supports, so that three providers share one piece of code. OpenAI
     recommends its newer "Responses" address for new projects.
 
+Part 3 fixes after the owner's real-key test (2026-12-13)
+
+61. **Where the lines sit in the page text.** Fault found: when the lines
+    could not be matched in the page's extracted text (formulas select and
+    extract differently), the whole page was sent as "earlier" text, including
+    what comes after the lines. With Groq's small allowance that was most of
+    the request. Now the lines are matched by shorter and shorter openings
+    (60, 40, 24, 12 characters), a repeated opening is settled by position,
+    and if nothing matches the cut is made at the lines' height on the page.
+    A drawn box is placed the same way, so text below a box is no longer sent.
+    A statement or equation inside the lines is no longer sent back as a
+    "cited result".
+62. **What was sent.** With "Show timing" on, each card has a "What was sent"
+    button showing the exact instruction and request, with Copy. "Copy all"
+    in Compare models includes it too. The timing line says how the lines
+    were placed (text, position, or not at all).
+63. **Groq sizes.** Earlier text 3,000 characters (800 with a picture), cited
+    results at most half that again, answer room 900 tokens (1,800 for Think
+    harder). Counted at three characters a token, two ordinary requests, or
+    one ordinary plus Think harder, fit in 8,000 tokens a minute. A request
+    bigger than the whole limit is reported as too large, not as "wait".
+64. **OpenRouter is a paid provider.** Listed under "Use my own key (paid)"
+    as one key for many paid models, needing credit; its free models are
+    described as slow and limited (owner's test: 13-25 s, or failed). Default
+    model: OpenAI GPT mini (latest); Think harder: Claude Sonnet (latest).
+    The free models stay in the list, labelled.
+65. **OpenRouter waits for "Explain" by default**, with the reason shown.
+    Other providers stay automatic. The setting is kept per provider where the
+    provider's default is manual.
+66. **OpenRouter browser sign-in.** "Sign in with OpenRouter" uses its
+    documented browser flow (OAuth with PKCE): no server and no secret; the
+    person approves on OpenRouter's site and is returned with a one-time code,
+    which is exchanged for a key. Works at https addresses and at localhost
+    (OpenRouter's rule). Pasting a key still works. The key from sign-in is
+    kept in localStorage like the others; OpenRouter's documentation advises
+    against browser storage, and the only alternative on a static site is to
+    sign in on every visit.
+67. **Compare models runs only what the key can use.** OpenRouter's key report
+    says whether the key can pay; paid models are left out, and named, when
+    it cannot.
+68. **Money and permission are not refusals.** New failure kinds: "needs
+    credit" (OpenRouter 402, or 403 "key limit"; OpenAI quota and spend-limit
+    codes; Anthropic billing) and "not allowed for this key" (403 from Groq,
+    OpenAI, Anthropic, OpenRouter without a moderation flag). Before, Groq and
+    Anthropic 403s were shown as a bad key and OpenRouter 403s as a refusal.
+    The button reads "Choose another model or provider".
+69. **Nothing from a provider's error text reaches the screen unfiltered.**
+    Links, addresses, account and request identifiers and key fragments are
+    removed in one place, before the text is stored for "Technical details".
+70. **Paid defaults.** Anthropic: Claude Haiku 5.5 by default, Claude Sonnet
+    5.5 for Think harder, Opus kept in the list. OpenAI: GPT-6 Luna by
+    default (already), and GPT-6.2 Sol for Think harder in place of the
+    flagship, by the same reasoning.
+71. **Settings wording.** Gemini is marked recommended, "equations and Draw a
+    box work best with Gemini"; Groq is "fast, but text only".
+72. **Prompt caching.** The request now starts with what does not change: the
+    instruction, then whole earlier pages, then the nearest text, the picture
+    and the lines. Anthropic: the earlier pages are separate blocks with a
+    cache mark on the last, so a later highlight reuses them (5-minute life,
+    minimum about 512 tokens). OpenAI and Groq cache automatically on a
+    repeated beginning; nothing to switch on. OpenRouter: automatic for
+    OpenAI models; its Claude models are not marked. The timing line reports
+    reused tokens where the provider says (Anthropic, OpenAI, OpenRouter).
+    Caching helps only when earlier text is sent from the start of the
+    document; in long documents the window moves and little is reused.
+
 ## Known gaps and risks
 
-- Only Gemini has been run with a real key. Groq, OpenRouter, OpenAI and
-  Anthropic are built from their documentation and tested with canned replies
-  and made-up keys, so their speed, answer quality, and exact error wording
-  are unseen. The 6-second rule has not been checked for them.
-- OpenRouter's free allowance is 50 requests a day (1,000 after buying $10 of
-  credit). Automatic explanations will use that up quickly.
-- OpenRouter's documentation says not to keep its keys in browser storage and
-  offers a sign-in flow (OAuth PKCE) for apps like this one. Margin keeps keys
-  in localStorage, as specified. Worth a decision before public release.
+- Anthropic and OpenAI have not been run with a real key; OpenRouter's paid
+  models have not either (the owner's key had no credit). Their speed against
+  the 6-second rule, and whether caching reports reuse, are unseen.
+- The Groq wrong-answer fix is based on reading the code and on tests with
+  other documents; the owner's own PDF and request were not available. "What
+  was sent" is there to confirm it.
+- Groq does not document how it counts tokens a minute, whether the room
+  reserved for the answer counts, or whether models share the allowance. The
+  sizes assume the worst on each.
+- OpenRouter's documentation says not to keep its keys in browser storage.
+  Margin keeps them in localStorage, as specified, including the key from
+  sign-in.
+- The browser tests live outside the repository (they need Playwright); a
+  copy is kept in the git-ignored `tests/local/browser/`.
 - OpenAI's and Anthropic's documentation also advise against keys in browser
   code. Here each user's own key stays in their own browser.
 - Free model names change often (Groq's picture model is a preview; OpenRouter's

@@ -76,18 +76,26 @@ const FORMAT =
   "with no Markdown.";
 
 // lines: the text being explained ("" when only an image is available).
-// earlier: document text before the lines. cited: [{ label, page, text }].
-export function buildRequest({ mode, reader, lines, earlier, cited, hasImage }) {
+// pieces: document text before the lines, cut at page breaks.
+// cited: [{ label, page, text }].
+// Returns { system, user, parts, stable }. parts joined together are exactly
+// `user`; the first `stable` of them are whole earlier pages, which stay the
+// same from one highlight to the next, so they come first and a provider
+// that caches can reuse them.
+export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage }) {
   const system =
     (TASKS[mode] || TASKS.intuition) +
     `\n\nThe reader is ${(reader || DEFAULT_READER).trim()}. Pitch the explanation at that level.` +
     "\n\n" + FORMAT;
 
+  const parts = [];
   let user = "";
-  if (earlier) {
-    user +=
+  if (pieces.join("")) {
+    const head =
       "Earlier in the document (text extracted from a PDF, so symbols and " +
-      "formulas may be garbled):\n<earlier>\n" + earlier + "\n</earlier>\n\n";
+      "formulas may be garbled):\n<earlier>\n";
+    pieces.slice(0, -1).forEach((piece, i) => parts.push((i === 0 ? head : "") + piece));
+    user += (pieces.length === 1 ? head : "") + pieces[pieces.length - 1] + "\n</earlier>\n\n";
   }
   if (cited?.length) {
     user +=
@@ -105,5 +113,7 @@ export function buildRequest({ mode, reader, lines, earlier, cited, hasImage }) 
   } else {
     user += "Lines: shown in the attached image.";
   }
-  return { system, user };
+  const stable = parts.length;
+  parts.push(user);
+  return { system, user: parts.join(""), parts, stable };
 }
