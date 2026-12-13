@@ -54,6 +54,7 @@ export const openai = {
   free: false,
   needsKey: true,
   keyUrl: "https://platform.openai.com/api-keys",
+  privacy: "OpenAI says it does not train on what is sent this way unless you opt in, and keeps it for up to 30 days to check for abuse.",
   summary: "Your own OpenAI account. Reads pictures. The default is its fastest, cheapest model.",
   keyHelp: "Paid: your OpenAI account needs credit. OpenAI says it does not train on what is sent this way.",
   models: MODELS.map(({ id, label }) => ({ id, label, image: true, contextChars: CONTEXT_CHARS })),

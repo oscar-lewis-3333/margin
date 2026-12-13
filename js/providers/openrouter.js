@@ -132,6 +132,7 @@ export const openrouter = {
   free: false,
   needsKey: true,
   manualByDefault: true,
+  privacy: "OpenRouter passes what you send to the maker of the model you pick. Its free models may keep it or learn from it.",
   keyUrl: "https://openrouter.ai/keys",
   summary:
     "One key for many paid models from different companies; it needs credit on your OpenRouter account. " +

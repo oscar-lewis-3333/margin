@@ -112,6 +112,7 @@ export const gemini = {
   needsKey: true,
   keyUrl: "https://aistudio.google.com/apikey",
   recommended: true,
+  privacy: "On the free tier, Google uses what you send to improve its products. On its paid tier it says it does not.",
   summary: "Recommended. Free, and it reads pictures, so equations and Draw a box work best with Gemini.",
   keyHelp: "Free, no card needed. Google may use what you send on the free tier to improve its products.",
   models: MODELS.map((m) => ({

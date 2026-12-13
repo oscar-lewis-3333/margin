@@ -8,6 +8,8 @@ import { buildRequest, MODES } from "./prompt.js";
 import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
 import { runCompare, copyText } from "./compare.js";
+import { tidyReply } from "./math.js";
+import { initWelcome } from "./welcome.js";
 import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
 import { initSettings, loadKey, modelChoice, isAutoExplain, readerLevel, currentMode, setMode } from "./settings.js";
 
@@ -83,6 +85,8 @@ $("fileInput").addEventListener("change", (e) => {
   if (file) openFile(file);
   e.target.value = ""; // so choosing the same file again still works
 });
+
+initWelcome({ openFile, openSettings: (focus) => settings.open(focus) });
 
 // A file chosen while the app was still loading is opened now.
 if ($("fileInput").files[0]) openFile($("fileInput").files[0]);
@@ -509,6 +513,7 @@ async function ask(entry, deep) {
     if (ctrl.signal.aborted) return;
     const done = performance.now();
     if (typeof result?.text !== "string" || !result.text) throw new Error("the provider returned no text");
+    result.text = tidyReply(result.text);
     entry.answer = result.text;
     entry.deep = deep;
     entry.deepNote = deep ? deepNote : "";

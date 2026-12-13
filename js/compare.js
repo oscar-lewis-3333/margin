@@ -1,6 +1,6 @@
 // "Compare models" (development): sends one card's question to each model
 // option in turn and stacks the answers under the card, with a Copy all button.
-import { renderReply } from "./math.js";
+import { renderReply, tidyReply } from "./math.js";
 import { friendlyMessage } from "./providers/errors.js";
 
 const PAUSE_MS = 1000;        // gap between options, to stay under the free limit
@@ -113,8 +113,8 @@ export async function runCompare({ area, provider, key, options, skipped = [], r
             result.streamed === false ? "not streamed (fallback)" : "streamed",
             result.thinkingRetry ? "thinking retry: yes" : null,
           ].filter(Boolean).join(" · ");
-          record.text = result.text;
-          renderReply(body, result.text);
+          record.text = tidyReply(result.text);
+          renderReply(body, record.text);
           break;
         } catch (err) {
           if (signal.aborted || err?.name === "AbortError") throw err;

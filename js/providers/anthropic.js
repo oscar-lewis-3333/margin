@@ -124,6 +124,7 @@ export const anthropic = {
   free: false,
   needsKey: true,
   keyUrl: "https://platform.claude.com/settings/keys",
+  privacy: "See Anthropic's terms for how it handles what you send.",
   summary: "Your own Anthropic account. Reads pictures. The default is its fastest, cheapest model.",
   keyHelp: "Paid: your Anthropic account needs credit.",
   models: MODELS.map(({ id, label }) => ({ id, label, image: true, contextChars: CONTEXT_CHARS })),

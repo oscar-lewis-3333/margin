@@ -4,7 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Margin</title>
-  <link rel="icon" href="data:,">
+  <meta name="description" content="A PDF reader that explains the passage you highlight.">
+  <meta name="theme-color" content="#1f5fbf">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
 
   <!-- Library versions are pinned here and nowhere else. -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/web/pdf_viewer.css">
@@ -15,11 +19,11 @@
     // address, so a browser can never run a mix of old and new files (Safari
     // otherwise reuses cached scripts on reload without asking the server).
     // A new .js file must be added to APP_FILES.
-    window.MARGIN_VERSION = "2026.12.13-2";
+    window.MARGIN_VERSION = "2026.12.13-4";
     (function () {
       var APP_FILES = [
         "app.js", "viewer.js", "sidebar.js", "settings.js", "prompt.js", "math.js",
-        "doctext.js", "context.js", "boxselect.js", "testing.js", "compare.js",
+        "doctext.js", "context.js", "boxselect.js", "testing.js", "compare.js", "welcome.js",
         "providers/index.js", "providers/errors.js", "providers/sse.js", "providers/chat.js",
         "providers/gemini.js", "providers/groq.js", "providers/openrouter.js",
         "providers/anthropic.js", "providers/openai.js", "providers/mock.js"
@@ -30,8 +34,7 @@
         "pdfjs": "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.min.mjs",
         "pdfjs-worker": "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.min.mjs",
         "pdfjs-viewer": "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/web/pdf_viewer.mjs",
-        "katex": KATEX + "/dist/katex.mjs",
-        "katex-auto-render": KATEX + "/dist/contrib/auto-render.mjs"
+        "katex": KATEX + "/dist/katex.mjs"
       };
       // Wherever a script asks for "js/x.js", the browser fetches "js/x.js?v=...".
       APP_FILES.forEach(function (f) {
@@ -61,8 +64,8 @@
 <body>
   <header class="toolbar">
     <span class="brand">Margin</span>
-    <label class="btn" for="fileInput">Open PDF</label>
-    <input id="fileInput" class="visually-hidden" type="file" accept="application/pdf,.pdf">
+    <button class="btn" id="openBtn" type="button">Open PDF</button>
+    <input id="fileInput" class="visually-hidden" type="file" accept="application/pdf,.pdf" tabindex="-1" aria-hidden="true">
 
     <div class="toolbar-group" id="docControls" hidden>
       <button class="btn icon" id="zoomOut" type="button" aria-label="Zoom out">−</button>
@@ -87,12 +90,49 @@
         <div id="viewer" class="pdfViewer"></div>
       </div>
 
-      <section id="emptyState" class="empty">
-        <h1>Open a PDF to start</h1>
-        <p>Drop a PDF anywhere on this page, or choose one from your device.</p>
-        <label class="btn primary" for="fileInput">Choose a PDF</label>
-        <p class="hint">Then highlight any passage. Its explanation appears in the panel on the right.</p>
-        <p id="openError" class="error" role="alert" hidden></p>
+      <section id="emptyState" class="empty" aria-labelledby="welcomeTitle">
+        <div class="welcome">
+          <h1 id="welcomeTitle">Margin</h1>
+          <p class="lead">Highlight a passage in a PDF and a short explanation appears beside it.</p>
+
+          <div id="setup" class="setup" hidden>
+            <h2>Get a free key (1 minute)</h2>
+            <p class="hint">Explanations come from Google Gemini, which is free to use with your own key.</p>
+            <ol>
+              <li>Open <a id="setupLink" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio's key page</a>
+                (it opens in a new tab) and sign in with a Google account.</li>
+              <li>Create an API key there and copy it.</li>
+              <li>
+                <label for="setupKey">Paste the key here:</label>
+                <span class="setup-row">
+                  <input id="setupKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key here">
+                  <button class="btn primary" id="setupSave" type="button">Save and test</button>
+                </span>
+              </li>
+            </ol>
+            <p id="setupStatus" class="status" role="status"></p>
+            <p class="setup-own">
+              <button class="btn" id="setupOwn" type="button">Use my own key</button>
+              <span class="hint">for a paid Anthropic, OpenAI or OpenRouter account, or Groq's free plan</span>
+            </p>
+          </div>
+          <p id="setupDone" class="status ok" hidden></p>
+
+          <h2 id="startTitle">Open something to read</h2>
+          <div class="row center">
+            <button class="btn primary" id="sampleBtn" type="button">Try the sample PDF</button>
+            <button class="btn" id="chooseBtn" type="button">Choose a PDF</button>
+          </div>
+          <p class="hint">Or drop a PDF anywhere on this page. Then highlight any passage with the mouse or your finger.
+            For an equation or a figure, press <b>Draw a box</b> and drag round it.</p>
+          <p id="openError" class="error" role="alert" hidden></p>
+
+          <p class="privacy-short">
+            What you highlight, a picture of it, and earlier text from the document are sent to the provider you
+            choose, and to no one else. Free services may use what you send to improve their models.
+            <button class="linklike" id="privacyOpen" type="button">Privacy details</button>
+          </p>
+        </div>
       </section>
 
       <p id="loadError" class="error load-error" role="alert" hidden>
@@ -162,6 +202,7 @@
         <button class="btn" id="testKey" type="button">Test key</button>
         <button class="btn" id="removeKey" type="button">Remove key</button>
         <span class="spacer"></span>
+        <button class="btn" id="privacyFromSettings" type="button">Privacy</button>
         <button class="btn" id="closeSettings" type="submit">Close</button>
       </div>
       <details id="testing" class="testing">
@@ -175,6 +216,33 @@
     </form>
   </dialog>
 
+  <dialog id="privacyDialog" aria-labelledby="privacyTitle">
+    <form method="dialog">
+      <h2 id="privacyTitle">Privacy</h2>
+      <h3>What is sent</h3>
+      <p>When you ask for an explanation, Margin sends the lines you highlighted or boxed, a picture of them,
+        text from earlier in the same document (so the answer can use its definitions and results), and your
+        "Explain it for" description. The PDF file itself is not uploaded, and nothing is sent until you
+        highlight something (or press Explain, if you have turned automatic explanations off).</p>
+      <h3>Who receives it</h3>
+      <p>Only the provider you chose in Settings, directly from your browser. Margin has no server of its own
+        and its authors receive nothing. The app's program files are loaded from a public library host
+        (jsDelivr), which sees that your browser fetched them but nothing about your documents.</p>
+      <h3>Free services may learn from what you send</h3>
+      <p>Free tiers often pay for themselves by using what you send to improve their models. Do not use a free
+        service for documents that are confidential. Each provider's position, as its own documentation states it:</p>
+      <ul id="privacyProviders"></ul>
+      <h3>Your keys</h3>
+      <p>Keys are stored in this browser only, and each is sent only to the provider it belongs to. Anyone who
+        can use this browser profile could read them. Use Remove key in Settings to delete one, and delete the
+        key in the provider's account if you think it has been seen.</p>
+      <h3>Paid keys: set a spending limit</h3>
+      <p>If you use a paid key, set a monthly spending limit in that provider's account, so that a mistake or a
+        leaked key cannot run up a large bill.</p>
+      <div class="row"><span class="spacer"></span><button class="btn primary" type="submit">Close</button></div>
+    </form>
+  </dialog>
+
   <script>
     // If any part of the app fails to download, say so in plain words.
     window.addEventListener("error", function (e) {
@@ -184,5 +252,28 @@
     }, true);
   </script>
   <script type="module">import "./js/app.js";</script>
+  <script>
+    // Keep a copy of the app's own files so it opens without a connection.
+    if ("serviceWorker" in navigator && location.protocol !== "file:") {
+      navigator.serviceWorker.register("sw.js").catch(function () { /* the app works without it */ });
+      // On a first visit the files were fetched before the worker took over,
+      // so hand it the list to keep: everything this page loaded, plus the
+      // library files named in the import map (the PDF worker loads later).
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.ready.then(function (registration) {
+          setTimeout(function () {
+            var urls = performance.getEntriesByType("resource").map(function (r) { return r.name; });
+            var map = document.querySelector('script[type="importmap"]');
+            if (map) {
+              var imports = JSON.parse(map.textContent).imports;
+              Object.keys(imports).forEach(function (k) { urls.push(new URL(imports[k], document.baseURI).href); });
+            }
+            urls.push(new URL("sample/why-averaging-smooths.pdf", document.baseURI).href);
+            if (registration.active) registration.active.postMessage({ keep: urls });
+          }, 1500);
+        });
+      });
+    }
+  </script>
 </body>
 </html>

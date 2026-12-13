@@ -29,6 +29,10 @@ const write = (name, value) => {
 export function loadKey() {
   return read(keyName(chosenProvider())) || "";
 }
+// Store a key for one provider (used by the first-run screen). False if the browser refuses.
+export function storeKey(provider, key) {
+  return write(keyName(provider), key);
+}
 
 // The model option in use: the one chosen in Settings for this provider, or its default.
 export function modelChoice() {
@@ -199,6 +203,7 @@ export function initSettings() {
     }
   });
   dialog.addEventListener("close", () => keyTest?.abort());
+  $("privacyFromSettings").addEventListener("click", () => $("privacyDialog").showModal());
 
   // If a provider's sign-in has just sent the person back here, finish it:
   // store the key, choose that provider, and tidy the address.

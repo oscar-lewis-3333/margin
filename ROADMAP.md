@@ -10,8 +10,8 @@ JavaScript modules, no backend and no build step.
 |---|------|--------|
 | 1 | Highlight and explain | First version tested by the owner with a real key (worked, too slow). Done. Real key: Safari 0.5 s / 0.9 s, Chrome 0.5 s / 1.0 s on version 2026.12.12-4. |
 | 2 | Understands maths and the whole document | Done. Owner compared models with a real key on 2026-12-12 and chose the default (decision 47). |
-| 3 | Any provider, free or paid | Built. Owner tested Groq and OpenRouter with real keys on 2026-12-13 and found faults; fixes built and verified in Chrome and WebKit, waiting for the owner's retest. Anthropic and OpenAI not yet run with real keys. |
-| 4 | Anyone can start in a minute | Not started |
+| 3 | Any provider, free or paid | Done for Gemini and Groq (owner's retest passed, 2026-12-13). OpenRouter's fixes not yet retested; Anthropic and OpenAI not yet run with real keys. |
+| 4 | Anyone can start in a minute | Built; verified in Chrome and WebKit. Waiting for the owner's test. |
 | 5 | Keeps your work | Not started |
 | 6 | Public release | Not started |
 
@@ -353,6 +353,63 @@ Part 3 fixes after the owner's real-key test (2026-12-13)
     Caching helps only when earlier text is sent from the start of the
     document; in long documents the window moves and little is reused.
 
+Space after inline maths (2026-12-13)
+
+73. **Cause.** The streamed text is assembled faithfully and KaTeX keeps the
+    space when it is there (both checked in both browsers, including a cut
+    between pieces right after the maths). The space is missing in what the
+    models write: "$X_{t}$as the sum". **Fix:** the reply text itself is
+    tidied before it is shown or copied: a space is put between inline maths
+    and a letter or digit that touches it, on either side. Displayed maths,
+    punctuation, and endings that belong to a symbol ("$n$th", "$k$s") are
+    left alone.
+
+Part 4 (2026-12-13)
+
+74. **Start screen.** Shown whenever no document is open. While the provider
+    in use has no key it leads with "Get a free key (1 minute)": three
+    numbered steps for Google Gemini, with a link to its key page and a box to
+    paste, test and save the key. "Use my own key" opens Settings on the
+    provider list. Once a key is saved the steps are replaced by one line
+    saying which provider is in use.
+75. **Sample PDF.** `sample/why-averaging-smooths.pdf`, three pages written
+    for this project (sections, a definition, lemmas, a theorem, a numbered
+    equation and a figure), free to copy and share. "Try the sample PDF" opens
+    it. It is produced by a script kept with the browser tests.
+76. **Privacy note.** A short version on the start screen and a full one
+    opened from there or from Settings. It covers: the lines, a picture of
+    them, and earlier text are sent to the chosen provider only; free tiers
+    may train on what is sent; keys are stored in this browser only; paid
+    keys should have a spending limit. Each provider's own position is
+    listed, in the words of its documentation; where that was not read
+    (Anthropic) the note says to see its terms.
+77. **Narrow screens and touch.** The toolbar wraps onto further rows instead
+    of scrolling sideways; the page area starts below it whatever its height.
+    Under 620 px the name, page count and practice badge are hidden. On touch
+    devices buttons are at least 40 px tall. The panel slides over the page
+    under 760 px (unchanged).
+78. **Keyboard.** Every control is a real button or field in a sensible tab
+    order with a visible focus outline; "Open PDF" and "Choose a PDF" are
+    buttons, not labels. Enter in the key box saves it. Cards open with
+    Enter, the panel edge moves with the arrow keys, Escape closes dialogs
+    and box mode. A text selection made from the keyboard is explained like
+    any other. Not built: a way to select PDF text with the keyboard alone in
+    a browser without caret browsing (Safari), and a keyboard way to draw a
+    box.
+79. **Installable.** `manifest.webmanifest`, icons (SVG plus 180, 192 and 512
+    px PNG), and a service worker (`sw.js`) that keeps the app's own files so
+    it opens without a connection after one visit. Explanations still need
+    the internet.
+80. **Service worker rules, so versions cannot mix.** The page is always
+    fetched fresh and the kept copy used only offline; files with `?v=` and
+    pinned library files are kept for good; other files are fetched fresh
+    with the kept copy as fallback; older versions' files are dropped when a
+    new page arrives; test files and provider requests are never touched.
+81. **KaTeX auto-render removed.** WebKit would not load that helper offline
+    (a library file importing another). Maths is now found by a few lines in
+    `js/math.js` and handed to KaTeX directly, so the app loads one KaTeX
+    file. No change in what is rendered.
+
 ## Known gaps and risks
 
 - Anthropic and OpenAI have not been run with a real key; OpenRouter's paid
@@ -380,9 +437,11 @@ Part 3 fixes after the owner's real-key test (2026-12-13)
   layouts will be missed; the explanation then falls back to nearby text.
 - A highlight whose text cannot be found again in the page text (heavy
   formulas) is sent with its whole page as earlier text.
-- What each provider does with submitted text and pictures differs (Google's
-  free tier and OpenRouter's free models may use it for training). To be
-  stated in the Part 4 privacy note.
-- On narrow screens the toolbar scrolls sideways. Proper layout is Part 4.
+- Keyboard-only selection of PDF text depends on the browser's caret
+  browsing, and drawing a box needs a pointer.
+- The offline copy was tested in Chrome and in Playwright's WebKit, not in
+  Safari itself or as an installed app on a phone or tablet.
+- Touch selection (long-press and drag handles) was not tested on a real
+  device; the tests used mouse events on touch-sized screens.
 - CDN files are loaded without integrity hashes. Consider adding them in
   Part 6.

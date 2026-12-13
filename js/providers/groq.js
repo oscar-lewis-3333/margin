@@ -62,6 +62,7 @@ export const groq = {
   free: true,
   needsKey: true,
   keyUrl: "https://console.groq.com/keys",
+  privacy: "Groq says it does not keep what you send, apart from temporary logs used to investigate errors or abuse.",
   summary: "Fast, but text only: it cannot see equations or boxed regions as pictures, and its free plan leaves room for only the text nearest your highlight.",
   keyHelp: "Free plan with daily limits. Groq says it does not keep what you send, except briefly to investigate errors or abuse.",
   models: MODELS.map(({ id, label, image, contextChars }) => ({ id, label, image, contextChars })),
