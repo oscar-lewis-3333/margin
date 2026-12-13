@@ -124,7 +124,9 @@ export const anthropic = {
   free: false,
   needsKey: true,
   keyUrl: "https://platform.claude.com/settings/keys",
-  privacy: "See Anthropic's terms for how it handles what you send.",
+  // Anthropic privacy center, "Is my data used for model training?" (updated
+  // 2026-08-18) and "How long do you store my organization's data?" (2026-07-01).
+  privacy: "Anthropic says it does not train its models on what is sent through its API unless you choose to share it, and deletes it within 30 days, though content flagged as breaking its usage policy may be kept for up to 2 years.",
   summary: "Your own Anthropic account. Reads pictures. The default is its fastest, cheapest model.",
   keyHelp: "Paid: your Anthropic account needs credit.",
   models: MODELS.map(({ id, label }) => ({ id, label, image: true, contextChars: CONTEXT_CHARS })),

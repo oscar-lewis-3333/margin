@@ -130,8 +130,17 @@ export function initSettings() {
     return true;
   }
 
-  // focus: "provider" opens with the provider list focused (after a failure
-  // that suggests switching); otherwise the key box.
+  // The "Explain it for" box grows to show all of its text.
+  const reader = $("readerLevel");
+  const fitReader = () => {
+    reader.style.height = "auto";
+    reader.style.height = reader.scrollHeight + 2 + "px";
+  };
+  reader.addEventListener("input", fitReader);
+
+  // focus: "provider" opens with the provider list focused; "switch" also opens
+  // Advanced, for a failure that suggests another model or provider; otherwise
+  // the key box. Advanced starts closed each time otherwise.
   function open(focus) {
     showProvider();
     $("readerLevel").value = readerLevel();
@@ -139,8 +148,11 @@ export function initSettings() {
     $("testPicture").checked = testing.saved.picture();
     $("testEarlier").checked = testing.saved.earlier();
     $("appVersion").textContent = "Margin version " + (window.MARGIN_VERSION || "unknown");
+    $("advanced").open = focus === "switch";
+    $("testing").open = false;
     dialog.showModal();
-    (focus === "provider" ? providerSelect : input).focus();
+    fitReader();
+    (focus === "provider" || focus === "switch" ? providerSelect : input).focus();
   }
 
   $("settingsBtn").addEventListener("click", () => open());
@@ -173,9 +185,10 @@ export function initSettings() {
 
   $("readerLevel").placeholder = DEFAULT_READER;
   $("readerLevel").addEventListener("change", (e) => {
-    const value = e.target.value.trim();
+    const value = e.target.value.replace(/\s+/g, " ").trim(); // one line, however it was typed
     write(READER_NAME, value && value !== DEFAULT_READER ? value : null);
-    if (!value) e.target.value = DEFAULT_READER;
+    e.target.value = value || DEFAULT_READER;
+    fitReader();
   });
   $("saveKey").addEventListener("click", () => {
     if (save()) say("Key saved in this browser.", "ok");

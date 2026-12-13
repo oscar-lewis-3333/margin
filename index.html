@@ -5,45 +5,76 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Margin</title>
   <meta name="description" content="A PDF reader that explains the passage you highlight.">
-  <meta name="theme-color" content="#1f5fbf">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#24272c" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="manifest" href="manifest.webmanifest">
 
-  <!-- Library versions are pinned here and nowhere else. -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/web/pdf_viewer.css">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css">
   <script>
-    // RELEASE STEP: change MARGIN_VERSION whenever any file of the app changes.
-    // Every script and the stylesheet are loaded with this version in their
-    // address, so a browser can never run a mix of old and new files (Safari
-    // otherwise reuses cached scripts on reload without asking the server).
-    // A new .js file must be added to APP_FILES.
-    window.MARGIN_VERSION = "2026.12.13-4";
+    /* stamp:start - written by "node tools/stamp.mjs"; do not edit by hand.
+       Every script and the stylesheet are loaded with MARGIN_VERSION in their
+       address, so a browser can never run a mix of old and new files (Safari
+       otherwise reuses cached scripts on reload without asking the server).
+       MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
+       fail if a file changes and this block is not stamped again. */
+    window.MARGIN_VERSION = "2026.12.13-5";
+    window.MARGIN_FINGERPRINT = "0db38f2bd7364b32";
+    window.MARGIN_APP_FILES = [
+      "app.js",
+      "boxselect.js",
+      "compare.js",
+      "context.js",
+      "doctext.js",
+      "math.js",
+      "prompt.js",
+      "providers/anthropic.js",
+      "providers/chat.js",
+      "providers/errors.js",
+      "providers/gemini.js",
+      "providers/groq.js",
+      "providers/index.js",
+      "providers/mock.js",
+      "providers/openai.js",
+      "providers/openrouter.js",
+      "providers/sse.js",
+      "settings.js",
+      "sidebar.js",
+      "testing.js",
+      "viewer.js",
+      "welcome.js"
+    ];
+    /* stamp:end */
+
+    // The bundled libraries (see vendor/README.md). Their versions are written
+    // here and nowhere else in the app.
+    var PDFJS_DIR = "vendor/pdfjs-dist-6.5.438";
+    var KATEX_DIR = "vendor/katex-0.19.1";
+
     (function () {
-      var APP_FILES = [
-        "app.js", "viewer.js", "sidebar.js", "settings.js", "prompt.js", "math.js",
-        "doctext.js", "context.js", "boxselect.js", "testing.js", "compare.js", "welcome.js",
-        "providers/index.js", "providers/errors.js", "providers/sse.js", "providers/chat.js",
-        "providers/gemini.js", "providers/groq.js", "providers/openrouter.js",
-        "providers/anthropic.js", "providers/openai.js", "providers/mock.js"
-      ];
-      var KATEX = "https://cdn.jsdelivr.net/npm/katex@0.19.1";
       var v = "?v=" + encodeURIComponent(window.MARGIN_VERSION);
       var imports = {
-        "pdfjs": "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.min.mjs",
-        "pdfjs-worker": "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.min.mjs",
-        "pdfjs-viewer": "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/web/pdf_viewer.mjs",
-        "katex": KATEX + "/dist/katex.mjs"
+        "pdfjs": "./" + PDFJS_DIR + "/build/pdf.min.mjs",
+        "pdfjs-worker": "./" + PDFJS_DIR + "/build/pdf.worker.min.mjs",
+        "pdfjs-viewer": "./" + PDFJS_DIR + "/web/pdf_viewer.mjs",
+        "katex": "./" + KATEX_DIR + "/dist/katex.mjs"
       };
       // Wherever a script asks for "js/x.js", the browser fetches "js/x.js?v=...".
-      APP_FILES.forEach(function (f) {
+      window.MARGIN_APP_FILES.forEach(function (f) {
         imports[new URL("js/" + f, document.baseURI).href] = "./js/" + f + v;
       });
       var map = document.createElement("script");
       map.type = "importmap";
       map.textContent = JSON.stringify({ imports: imports });
       document.head.appendChild(map);
+      // Stylesheets: the libraries' first, so Margin's own rules come last and win.
+      [PDFJS_DIR + "/web/pdf_viewer.css", KATEX_DIR + "/dist/katex.min.css", "css/style.css" + v].forEach(function (href) {
+        var css = document.createElement("link");
+        css.rel = "stylesheet";
+        css.href = href;
+        document.head.appendChild(css);
+      });
       // Fetch the maths fonts early so the first answer does not flash blank.
       ["Main-Regular", "Math-Italic", "Main-Italic", "Main-Bold", "Size1-Regular", "Size2-Regular", "AMS-Regular"].forEach(function (name) {
         var font = document.createElement("link");
@@ -51,13 +82,9 @@
         font.as = "font";
         font.type = "font/woff2";
         font.crossOrigin = "anonymous";
-        font.href = KATEX + "/dist/fonts/KaTeX_" + name + ".woff2";
+        font.href = KATEX_DIR + "/dist/fonts/KaTeX_" + name + ".woff2";
         document.head.appendChild(font);
       });
-      var css = document.createElement("link");
-      css.rel = "stylesheet";
-      css.href = "css/style.css" + v;
-      document.head.appendChild(css);
     })();
   </script>
 </head>
@@ -136,7 +163,7 @@
       </section>
 
       <p id="loadError" class="error load-error" role="alert" hidden>
-        Margin couldn't load some of its parts. Check your internet connection, then reload this page.
+        Margin couldn't load some of its parts. Reload this page; if that does not help, check your internet connection.
       </p>
     </div>
 
@@ -187,31 +214,38 @@
         <span id="keyHelp"></span>
         Your key is kept only in this browser and is sent only to <span id="keyOwner"></span>.
       </p>
-      <p id="settingsStatus" class="status" role="status"></p>
-      <label for="modelChoice">Model</label>
-      <select id="modelChoice"></select>
-      <p class="hint">Used for ordinary explanations. "Think harder" uses <span id="deepLabel"></span>.</p>
-      <label class="check"><input id="autoExplain" type="checkbox" checked>
-        Explain automatically when I highlight text</label>
-      <p class="hint">When this is off, a highlight waits in the panel until you press Explain. <span id="autoNote"></span></p>
-      <label for="readerLevel">Explain it for</label>
-      <input id="readerLevel" type="text" autocomplete="off">
-      <p class="hint">Describe the reader in your own words, for example "a first-year physics student" or "a working statistician".</p>
       <div class="row">
         <button class="btn primary" id="saveKey" type="button">Save key</button>
         <button class="btn" id="testKey" type="button">Test key</button>
         <button class="btn" id="removeKey" type="button">Remove key</button>
+      </div>
+      <p id="settingsStatus" class="status" role="status"></p>
+      <label class="check"><input id="autoExplain" type="checkbox" checked>
+        Explain automatically when I highlight text</label>
+      <p class="hint">When this is off, a highlight waits in the panel until you press Explain. <span id="autoNote"></span></p>
+      <label for="readerLevel">Explain it for</label>
+      <textarea id="readerLevel" rows="2" autocomplete="off"></textarea>
+      <p class="hint">Describe the reader in your own words, for example "a first-year physics student" or "a working statistician".</p>
+
+      <details id="advanced" class="advanced">
+        <summary>Advanced</summary>
+        <label for="modelChoice">Model</label>
+        <select id="modelChoice"></select>
+        <p class="hint">Used for ordinary explanations. "Think harder" uses <span id="deepLabel"></span>.</p>
+        <details id="testing" class="testing">
+          <summary>Testing (for development)</summary>
+          <p class="hint">These are for checking speed and answer quality. Ordinary use does not need them.</p>
+          <label class="check"><input id="testTiming" type="checkbox"> Show timing on cards (adds a Compare models button to new cards, for the chosen provider's models)</label>
+          <label class="check"><input id="testPicture" type="checkbox"> Send picture</label>
+          <label class="check"><input id="testEarlier" type="checkbox"> Send earlier text</label>
+        </details>
+      </details>
+
+      <div class="row dialog-foot">
         <span class="spacer"></span>
         <button class="btn" id="privacyFromSettings" type="button">Privacy</button>
-        <button class="btn" id="closeSettings" type="submit">Close</button>
+        <button class="btn primary" id="closeSettings" type="submit">Close</button>
       </div>
-      <details id="testing" class="testing">
-        <summary>Testing (for development)</summary>
-        <p class="hint">These are for checking speed and answer quality. Ordinary use does not need them.</p>
-        <label class="check"><input id="testTiming" type="checkbox"> Show timing on cards (adds a Compare models button to new cards, for the chosen provider's models)</label>
-        <label class="check"><input id="testPicture" type="checkbox"> Send picture</label>
-        <label class="check"><input id="testEarlier" type="checkbox"> Send earlier text</label>
-      </details>
       <p id="appVersion" class="hint version"></p>
     </form>
   </dialog>
@@ -225,16 +259,15 @@
         "Explain it for" description. The PDF file itself is not uploaded, and nothing is sent until you
         highlight something (or press Explain, if you have turned automatic explanations off).</p>
       <h3>Who receives it</h3>
-      <p>Only the provider you chose in Settings, directly from your browser. Margin has no server of its own
-        and its authors receive nothing. The app's program files are loaded from a public library host
-        (jsDelivr), which sees that your browser fetched them but nothing about your documents.</p>
+      <p>Only the provider you chose in Settings, directly from your browser. Margin has no server of its own,
+        its authors receive nothing, and all of its program files come from the same place as this page.</p>
       <h3>Free services may learn from what you send</h3>
       <p>Free tiers often pay for themselves by using what you send to improve their models. Do not use a free
         service for documents that are confidential. Each provider's position, as its own documentation states it:</p>
       <ul id="privacyProviders"></ul>
       <h3>Your keys</h3>
       <p>Keys are stored in this browser only, and each is sent only to the provider it belongs to. Anyone who
-        can use this browser profile could read them. Use Remove key in Settings to delete one, and delete the
+        uses this browser on this computer could read them. Use Remove key in Settings to delete one, and delete the
         key in the provider's account if you think it has been seen.</p>
       <h3>Paid keys: set a spending limit</h3>
       <p>If you use a paid key, set a monthly spending limit in that provider's account, so that a mistake or a

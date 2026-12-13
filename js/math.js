@@ -1,12 +1,28 @@
 // Shows a model reply as paragraphs with LaTeX rendered by KaTeX.
 import katex from "katex";
 
+// Where maths is, in reply text. Four forms:
+//   $$...$$ and \[...\]   displayed maths (may span lines)
+//   \(...\)               inline maths
+//   $...$                  inline maths, under the rules Pandoc uses so that
+//                          prices are left alone: the opening $ is followed by
+//                          a non-space, the closing $ follows a non-space and is
+//                          not followed by a digit, and neither is escaped.
+//                          So "costs $5 and $10" stays text.
+// A $ written as \$ is a plain dollar sign. A $ that is never closed (a reply
+// cut off part-way) stays as written.
+const MATHS = new RegExp([
+  String.raw`(?<!\\)\$\$[\s\S]+?(?<!\\)\$\$`,
+  String.raw`\\\[[\s\S]+?\\\]`,
+  String.raw`\\\([\s\S]+?\\\)`,
+  String.raw`(?<![\\$])\$(?=[^\s$])(?:\\.|[^$\\\n])*?[^\s\\$]\$(?![\d$])`,
+].join("|"), "g");
+
 // Models often leave out the space between inline maths and the next word
 // ("$X_{t}$as the sum"), or before it ("the sum$X_{t}$"). Put it back, in the
 // text itself, so the card and anything copied from it agree.
 // Left alone: displayed maths, punctuation after maths, and endings that
 // belong to the symbol ("$n$th", "$k$s").
-const MATHS = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?:\\.|[^$\\\n])+?\$/g;
 const ENDING = /^(?:th|st|nd|rd|s)(?![A-Za-z])/;
 export function tidyReply(text) {
   const source = String(text ?? "");
@@ -22,27 +38,28 @@ export function tidyReply(text) {
 }
 
 // The reply is inserted as text, never as HTML, so nothing in it can run as
-// code. Maths between $...$, $$...$$, \\(...\\) or \\[...\\] is handed to KaTeX;
-// maths KaTeX cannot read is shown as written.
+// code. Maths (see MATHS above) is handed to KaTeX.
 export function renderReply(target, text) {
   target.textContent = "";
   for (const block of splitParagraphs(tidyReply(text))) {
     const p = document.createElement("p");
     let from = 0;
+    const plain = (part) => part.replace(/\\\$/g, "$"); // \$ outside maths is a plain $
     for (const m of block.matchAll(MATHS)) {
-      if (m.index > from) p.append(block.slice(from, m.index));
+      if (m.index > from) p.append(plain(block.slice(from, m.index)));
       const display = m[0].startsWith("$$") || m[0].startsWith("\\[");
       const tex = m[0].slice(display || m[0].startsWith("\\(") ? 2 : 1, display || m[0].startsWith("\\(") ? -2 : -1);
       const holder = document.createElement("span");
       try {
-        katex.render(tex, holder, { displayMode: display, throwOnError: false });
+        // Maths KaTeX cannot read is shown as written, in the error colour of the current mode.
+        katex.render(tex, holder, { displayMode: display, throwOnError: false, errorColor: "var(--danger)" });
       } catch {
         holder.textContent = m[0];
       }
       p.append(holder);
       from = m.index + m[0].length;
     }
-    if (from < block.length) p.append(block.slice(from));
+    if (from < block.length) p.append(plain(block.slice(from)));
     target.append(p);
   }
 }

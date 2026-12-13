@@ -145,7 +145,7 @@ export function createViewer(container, { onScale, onPage } = {}) {
     canvas.width = Math.max(1, Math.ceil(wide * scale));
     canvas.height = Math.max(1, Math.ceil(tall * scale));
     const ctx = canvas.getContext("2d", { alpha: false });
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = "#ffffff"; // PDF paper is white in both modes
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     const viewport = page.getViewport({
       scale,

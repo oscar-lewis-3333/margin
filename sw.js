@@ -4,12 +4,12 @@
 // Rules, chosen so that old and new files can never be mixed:
 //   the page itself        always fetched fresh; the kept copy is used only offline
 //   files with ?v=VERSION  kept for good (a new version has a new address)
-//   pinned library files   kept for good (their version is in the address)
+//   bundled libraries      kept for good (vendor/<name>-<version>/: the version is in the address)
 //   other files of the app fetched fresh; the kept copy is used only offline
 // Nothing else is touched: requests to explanation providers pass straight through.
 const CACHE = "margin-shell-1";
-const LIBRARIES = "https://cdn.jsdelivr.net/npm/";
 const HOME = new URL("./", self.location.href); // the app's folder
+const LIBRARIES = new URL("vendor/", HOME).href;
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -48,12 +48,14 @@ async function page() {
     response.clone().text().then(async (html) => {
       const version = (html.match(/MARGIN_VERSION = "([^"]+)"/) || [])[1];
       if (!version) return;
+      // The library folders this page uses ("vendor/pdfjs-dist-6.5.438/" ...).
+      const libraries = [...html.matchAll(/_DIR = "(vendor\/[^"\/]+)"/g)].map((m) => new URL(m[1] + "/", HOME).href);
       const cache = await caches.open(CACHE);
       for (const request of await cache.keys()) {
         const url = new URL(request.url);
-        if (url.origin === HOME.origin && url.searchParams.has("v") && url.searchParams.get("v") !== version) {
-          await cache.delete(request);
-        }
+        const oldApp = url.origin === HOME.origin && url.searchParams.has("v") && url.searchParams.get("v") !== version;
+        const oldLibrary = libraries.length && url.href.startsWith(LIBRARIES) && !libraries.some((dir) => url.href.startsWith(dir));
+        if (oldApp || oldLibrary) await cache.delete(request);
       }
     }).catch(() => {});
   }
@@ -75,10 +77,10 @@ self.addEventListener("message", (event) => {
       let url;
       try { url = new URL(href); } catch { continue; }
       const ours = url.origin === HOME.origin && url.pathname.startsWith(HOME.pathname) && !url.pathname.slice(HOME.pathname.length).startsWith("tests/");
-      if (!ours && !url.href.startsWith(LIBRARIES)) continue;
+      if (!ours) continue;
       if (await cache.match(url.href, { ignoreVary: true })) continue;
       try {
-        const response = await fetch(url.href, ours ? {} : { mode: "cors" });
+        const response = await fetch(url.href);
         // Stored as a plain, complete copy: Safari will not replay some
         // library responses offline when they are stored as received.
         if (response.ok) {
@@ -101,9 +103,7 @@ self.addEventListener("fetch", (event) => {
     const path = url.pathname.slice(HOME.pathname.length);
     if (path.startsWith("tests/")) return; // test files are never kept
     if (request.mode === "navigate" || path === "" || path === "index.html") event.respondWith(page());
-    else if (url.searchParams.has("v")) event.respondWith(keptFirst(request));
+    else if (url.searchParams.has("v") || url.href.startsWith(LIBRARIES)) event.respondWith(keptFirst(request));
     else event.respondWith(freshFirst(request));
-  } else if (url.href.startsWith(LIBRARIES)) {
-    event.respondWith(keptFirst(request));
   }
 });

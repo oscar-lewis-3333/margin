@@ -403,7 +403,7 @@ async function ask(entry, deep) {
     if (previous) card.setText(previous);
   };
   const openSettings = { label: "Open Settings", run: () => settings.open() };
-  const switchProvider = { label: "Choose another model or provider", run: () => settings.open("provider") };
+  const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
   const retry = { label: "Try again", primary: true, run: () => ask(entry, deep) };
 
   if (provider.needsKey && !key) {

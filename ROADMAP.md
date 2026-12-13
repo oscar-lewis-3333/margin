@@ -11,7 +11,7 @@ JavaScript modules, no backend and no build step.
 | 1 | Highlight and explain | First version tested by the owner with a real key (worked, too slow). Done. Real key: Safari 0.5 s / 0.9 s, Chrome 0.5 s / 1.0 s on version 2026.12.12-4. |
 | 2 | Understands maths and the whole document | Done. Owner compared models with a real key on 2026-12-12 and chose the default (decision 47). |
 | 3 | Any provider, free or paid | Done for Gemini and Groq (owner's retest passed, 2026-12-13). OpenRouter's fixes not yet retested; Anthropic and OpenAI not yet run with real keys. |
-| 4 | Anyone can start in a minute | Built; verified in Chrome and WebKit. Waiting for the owner's test. |
+| 4 | Anyone can start in a minute | Done (owner's test 2026-12-13: Draw a box, Safari offline and maths spacing pass). The first-visit walkthrough is moved to Part 6. Follow-up changes before Part 5 (dark mode, bundled libraries, Settings layout, maths detection, version stamping) built; waiting for the owner's retest. |
 | 5 | Keeps your work | Not started |
 | 6 | Public release | Not started |
 
@@ -36,12 +36,17 @@ Part 6 also includes:
   no build step; only the wrapper has one.
 - The builds are unsigned (accepted). The README explains in plain steps how
   to open the app past the operating-system warning on Mac and on Windows.
+- The first-visit walkthrough, moved here from Part 4 by the owner
+  (2026-12-13), to be done once the app is finished: check the exact button
+  wording on Google's key page against the start screen's three steps, and
+  have someone who has never seen Margin go from first visit to first
+  explanation unaided.
 
 ## How to run it
 
 From this folder: `python3 -m http.server 8765`, then open
 <http://localhost:8765/>. Timing, model choice and model comparison are in
-Settings > Testing. Add `?mock=1` to the address for practice mode
+Settings > Advanced > Testing. Add `?mock=1` to the address for practice mode
 (sample answers, no key, no network). Add `?timing=1` to show time to
 first words, total time and what was sent on each card. Other hidden test
 switches: `?context=off` (lines only), `?context=page` (their page only),
@@ -54,7 +59,7 @@ setting; names are in `js/providers/gemini.js`).
 Part 1
 
 1. **Folder.** The project lives in `margin/` with its own git repository.
-2. **Libraries.** PDF.js 6.5.438 and KaTeX 0.19.1 from the jsDelivr CDN.
+2. **Libraries.** PDF.js 6.5.438 and KaTeX 0.19.1 (bundled in `vendor/` since decision 85; originally from the jsDelivr CDN).
    Versions are pinned in one place, the top of `index.html`.
 3. **Viewer.** Uses PDF.js's own viewer component (`pdf_viewer.mjs`), which
    gives page-by-page loading, the selectable text layer and zoom. It is part
@@ -128,8 +133,8 @@ Safari fix (2026-12-12)
     the stylesheet load as `file?v=<version>`. Cause: on reload Safari/WebKit
     re-fetched `index.html` but reused every cached script without asking the
     server, which ran new page code against an old Gemini file. **Release
-    step: change `MARGIN_VERSION` whenever any file changes, and add any new
-    `.js` file to `APP_FILES` in `index.html`.**
+    step: run `node tools/stamp.mjs` after changing any file** (decision 87;
+    this replaced changing the version by hand).
 25. **Non-streamed fallback.** If the streamed reply cannot be read (no
     readable stream, a read error before any text, or a stream with no
     readable piece), the same question is sent once to `generateContent` and
@@ -410,6 +415,59 @@ Part 4 (2026-12-13)
     `js/math.js` and handed to KaTeX directly, so the app loads one KaTeX
     file. No change in what is rendered.
 
+Changes before Part 5 (2026-12-13)
+
+82. **Dark mode.** Cause of the unreadable Settings: the dialog did not set a
+    background, so the browser's own dark default showed behind dark text
+    (contrast 1.06:1 in WebKit, 1.19:1 in Chrome; 18 of 29 texts failed). All
+    colours now live in one block at the top of `css/style.css`: a light set
+    and a dark set chosen by the system setting. No other rule names a
+    colour; PDF pages and pictures of them stay white. Dialogs, fields and
+    notes set their own colours; native controls follow the mode
+    (`color-scheme`). KaTeX's error colour follows the mode too.
+83. **Contrast standard.** WCAG 2 AA: 4.5:1 for normal text, 3:1 for large
+    text, measured against the colour actually behind each text. Checked on
+    17 screens in each mode in both browsers: start screen and its errors,
+    load-failure message, Privacy, Settings (closed, with a warning, with
+    Advanced and Testing open, with OpenRouter's sign-in), a card with an
+    answer, timing and the long-document note, Think harder waiting, Compare
+    models and What was sent, a waiting card, Draw a box while drawing, the
+    toolbar error, the drop cover, an error card with details, and the
+    scanned-document note at phone width.
+84. **Privacy note.** Anthropic's line now gives its published policy (privacy
+    center articles of 2026-08-18 and 2026-07-01): no training on API data
+    unless you choose to share it; deleted within 30 days; flagged content up
+    to 2 years. Anthropic's developer documentation says conversation content
+    is not retained by default except for its newest models; the note uses
+    the privacy center's longer figure. The keys sentence now reads "Anyone
+    who uses this browser on this computer could read them".
+85. **Bundled libraries.** PDF.js 6.5.438 and KaTeX 0.19.1 now live in
+    `vendor/pdfjs-dist-6.5.438/` and `vendor/katex-0.19.1/`: unmodified files
+    from the npm packages (checked byte-identical to what jsDelivr served),
+    with their licence files. The versions are written once, as `PDFJS_DIR`
+    and `KATEX_DIR` in `index.html`, and listed in `vendor/README.md`. The app
+    now contacts only its own address and the chosen provider; the jsDelivr
+    sentence is gone from the privacy note. Supersedes decision 2.
+86. **Settings layout.** Shown to everyone: provider, key (with Save, Test,
+    Remove), automatic explanations, Explain it for. Under "Advanced", closed
+    each time Settings opens: Model, and Testing inside it. "Choose another
+    model or provider" after a failure opens Advanced. "Explain it for" is a
+    box that grows to show all of its text; line breaks typed into it are
+    turned into spaces.
+87. **Version stamping.** `node tools/stamp.mjs` sets `MARGIN_VERSION`, the
+    list of scripts, and a fingerprint of every file the app serves, in one
+    block of `index.html`. `node tools/stamp.mjs --check` fails if any served
+    file changed since the last stamp; the browser tests run it. Served files
+    are `index.html`, `sw.js`, `manifest.webmanifest`, and the `css`, `js`,
+    `icons`, `sample` and `vendor` folders; a new top-level file the app uses
+    must be added to the list in the script.
+88. **Maths detection rules.** `$...$` counts as maths only when the opening
+    `$` is followed by a non-space and the closing `$` follows a non-space and
+    is not followed by a digit (Pandoc's rule), so "costs $5 and $10" stays
+    text. `\$` is a plain dollar sign. `$$...$$` and `\[...\]` are displayed
+    maths, `\(...\)` inline. A `$` or `$$` that is never closed is shown as
+    written.
+
 ## Known gaps and risks
 
 - Anthropic and OpenAI have not been run with a real key; OpenRouter's paid
@@ -443,5 +501,9 @@ Part 4 (2026-12-13)
   Safari itself or as an installed app on a phone or tablet.
 - Touch selection (long-press and drag handles) was not tested on a real
   device; the tests used mouse events on touch-sized screens.
-- CDN files are loaded without integrity hashes. Consider adding them in
-  Part 6.
+- Dark mode was checked in Chrome and Playwright's WebKit with the system
+  set to dark, not in Safari itself. The contrast test measures text against
+  flat backgrounds; it does not judge text over the translucent "drop the PDF"
+  cover precisely.
+- The project now carries 8 MB of library files. Updating a library is a
+  manual copy (steps in `vendor/README.md`).
