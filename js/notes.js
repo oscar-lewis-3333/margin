@@ -1,5 +1,6 @@
 // Saved notes on the page: a small marker in the right margin of a PDF page
 // beside each explained passage, and the Markdown export.
+import { APP_NAME } from "./name.js";
 
 // Markers live inside PDF.js's page elements, which it empties when it
 // redraws a page (zooming, or scrolling far away and back), so they are put
@@ -62,7 +63,7 @@ export function notesToMarkdown(docName, notes, modeLabel) {
   const out = [
     `# Notes on ${docName}`,
     "",
-    `Exported from Margin on ${dateOf(Date.now())}. ${ordered.length} note${ordered.length === 1 ? "" : "s"}, in page order. ` +
+    `Exported from ${APP_NAME} on ${dateOf(Date.now())}. ${ordered.length} note${ordered.length === 1 ? "" : "s"}, in page order. ` +
     "Maths is written in LaTeX between dollar signs.",
   ];
   for (const note of ordered) {

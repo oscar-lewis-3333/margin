@@ -12,6 +12,7 @@
 import { ProviderError } from "./errors.js";
 import { chatExplain, detailOf } from "./chat.js";
 import { send, errorBody } from "./sse.js";
+import { APP_NAME } from "../name.js";
 
 const URL = "https://openrouter.ai/api/v1/chat/completions";
 const KEY_URL = "https://openrouter.ai/api/v1/key";
@@ -30,7 +31,7 @@ const DEEP = { model: "~anthropic/claude-sonnet-latest" };
 // Keep any reasoning text out of the reply; low effort for speed, high for "Think harder".
 const reasoning = (effort) => ({ reasoning: { effort, exclude: true } });
 
-const headersFor = (key) => ({ Authorization: `Bearer ${key}`, "X-Title": "Margin" });
+const headersFor = (key) => ({ Authorization: `Bearer ${key}`, "X-Title": APP_NAME });
 
 async function keyReport(key, signal) {
   const res = await send(KEY_URL, { method: "GET", headers: headersFor(key), signal });
@@ -101,7 +102,7 @@ const signIn = {
     go.searchParams.set("callback_url", location.origin + location.pathname);
     go.searchParams.set("code_challenge", base64url(new Uint8Array(digest)));
     go.searchParams.set("code_challenge_method", "S256");
-    go.searchParams.set("key_label", "Margin");
+    go.searchParams.set("key_label", APP_NAME);
     go.searchParams.set("state", state);
     location.assign(go.href);
   },

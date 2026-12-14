@@ -12,8 +12,9 @@ JavaScript modules, no backend and no build step.
 | 2 | Understands maths and the whole document | Done. Owner compared models with a real key on 2026-12-12 and chose the default (decision 47). |
 | 3 | Any provider, free or paid | Done for Gemini and Groq (owner's retest passed, 2026-12-13). OpenRouter's fixes not yet retested; Anthropic and OpenAI not yet run with real keys. |
 | 4 | Anyone can start in a minute | Done. Owner's retest of the follow-up changes passed (2026-12-13: dark mode in Safari, Settings layout, light mode, maths). The first-visit walkthrough is moved to Part 6. |
-| 5 | Keeps your work | Built; verified in Chrome and WebKit, light and dark. Waiting for the owner's test. |
-| 6 | Public release | Not started |
+| 5 | Keeps your work | Done (owner's test 2026-12-13 passed). Notes and export to be redesigned after release; the Markdown export is of limited use for plain highlights. |
+| 6a | Public release: publish the web app | Built; verified in Chrome and WebKit, light and dark, served from the root and from a sub-folder. Waiting for the owner to publish (PUBLISHING.md). |
+| 6b | Mac and Windows installers (Tauri) | Deferred by the owner (2026-12-14) until after the app is redeveloped and renamed. Not started. |
 
 ### Additions agreed on 2026-12-12
 
@@ -30,7 +31,7 @@ Part 4 also includes:
 - Make the app installable from the browser: web app manifest, icons, and a
   service worker so the app shell loads offline.
 
-Part 6 also includes:
+Part 6b (deferred until after redevelopment) includes:
 - A Tauri wrapper producing Mac and Windows installers, built by GitHub
   Actions and published on GitHub Releases. The web app stays plain files with
   no build step; only the wrapper has one.
@@ -527,6 +528,49 @@ Part 5 (2026-12-13)
     Markers sit on white PDF paper, so they keep fixed colours (white on blue)
     in both modes; they are in the colour block like everything else.
 
+Owner's decisions after Part 5 (2026-12-14)
+
+100. **Notes and export to be redesigned after release; the Markdown export is
+     of limited use for plain highlights.** No further changes to notes or
+     export until then.
+101. **The name "Margin" is a placeholder** (too close to MarginNote and
+     Marginalia). No link is to be shared until the app is redeveloped and
+     renamed.
+102. **Part 6 is split.** 6a: publish the web app on GitHub Pages. 6b: the
+     Tauri installers, deferred until after redevelopment. The first-visit
+     walkthrough (decision in Part 6 above) also waits for the renamed app.
+
+Part 6a (2026-12-14)
+
+103. **The name in one place.** `window.APP_NAME = "Margin"` near the top of
+     `index.html`. Everything people see reads it: the page (through
+     `data-app-name` elements), the scripts (through `js/name.js`), the
+     OpenRouter key label and app title. `node tools/stamp.mjs` copies it into
+     the `<title>` and `manifest.webmanifest`, and `--check` (and so the git
+     hook) fails if they differ. Internal storage labels (`margin.key.*`, the
+     `margin` database, `margin-shell-1`, `MARGIN_VERSION`) stay as they are,
+     since changing them would lose saved keys and notes. The only change to
+     notes or export: the export's "Exported from …" line reads the name from
+     the same place; its output is unchanged.
+104. **Served from any folder.** Every address in the app is relative to the
+     page, so it works at `username.github.io/<any-name>/`: scripts, the
+     bundled libraries, the sample PDF, the service worker (its scope is the
+     app's own folder) and the OpenRouter sign-in return address (the page's
+     own address). Nothing depends on the repository's name. Tested by running
+     the full browser suite with the app served one folder down, beside an
+     unrelated page at the root.
+105. **`.nojekyll`** at the top of the repository tells GitHub Pages to serve
+     the files as they are (no Jekyll processing).
+106. **Documents.** README (leads with what sets the app apart, marked as an
+     early version), MIT `LICENSE` (copyright holder left as `[your name]`
+     for the owner to fill in), CONTRIBUTING (rules, running, version stamp
+     and git hook, where things are, renaming, adding a provider), and
+     PUBLISHING (beginner's steps: GitHub Desktop, public or private, Pages
+     from the main branch).
+107. **Automated browser tests are not published.** They need Playwright and
+     test PDFs that cannot be redistributed; they stay in the git-ignored
+     `tests/local/browser/`. CONTRIBUTING describes manual checks instead.
+
 ## Known gaps and risks
 
 - Anthropic and OpenAI have not been run with a real key; OpenRouter's paid
@@ -575,4 +619,13 @@ Part 5 (2026-12-13)
 - Storage limits: browsers allow far more than notes need, but a private
   window may refuse or discard storage; the app then says notes will not be
   kept.
+- All GitHub Pages sites of one GitHub account share one browser origin
+  (`username.github.io`). Another Pages site published from the same account
+  could read the keys and notes this app stores in that browser. Keep other
+  Pages sites on that account trusted, or use a separate account.
+- Publishing makes the commit history public, including the email address
+  recorded in each commit (see PUBLISHING.md).
+- GitHub Pages keeps pages for up to ten minutes; the versioned addresses
+  stop old and new files mixing, but a new version can take that long to
+  appear.
 

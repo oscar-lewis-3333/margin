@@ -9,6 +9,7 @@ import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
 import { runCompare, copyText } from "./compare.js";
 import { tidyReply } from "./math.js";
+import { APP_NAME } from "./name.js";
 import { initWelcome } from "./welcome.js";
 import { createMarkers, notesToMarkdown, download } from "./notes.js";
 import {
@@ -60,7 +61,7 @@ function storageProblem() {
   if (storageWarned) return;
   storageWarned = true;
   sidebar.notice(
-    "This browser is not letting Margin save notes, so explanations will not come back when you reopen " +
+    `This browser is not letting ${APP_NAME} save notes, so explanations will not come back when you reopen ` +
     "this PDF. Private browsing can cause this.",
   );
 }
@@ -191,14 +192,14 @@ deleteBtn.addEventListener("click", async () => {
   try {
     await deleteEverything();
   } catch {
-    $("deleteSavedStatus").textContent = "This browser would not let Margin delete them.";
+    $("deleteSavedStatus").textContent = `This browser would not let ${APP_NAME} delete them.`;
     return;
   }
   for (const entry of entries.values()) entry.card.remove();
   entries.clear();
   markers.set([]);
   refreshExport();
-  $("deleteSavedStatus").textContent = "Deleted. Nothing saved by Margin remains in this browser except your settings and keys.";
+  $("deleteSavedStatus").textContent = `Deleted. Nothing saved by ${APP_NAME} remains in this browser except your settings and keys.`;
 });
 $("privacyDialog").addEventListener("close", () => { disarm(); $("deleteSavedStatus").textContent = ""; });
 
@@ -227,7 +228,7 @@ async function openFile(file) {
     startReading();
     $("emptyState").hidden = true;
     $("docControls").hidden = false;
-    document.title = file.name + " – Margin";
+    document.title = file.name + " – " + APP_NAME;
     container.focus();
   } catch (err) {
     errorEl.textContent = err.message;
@@ -563,7 +564,7 @@ async function compare(entry) {
         image: image ? `${image.width}×${image.height} JPEG` : "",
       })],
       header: [
-        `Margin model comparison · app ${window.MARGIN_VERSION} · ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`,
+        `${APP_NAME} model comparison · app ${window.MARGIN_VERSION} · ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`,
         `Lines: “${quoteOf(selection)}”`,
         `Page ${selection.firstPage} · ${sent.join(" · ")}`,
       ],

@@ -1,4 +1,5 @@
 // One error type for every provider, and the plain-English text shown for it.
+import { APP_NAME } from "../name.js";
 
 // kind:
 //   key       the key was refused
@@ -56,7 +57,7 @@ export function friendlyMessage(err, providerName) {
     case "busy":
       return `${providerName} is overloaded right now. Try again in a moment, or ${other}.`;
     case "model":
-      return `${providerName} no longer offers the model Margin asked for, or your account cannot use it. Choose a different model in Settings, or switch provider.`;
+      return `${providerName} no longer offers the model ${APP_NAME} asked for, or your account cannot use it. Choose a different model in Settings, or switch provider.`;
     case "toolarge":
       return `This request was too large for ${providerName}'s limits. Try a shorter highlight, or ${other}.`;
     case "privacy":

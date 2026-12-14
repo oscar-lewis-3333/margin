@@ -5,8 +5,10 @@
 //   node tools/stamp.mjs --check   change nothing; exit with an error if a file
 //                                  changed since the last stamp (used by the tests)
 //
-// It rewrites only the block between "stamp:start" and "stamp:end" in
-// index.html:
+// It copies the app's name (APP_NAME at the top of index.html) into the page's
+// <title> and into manifest.webmanifest, so the name is changed in one place.
+//
+// It rewrites the block between "stamp:start" and "stamp:end" in index.html:
 //   MARGIN_VERSION      e.g. "2026.12.14-2": the UTC date and a count for that day.
 //                       Scripts and the stylesheet are loaded with it in their
 //                       address, so browsers never mix old and new files.
@@ -37,7 +39,29 @@ function files(path) {
     .flatMap((name) => files(join(path, name)));
 }
 
-const page = readFileSync(PAGE, "utf8");
+let page = readFileSync(PAGE, "utf8");
+
+// ---- the app's name: one line in index.html, copied to <title> and the manifest ----
+const MANIFEST = join(ROOT, "manifest.webmanifest");
+const appName = (page.match(/window\.APP_NAME = "([^"]+)";/) || [])[1];
+if (!appName) {
+  console.error('index.html has no window.APP_NAME = "..."; line.');
+  process.exit(2);
+}
+const titled = page.replace(/<title>[^<]*<\/title>/, `<title>${appName}</title>`);
+const manifest = JSON.parse(readFileSync(MANIFEST, "utf8"));
+const renamed = manifest.name !== appName || manifest.short_name !== appName;
+if (titled !== page || renamed) {
+  if (process.argv.includes("--check")) {
+    console.error(`The app's name is "${appName}" in index.html, but the <title> or manifest.webmanifest still differ. Run: node tools/stamp.mjs`);
+    process.exit(1);
+  }
+  page = titled;
+  writeFileSync(PAGE, page);
+  writeFileSync(MANIFEST, JSON.stringify({ ...manifest, name: appName, short_name: appName }, null, 2) + "\n");
+  console.log(`Name "${appName}" copied into the <title> and manifest.webmanifest.`);
+}
+
 const match = page.match(BLOCK);
 if (!match) {
   console.error("index.html has no stamp:start ... stamp:end block.");

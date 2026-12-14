@@ -5,6 +5,7 @@ import { PROVIDERS, chosenProvider, chooseProvider, getProvider } from "./provid
 import { friendlyMessage } from "./providers/errors.js";
 import { DEFAULT_READER, MODES } from "./prompt.js";
 import { testing } from "./testing.js";
+import { APP_NAME } from "./name.js";
 
 const AUTO_NAME = "margin.autoExplain";
 const READER_NAME = "margin.readerLevel";
@@ -147,7 +148,7 @@ export function initSettings() {
     $("testTiming").checked = testing.saved.timing();
     $("testPicture").checked = testing.saved.picture();
     $("testEarlier").checked = testing.saved.earlier();
-    $("appVersion").textContent = "Margin version " + (window.MARGIN_VERSION || "unknown");
+    $("appVersion").textContent = APP_NAME + " version " + (window.MARGIN_VERSION || "unknown");
     $("advanced").open = focus === "switch";
     $("testing").open = false;
     dialog.showModal();

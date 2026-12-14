@@ -3,6 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script>
+    /* THE APP'S NAME. Change it on this line only, then run
+       "node tools/stamp.mjs", which copies it into the <title> below and into
+       manifest.webmanifest. Every visible mention of the name reads it from here.
+       (Names used inside the browser's storage, such as "margin.key.gemini",
+       are internal labels: leave them, or saved keys and notes are lost.) */
+    window.APP_NAME = "Margin";
+  </script>
   <title>Margin</title>
   <meta name="description" content="A PDF reader that explains the passage you highlight.">
   <meta name="color-scheme" content="light dark">
@@ -19,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.13-9";
-    window.MARGIN_FINGERPRINT = "ba5e04152d24bf89";
+    window.MARGIN_VERSION = "2026.12.14-1";
+    window.MARGIN_FINGERPRINT = "51f8d39ec661cd98";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -28,6 +36,7 @@
       "context.js",
       "doctext.js",
       "math.js",
+      "name.js",
       "notes.js",
       "prompt.js",
       "providers/anthropic.js",
@@ -92,7 +101,7 @@
 </head>
 <body>
   <header class="toolbar">
-    <span class="brand">Margin</span>
+    <span class="brand" data-app-name></span>
     <button class="btn" id="openBtn" type="button">Open PDF</button>
     <input id="fileInput" class="visually-hidden" type="file" accept="application/pdf,.pdf" tabindex="-1" aria-hidden="true">
 
@@ -121,7 +130,7 @@
 
       <section id="emptyState" class="empty" aria-labelledby="welcomeTitle">
         <div class="welcome">
-          <h1 id="welcomeTitle">Margin</h1>
+          <h1 id="welcomeTitle" data-app-name></h1>
           <p class="lead">Highlight a passage in a PDF and a short explanation appears beside it.</p>
 
           <div id="setup" class="setup" hidden>
@@ -166,7 +175,7 @@
       </section>
 
       <p id="loadError" class="error load-error" role="alert" hidden>
-        Margin couldn't load some of its parts. Reload this page; if that does not help, check your internet connection.
+        <span data-app-name></span> couldn't load some of its parts. Reload this page; if that does not help, check your internet connection.
       </p>
     </div>
 
@@ -259,12 +268,12 @@
     <form method="dialog">
       <h2 id="privacyTitle">Privacy</h2>
       <h3>What is sent</h3>
-      <p>When you ask for an explanation, Margin sends the lines you highlighted or boxed, a picture of them,
+      <p>When you ask for an explanation, <span data-app-name></span> sends the lines you highlighted or boxed, a picture of them,
         text from earlier in the same document (so the answer can use its definitions and results), and your
         "Explain it for" description. The PDF file itself is not uploaded, and nothing is sent until you
         highlight something (or press Explain, if you have turned automatic explanations off).</p>
       <h3>Who receives it</h3>
-      <p>Only the provider you chose in Settings, directly from your browser. Margin has no server of its own,
+      <p>Only the provider you chose in Settings, directly from your browser. <span data-app-name></span> has no server of its own,
         its authors receive nothing, and all of its program files come from the same place as this page.</p>
       <h3>Free services may learn from what you send</h3>
       <p>Free tiers often pay for themselves by using what you send to improve their models. Do not use a free
@@ -279,7 +288,7 @@
         the same PDF again. Notes are kept in this browser only and are never sent anywhere. Answers are also
         kept for a while, so that asking the identical question again costs nothing.</p>
       <p>Clearing this browser's data (its history, cookies and site data) deletes them. Some browsers, Safari
-        among them, may also delete them on their own if Margin is not opened for some weeks. Use
+        among them, may also delete them on their own if <span data-app-name></span> is not opened for some weeks. Use
         <b>Export notes</b> in the side panel to keep a copy.</p>
       <p class="row"><button class="btn" id="deleteSaved" type="button">Delete all saved notes and answers</button>
         <span id="deleteSavedStatus" class="hint" role="status"></span></p>
@@ -297,6 +306,10 @@
         document.getElementById("loadError").hidden = false;
       }
     }, true);
+  </script>
+  <script>
+    // Put the app's name into the page (see APP_NAME at the top).
+    document.querySelectorAll("[data-app-name]").forEach(function (el) { el.textContent = window.APP_NAME; });
   </script>
   <script type="module">import "./js/app.js";</script>
   <script>
