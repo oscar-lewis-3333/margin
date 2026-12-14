@@ -8,16 +8,11 @@ The site's address will be `https://<your-username>.github.io/<repository-name>/
 
 ## Before you start
 
-1. **Put your name in the licence.** Open `LICENSE` in a text editor and
-   replace `[your name]` with the name you want shown as the copyright holder.
-   Save it.
-2. **Check the email address in the history.** Every commit so far records the
-   email address your computer's git is set up with. Publishing the repository
-   makes it visible to anyone. If you would rather show GitHub's private
-   address instead (`<number>+<username>@users.noreply.github.com`, listed at
-   github.com › Settings › Emails), the existing commits need rewriting before
-   you publish; ask for this to be done, as it changes the project's history.
-3. **Decide on public or private.** On a free GitHub account, Pages only works
+1. **Licence and email: already done.** `LICENSE` names Oscar Lewis, and every
+   commit uses GitHub's private address
+   (`306578858+oscar-lewis-3333@users.noreply.github.com`), set for this
+   project in its git settings.
+2. **Decide on public or private.** On a free GitHub account, Pages only works
    for a **public** repository. Public means anyone who finds the repository
    can read the code and its history, even if you never share the link. If
    you would rather wait, you can do steps A and B with the repository set to
@@ -45,18 +40,16 @@ need to publish it.
 1. In GitHub Desktop: **File › Add Local Repository…**
 2. Click **Choose…**, select the project folder (`Desktop/python/margin`), and
    click **Add Repository**.
-3. If your licence change from "Before you start" shows in the list of
-   changes on the left: type `Add copyright holder` in the **Summary** box at
-   the bottom left and click **Commit to main**.
-4. Click **Publish repository** (top right).
-5. In the window that opens:
+3. The list of changes on the left should say there are none. Click
+   **Publish repository** (top right).
+4. In the window that opens:
    - **Name:** any name you like. You can rename it later; the app does not
      depend on the name.
    - **Description:** optional.
    - **Keep this code private:** untick it for a public repository (see
      "Before you start").
    - Click **Publish Repository**.
-6. Wait until the button at the top changes to **Fetch origin** (about a
+5. Wait until the button at the top changes to **Fetch origin** (about a
    minute; it uploads about 400 files, 10 MB). Then click **Repository › View
    on GitHub** to see it in your browser.
 

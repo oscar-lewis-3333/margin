@@ -16,6 +16,22 @@ JavaScript modules, no backend and no build step.
 | 6a | Public release: publish the web app | Built; verified in Chrome and WebKit, light and dark, served from the root and from a sub-folder. Waiting for the owner to publish (PUBLISHING.md). |
 | 6b | Mac and Windows installers (Tauri) | Deferred by the owner (2026-12-14) until after the app is redeveloped and renamed. Not started. |
 
+## Redevelopment list
+
+Agreed with the owner for after the first publication (decisions 100-102):
+
+- Rename the app ("Margin" is a placeholder; the name is set in one place,
+  `APP_NAME` in `index.html`). No link is to be shared before this.
+- Notes and export to be redesigned after release; the Markdown export is of
+  limited use for plain highlights.
+- Before sharing the link, move the published app to its own GitHub
+  organisation or its own domain, because all GitHub Pages sites on one
+  account share browser storage, and another site there could read saved keys
+  and notes.
+- Part 6b: Mac and Windows installers (Tauri).
+- The first-visit walkthrough: Google's key-page wording, and a trial by
+  someone new.
+
 ### Additions agreed on 2026-12-12
 
 Part 2 also includes:
@@ -562,8 +578,8 @@ Part 6a (2026-12-14)
 105. **`.nojekyll`** at the top of the repository tells GitHub Pages to serve
      the files as they are (no Jekyll processing).
 106. **Documents.** README (leads with what sets the app apart, marked as an
-     early version), MIT `LICENSE` (copyright holder left as `[your name]`
-     for the owner to fill in), CONTRIBUTING (rules, running, version stamp
+     early version), MIT `LICENSE` (copyright holder Oscar Lewis, filled
+     in 2026-12-14), CONTRIBUTING (rules, running, version stamp
      and git hook, where things are, renaming, adding a provider), and
      PUBLISHING (beginner's steps: GitHub Desktop, public or private, Pages
      from the main branch).
@@ -623,8 +639,11 @@ Part 6a (2026-12-14)
   (`username.github.io`). Another Pages site published from the same account
   could read the keys and notes this app stores in that browser. Keep other
   Pages sites on that account trusted, or use a separate account.
-- Publishing makes the commit history public, including the email address
-  recorded in each commit (see PUBLISHING.md).
+- Publishing makes the commit history public. Resolved before publishing
+  (2026-12-14): every commit was rewritten to the owner's name and GitHub's
+  private address, and the project's git settings use them for new commits.
+  The pre-rewrite history is kept only as a backup bundle outside the project
+  (`_to_delete/2026-12-14_margin/`), never to be uploaded.
 - GitHub Pages keeps pages for up to ten minutes; the versioned addresses
   stop old and new files mixing, but a new version can take that long to
   appear.
