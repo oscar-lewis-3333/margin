@@ -645,11 +645,15 @@ async function ask(entry, deep, mode = entry.mode) {
   const openSettings = { label: "Open Settings", run: () => settings.open() };
   const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
   const retry = { label: "Try again", primary: true, run: () => ask(entry, deep, mode) };
+  // Every failed card can be got rid of: a saved note is deleted, an unsaved card just removed.
+  const discard = entry.note
+    ? { label: "Delete note", run: () => removeNote(entry) }
+    : { label: "Remove", run: () => card.remove() };
 
   if (provider.needsKey && !key) {
     const message = `To get explanations, add your ${provider.free ? "free " : ""}${provider.name} key in Settings.`;
     if (previous) card.setStatus(message); else card.setMessage(message);
-    card.setActions([{ ...openSettings, primary: true }, { ...retry, primary: false }]);
+    card.setActions([{ ...openSettings, primary: true }, { ...retry, primary: false }, discard]);
     return;
   }
   const option = modelChoice();
@@ -658,7 +662,7 @@ async function ask(entry, deep, mode = entry.mode) {
       `The model in use (${option.label}) cannot read pictures, so it cannot explain a boxed region with no text. ` +
       "Choose a model that reads pictures, or another provider, in Settings.",
     );
-    card.setActions([{ ...switchProvider, primary: true }, { ...retry, primary: false }]);
+    card.setActions([{ ...switchProvider, primary: true }, { ...retry, primary: false }, discard]);
     return;
   }
 
@@ -827,6 +831,7 @@ async function ask(entry, deep, mode = entry.mode) {
     if (err?.kind === "key") actions.push(openSettings);
     if (suggestsSwitch(err)) actions.push(switchProvider);
     if (testing.showTiming() && entry.lastSent) actions.push({ label: "What was sent", run: () => showSent(entry) });
+    actions.push(discard);
     card.setActions(actions);
   } finally {
     clearInterval(ticker);
