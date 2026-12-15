@@ -68,7 +68,8 @@ const DATE = { day: "numeric", month: "long", year: "numeric" };
 const dateOf = (ms) => new Date(ms).toLocaleDateString("en-GB", DATE);
 
 // notes: saved note records. kinds: [{ id, label }], in the order to list answers.
-export function notesToMarkdown(docName, notes, kinds) {
+// labelFor(id, answer): the heading for one answer (its language, for code).
+export function notesToMarkdown(docName, notes, kinds, labelFor = (id) => kinds.find((k) => k.id === id)?.label || id) {
   const ordered = notes.slice().sort((a, b) =>
     a.selection.firstPage - b.selection.firstPage ||
     (a.selection.anchor.marks[0]?.y ?? 0) - (b.selection.anchor.marks[0]?.y ?? 0) ||
@@ -89,7 +90,7 @@ export function notesToMarkdown(docName, notes, kinds) {
     for (const kind of kinds) {
       const a = note.answers?.[kind.id];
       if (!a?.answer) continue;
-      out.push("", `### ${kind.label}`, "", a.answer.trim(), "");
+      out.push("", `### ${labelFor(kind.id, a)}`, "", a.answer.trim(), "");
       const about = [a.deep ? "Deeper answer" : null, [a.provider, a.model].filter(Boolean).join(", ")].filter(Boolean);
       if (about.length) out.push(`*${about.join(" · ")}*`);
     }

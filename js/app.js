@@ -4,7 +4,7 @@ import { createSidebar } from "./sidebar.js";
 import { createBoxSelect } from "./boxselect.js";
 import { createDocText } from "./doctext.js";
 import { buildContext } from "./context.js";
-import { buildRequest, splitTitle, nameRequest, cleanName, MODES } from "./prompt.js";
+import { buildRequest, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
 import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
 import { runCompare, copyText } from "./compare.js";
@@ -19,7 +19,7 @@ import {
 import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
 import {
   initSettings, loadKey, modelChoice, isAutoExplain, readerLevel, currentMode, setMode,
-  chooseModeAfter, confirmDelete, setConfirmDelete, pictureOverPdf,
+  chooseModeAfter, confirmDelete, setConfirmDelete, pictureOverPdf, answerLanguage, codeLanguageChoice,
 } from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -34,7 +34,25 @@ const MIN_WORDS = 3;   // shorter highlights wait for a click on "Explain"
 const QUOTE_CHARS = 140;
 const SPARSE_PAGE_CHARS = 400; // a page with less selectable text than this is treated as a scan or handwriting
 
-const settings = initSettings();
+const settings = initSettings({ onLanguage: () => refreshLabels() });
+
+// The kinds offered, with "Test it in ..." in the code language now chosen.
+const kindsNow = () => MODES.map((m) => (m.id === "python"
+  ? { id: codeKind(codeLanguageChoice()), label: codeLabel(codeLanguageChoice()) }
+  : m));
+// The kind asked first for new highlights (stored as "python" for any code language).
+function firstMode() {
+  const mode = currentMode();
+  return mode === "python" ? codeKind(codeLanguageChoice()) : mode;
+}
+const labelOf = (entry, mode) => kindLabel(mode);
+// The code language changed: the toolbar and the note menus offer the new one.
+function refreshLabels() {
+  const option = [...$("modeSelect").options].find((o) => kindLang(o.value));
+  if (option) Object.assign(option, { value: codeKind(codeLanguageChoice()), textContent: codeLabel(codeLanguageChoice()) });
+  $("modeSelect").value = firstMode();
+  for (const entry of entries.values()) entry.card.setActions(noteActions(entry));
+}
 const sidebar = createSidebar();
 $("mockBadge").hidden = !isMock;
 
@@ -136,8 +154,14 @@ function refreshExport() {
 
 // Notes saved before notes held several kinds had one answer each:
 // { mode, answer, deep, deepNote, provider, model, requestKey }.
+// Code answers were all kept under "python", with the language in `lang`.
 function migrate(note) {
-  if (note.answers) return note;
+  if (note.answers) {
+    const py = note.answers.python;
+    if (!py?.lang || py.lang === "python" || !kindLang(codeKind(py.lang))) return note;
+    const { python, ...answers } = note.answers;
+    return { ...note, answers: { [codeKind(py.lang)]: py, ...answers } };
+  }
   const { mode, answer, deep, deepNote, provider, model, requestKey, ...rest } = note;
   return { ...rest, title: note.title || "", answers: answer ? { [mode || MODES[0].id]: { answer, deep, deepNote, provider, model, requestKey } } : {} };
 }
@@ -156,7 +180,7 @@ function makeCard(entry, { when, open = false } = {}) {
     title: entry.title,
     page: selection.firstPage,
     when,
-    kinds: MODES,
+    kinds: ALL_KINDS,
     onJump: () => viewer.showPassage(selection.anchor),
     onOpenKind: (mode) => openKind(entry, mode),
     onOpen: () => nameNote(entry),
@@ -189,6 +213,7 @@ function showAnswer(entry, mode) {
   const k = kindOf(entry, mode);
   const section = entry.card.section(mode);
   if (!section) return;
+  section.setLabel(labelOf(entry, mode));
   section.setText(k.answer);
   section.setStatus(k.deepNote);
   section.setTiming("");
@@ -199,7 +224,7 @@ function showAnswer(entry, mode) {
 // Delete one kind's explanation from a note (asked first, like a note). The
 // note's only explanation takes the note with it.
 function deleteKind(entry, mode, button) {
-  const label = MODES.find((m) => m.id === mode)?.label || mode;
+  const label = kindLabel(mode);
   const others = Object.entries(entry.kinds).some(([m, k]) => m !== mode && k.answer);
   if (!others) {
     confirmThen(button, `Are you sure you want to delete “${nameOf(entry)}”? “${label}” is its only explanation.`, "Delete note", () => deleteNow(entry));
@@ -319,7 +344,7 @@ $("exportNotes").addEventListener("click", () => {
   const list = [...entries.values()].map((e) => e.note).filter(Boolean);
   if (!list.length) return;
   const base = doc.name.replace(/\.pdf$/i, "") || "Document";
-  download(`${base} - notes.md`, notesToMarkdown(doc.name, list, MODES));
+  download(`${base} - notes.md`, notesToMarkdown(doc.name, list, ALL_KINDS));
 });
 
 // Privacy > "Delete all saved notes and answers": two clicks, the second confirms.
@@ -569,9 +594,9 @@ $("zoomOut").addEventListener("click", viewer.zoomOut);
 $("zoomFit").addEventListener("click", viewer.fitWidth);
 
 const modeSelect = $("modeSelect");
-for (const m of MODES) modeSelect.add(new Option(m.label, m.id));
-modeSelect.value = currentMode();
-modeSelect.addEventListener("change", () => setMode(modeSelect.value)); // the kind asked first for new highlights
+for (const m of kindsNow()) modeSelect.add(new Option(m.label, m.id));
+modeSelect.value = firstMode();
+modeSelect.addEventListener("change", () => setMode(kindLang(modeSelect.value) ? "python" : modeSelect.value)); // the kind asked first for new highlights
 
 const boxSelect = createBoxSelect(container, {
   onChange: (on) => $("boxToggle").setAttribute("aria-pressed", String(on)),
@@ -673,8 +698,8 @@ function handle(selection) {
   const words = selection.text ? selection.text.split(" ").length : 0;
   if (chooseModeAfter()) {
     sidebar.open();
-    const preferred = currentMode();
-    sidebar.setPending(quoteOf(selection), MODES.map((m) => ({
+    const preferred = firstMode();
+    sidebar.setPending(quoteOf(selection), kindsNow().map((m) => ({
       label: m.label, primary: m.id === preferred, run: () => startNote(selection, m.id),
     })));
   } else if (isAutoExplain() && (selection.box || words >= MIN_WORDS)) {
@@ -690,7 +715,7 @@ const quoteOf = (selection) =>
 
 // A new note for a highlight or box, open, with the chosen kind being asked.
 // Other notes close, so the panel shows the new one and a list of names.
-function startNote(selection, mode = currentMode()) {
+function startNote(selection, mode = firstMode()) {
   sidebar.clearPending();
   sidebar.open();
   // Notes still being answered, or waiting their turn, stay open.
@@ -724,7 +749,7 @@ function noteActions(entry) {
   return [
     {
       label: "Add an explanation…",
-      choices: MODES.filter((m) => !entry.card?.hasSection(m.id)),
+      choices: kindsNow().filter((m) => !entry.card?.hasSection(m.id)),
       onChoose: (mode) => ask(entry, mode),
     },
     entry.note
@@ -753,7 +778,7 @@ async function nameNote(entry) {
   if (provider.needsKey && !key) return;
   entry.naming = true;
   const answer = Object.values(entry.kinds).find((k) => k.answer).answer;
-  const { system, user } = nameRequest(entry.selection.text || "", answer);
+  const { system, user } = nameRequest(entry.selection.text || "", answer, answerLanguage());
   const ctrl = new AbortController();
   const job = { ctrl, entry, undo: () => {} };
   jobs.add(job);
@@ -817,6 +842,11 @@ function kindActions(entry, mode) {
   if (k.answer) list.push({ label: "Try again", run: () => ask(entry, mode, false, { again: true }) });
   if (!k.deep && k.answer) list.push({ label: "Think harder (slower)", run: () => ask(entry, mode, true) });
   if (k.answer) list.push({ label: "Delete explanation", run: (button) => deleteKind(entry, mode, button) });
+  // The same check in another language, as a fold of its own beside this one.
+  const others = kindLang(mode) && k.answer
+    ? CODE_LANGUAGES.map((l) => ({ id: codeKind(l.id), label: codeLabel(l.id) })).filter((o) => !entry.card?.hasSection(o.id))
+    : [];
+  if (others.length) list.push({ label: "Test it in another language…", choices: others, onChoose: (other) => ask(entry, other) });
   if (testing.showTiming()) {
     list.push({ label: "Compare models", run: () => compare(entry, mode) });
     if (k.lastSent) list.push({ label: "What was sent", run: () => showSent(entry, mode) });
@@ -868,6 +898,8 @@ function showSent(entry, mode) {
 // How much earlier text, and whether a picture goes, depend on the model in use.
 // title: also ask for a name for the note.
 async function prepare(entry, mode, { title = false, unhelpful = "" } = {}) {
+  const code = kindLang(mode);
+  const language = answerLanguage();
   const { selection } = entry;
   const option = modelChoice();
   if (!entry.image) entry.image = takePicture(selection); // a restored note takes it only when asked again
@@ -904,6 +936,7 @@ async function prepare(entry, mode, { title = false, unhelpful = "" } = {}) {
     hasPageImage: !!pageImage,
     title,
     unhelpful,
+    language,
   });
   const sent = [
     `${(system.length + user.length).toLocaleString("en")} characters sent`,
@@ -915,6 +948,8 @@ async function prepare(entry, mode, { title = false, unhelpful = "" } = {}) {
     `mode ${mode}`,
     ...(title ? ["title asked for"] : []),
     ...(unhelpful ? ["try again (earlier answer sent)"] : []),
+    ...(code ? [`code in ${code}`] : []),
+    ...(language && mode !== "latex" ? [`written in ${language}`] : []),
   ];
   return { system, user, parts, stable, image, pageImage, context, sent, option };
 }
@@ -981,6 +1016,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
   const section = card.section(mode); // made now, the first time this kind is asked
   if (fresh) card.setActions(noteActions(entry)); // it leaves the "Add an explanation" menu
   const k = kindOf(entry, mode);
+  section.setLabel(labelOf(entry, mode));
   const provider = getProvider();
   const key = loadKey();
   const previous = k.answer;
@@ -1179,6 +1215,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
       // "Think harder" keeps the first key, so the same highlight is still recognised as a twin.
       requestKey: deep ? k.requestKey || requestKey : requestKey,
     });
+    section.setLabel(labelOf(entry, mode));
     section.setText(body);
     section.setStatus(k.deepNote);
     section.setState("done");

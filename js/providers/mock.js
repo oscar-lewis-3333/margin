@@ -89,7 +89,7 @@ export function createMock(mode) {
         (start ? `A real answer would teach ${task}, starting from “${start}”, ` : `A real answer would teach ${task} from the picture, `) +
         "with maths such as $|a+b| \\le |a| + |b|$ shown inline.\n\n" +
         "$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$\n\n" +
-        (/Python program/.test(system) ? SAMPLE_CODE : "") +
+        (/ program they can run/.test(system) ? SAMPLE_CODE.replace("```python", "```" + ((system.match(/starts with ```(\w+)/) || [])[1] || "python")) : "") +
         `Sent along: ${earlier.length} characters of earlier text; ` +
         (results.length ? `results stated in full: ${results.join(", ")}; ` : "no numbered results; ") +
         (image ? "a picture of the lines" : "no picture") +

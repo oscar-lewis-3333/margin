@@ -115,6 +115,7 @@ export function splitCode(text) {
 function renderProse(target, text) {
   for (const block of splitParagraphs(text)) {
     const p = document.createElement("p");
+    p.dir = "auto"; // Urdu, Arabic and Hebrew answers read right to left
     let from = 0;
     const plain = (part) => part.replace(/\\\$/g, "$"); // \$ outside maths is a plain $
     for (const m of block.matchAll(MATHS)) {

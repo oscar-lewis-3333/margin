@@ -7,6 +7,34 @@ export const MODES = [
   { id: "python", label: "Test it in Python" },
   { id: "latex", label: "Convert to LaTeX" },
 ];
+// Languages for "Test it in ...". libraries: what the program may use.
+// fence: the code block's tag. lines: the most the program may run to.
+export const CODE_LANGUAGES = [
+  { id: "python", label: "Python", fence: "python", lines: 25, libraries: "Use only the standard library and NumPy." },
+  { id: "matlab", label: "MATLAB", fence: "matlab", lines: 25, libraries: "Use only base MATLAB, no toolboxes, so it also runs in GNU Octave." },
+  { id: "julia", label: "Julia", fence: "julia", lines: 25, libraries: "Use only Base and the standard libraries (LinearAlgebra, Statistics, Random)." },
+  { id: "r", label: "R", fence: "r", lines: 25, libraries: "Use only base R, no packages." },
+  { id: "wolfram", label: "Wolfram Language (Mathematica)", fence: "mathematica", lines: 20, libraries: "Use only built-in functions." },
+  { id: "cpp", label: "C++", fence: "cpp", lines: 40, libraries: "Use only the C++17 standard library, in one file with a main function." },
+  { id: "java", label: "Java", fence: "java", lines: 40, libraries: "Use only the Java standard library, in one file with a class Main and a main method." },
+];
+export const codeLanguage = (id) => CODE_LANGUAGES.find((l) => l.id === id) || CODE_LANGUAGES[0];
+// The label of the "Test it in ..." kind for a language.
+export const codeLabel = (id) => "Test it in " + (codeLanguage(id).id === "wolfram" ? "Mathematica" : codeLanguage(id).label);
+// Each code language is a kind of its own, so one note can hold several.
+// Python keeps the id "python" that notes were saved with before.
+export const codeKind = (lang) => (lang === "python" ? "python" : "code-" + lang);
+// The code language of a kind, or null for a kind that is not code.
+export function kindLang(mode) {
+  const id = mode === "python" ? "python" : mode?.startsWith("code-") ? mode.slice(5) : null;
+  return CODE_LANGUAGES.some((l) => l.id === id) ? id : null;
+}
+// Every kind a note can hold, in the order folds are listed.
+export const ALL_KINDS = MODES.flatMap((m) => (m.id === "python"
+  ? CODE_LANGUAGES.map((l) => ({ id: codeKind(l.id), label: codeLabel(l.id) }))
+  : [m]));
+export const kindLabel = (mode) => ALL_KINDS.find((k) => k.id === mode)?.label || mode;
+
 export const DEFAULT_READER = "a university student who has taken first courses in calculus and linear algebra";
 
 const OPENING =
@@ -69,20 +97,25 @@ const TASKS = {
     '\nPoor opening: "This step is true because the author applies Lemma 2."\n' +
     'Good opening: "The limit can move inside the integral because every term ' +
     'stays below one fixed function whose integral is finite."',
-  // Not prose, so it has its own length and format rules instead of NOTATION.
-  python:
+};
+
+// "Test it in ...": a program, in the reader's chosen language, that checks
+// the claim with concrete numbers. Not prose, so it has its own length and
+// format rules instead of NOTATION.
+function codeTask(language) {
+  const { label, fence, lines, libraries } = codeLanguage(language);
+  return (
     OPENING + "Teach them to check the claim in those lines with a short " +
-    "Python program they can run and watch it hold.\n\n" +
+    `${label} program they can run and watch it hold.\n\n` +
     VOICE +
     "- First sentence: the claim being checked, said plainly, and how the " +
     "program checks it (for example: tries many random values and compares " +
     "both sides).\n" +
-    "- Then one Python program in a single fenced block that starts with " +
-    "```python and ends with ```. Test the specific formula or result in the " +
-    "lines with concrete numbers, not a general rule. Use only the standard " +
-    "library and NumPy. At most 25 lines, a few short comments, no functions " +
-    "that are not needed. Compare floating-point results with a tolerance. " +
-    "Print what was compared and whether it held.\n" +
+    `- Then one ${label} program in a single fenced block that starts with ` +
+    "```" + fence + " and ends with ```. Test the specific formula or result in the " +
+    `lines with concrete numbers, not a general rule. ${libraries} At most ${lines} ` +
+    "lines, a few short comments, no functions that are not needed. Compare " +
+    "floating-point results with a tolerance. Print what was compared and whether it held.\n" +
     "- Choose the check that fits: random trials for an identity or " +
     "inequality, growing partial sums or shrinking step sizes for a limit or " +
     "series, a small worked example for a construction or algorithm, a search " +
@@ -97,8 +130,16 @@ const TASKS = {
     "more elementary ones.\n" +
     '\nPoor opening: "This code tests the highlighted inequality."\n' +
     'Good opening: "The triangle inequality says $|a+b| \\le |a|+|b|$; the ' +
-    'program tries thousands of random pairs and looks for one that breaks it."',
-};
+    'program tries thousands of random pairs and looks for one that breaks it."'
+  );
+}
+
+// The reader's language, when it is not English. Formulas and code are not
+// translated; the reader may be reading a paper in another language.
+const inLanguage = (language) =>
+  `Write the whole reply in ${language}, including the title line if one is ` +
+  "asked for, whatever language the lines are in. Keep formulas, LaTeX, code " +
+  `and the names of numbered results as they are; comments in code may be in ${language}.`;
 
 // Added for a drawn box: the picture may not be printed text at all. The
 // model says what it sees (a diagram) or what it reads (handwriting) before
@@ -187,11 +228,12 @@ export function splitTitle(text, expected) {
 // A name on its own, for a note that has an answer but no name (saved before
 // notes had names, or the model left out the title line). Small and cheap:
 // the lines and the first answer, no picture, no document.
-export function nameRequest(lines, answer) {
+export function nameRequest(lines, answer, language = "") {
   const system =
     "Give a name of three to six words for the idea below, like a heading in " +
     "a list of study notes (for example: Convolution smooths rough functions). " +
-    "Reply with the name only: no quotation marks, no full stop, nothing else.";
+    "Reply with the name only: no quotation marks, no full stop, nothing else." +
+    (language.trim() && !/^english$/i.test(language.trim()) ? ` Write it in ${language.trim()}.` : "");
   const user =
     (lines.trim() ? "Lines:\n<lines>\n" + lines.trim() + "\n</lines>\n\n" : "") +
     "Explanation of them:\n<explanation>\n" + answer.slice(0, 3000) + "\n</explanation>";
@@ -223,18 +265,21 @@ const CODE_FORMAT =
 // title: ask for a name for the note on the first line (see splitTitle).
 // unhelpful: an earlier reply the reader asked to try again (it is shown to
 // the model so the new one is not just a rewording).
+// language: the language to write in ("" or English: no instruction).
 // Returns { system, user, parts, stable }. parts joined together are exactly
 // `user`; the first `stable` of them are whole earlier pages, which stay the
 // same from one highlight to the next, so they come first and a provider
 // that caches can reuse them.
-export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "" }) {
+export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "" }) {
   const picture = boxed && hasImage;
+  const code = kindLang(mode); // "Test it in ..." kinds name their language
   const system = (mode === "latex"
     ? LATEX_TASK + "\n\n" + LATEX_FORMAT
-    : (TASKS[mode] || TASKS.intuition) +
+    : (code ? codeTask(code) : TASKS[mode] || TASKS.intuition) +
       (picture ? "\n\n" + PICTURE : "") +
       `\n\nThe reader is ${(reader || DEFAULT_READER).trim()}. Pitch the explanation at that level.` +
-      "\n\n" + (mode === "python" ? CODE_FORMAT : FORMAT)) +
+      "\n\n" + (code ? CODE_FORMAT : FORMAT) +
+      (language.trim() && !/^english$/i.test(language.trim()) ? "\n\n" + inLanguage(language.trim()) : "")) +
     (title ? "\n\n" + TITLE : "");
 
   const parts = [];

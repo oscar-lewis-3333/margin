@@ -146,6 +146,7 @@ export function createSidebar() {
     toggle.setAttribute("aria-label", "Open or close this note");
     const name = document.createElement("span");
     name.className = "note-name";
+    name.dir = "auto";
     name.tabIndex = 0;
     name.setAttribute("role", "button");
     name.title = "Rename this note";
@@ -196,6 +197,7 @@ export function createSidebar() {
       const box = document.createElement("input");
       box.type = "text";
       box.className = "note-name-edit";
+      box.dir = "auto";
       box.value = title;
       box.placeholder = "Name this note";
       box.maxLength = 80;
@@ -346,6 +348,7 @@ export function createSidebar() {
         el.open = true;
       },
       close() { el.open = false; },
+      setLabel(text) { label.textContent = text; },
       setState(state) {
         el.className = "kind kind-" + state;
         hint.textContent = HINTS[state] || "";

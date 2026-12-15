@@ -25,11 +25,15 @@ _(A short screen recording will go here.)_
   builds intuition outward from it, at the level you describe ("a first-year
   physics student", "a working statistician"). It does not describe the text
   back to you. Four kinds: *Intuition*, *Define the terms*, *Why is this
-  step true*, and *Test it in Python*, which gives a short program (standard
-  library and NumPy) that checks a formula or result with concrete numbers.
+  step true*, and *Test it in Python*, which gives a short program that
+  checks a formula or result with concrete numbers (or in MATLAB, Julia, R,
+  Mathematica, C++ or Java, chosen in Settings; one note can test the same
+  result in several languages).
   *Convert to LaTeX* gives copyable LaTeX source for printed or handwritten
   maths.
   A "Think harder" button asks a stronger model when you want more.
+  Explanations can be written in any language you choose in Settings, while
+  formulas and code stay as they are.
 - **Notes you can come back to.** Each highlight or box becomes a note with a
   short name written by the model. Notes fold down to their names; open one
   and each kind of explanation is its own fold, asked the first time you open

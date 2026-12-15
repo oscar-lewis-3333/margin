@@ -3,7 +3,7 @@
 // and each is handed only to the provider it belongs to.
 import { PROVIDERS, chosenProvider, chooseProvider, getProvider } from "./providers/index.js";
 import { friendlyMessage } from "./providers/errors.js";
-import { DEFAULT_READER, MODES } from "./prompt.js";
+import { DEFAULT_READER, MODES, CODE_LANGUAGES } from "./prompt.js";
 import { testing } from "./testing.js";
 import { APP_NAME } from "./name.js";
 
@@ -15,6 +15,8 @@ const CHOOSE_NAME = "margin.chooseMode";
 // after the question became a clearer pop-up with its own switch.
 const CONFIRM_DELETE_NAME = "margin.askBeforeDelete";
 const PICTURE_OVER_PDF_NAME = "margin.pictureOverPdf";
+const ANSWER_LANGUAGE_NAME = "margin.answerLanguage";
+const CODE_LANGUAGE_NAME = "margin.codeLanguage";
 const keyName = (provider) => "margin.key." + provider.id;
 const modelName = (provider) => "margin.model." + provider.id;
 
@@ -73,10 +75,18 @@ export const chooseModeAfter = () => read(CHOOSE_NAME) === "1";
 // Deleting a note (from its marker or its Delete button) asks first, unless turned off.
 export const confirmDelete = () => read(CONFIRM_DELETE_NAME) !== "0";
 export const setConfirmDelete = (on) => write(CONFIRM_DELETE_NAME, on ? null : "0");
+// The language explanations are written in ("" means English).
+export const answerLanguage = () => read(ANSWER_LANGUAGE_NAME) || "";
+// The language "Test it in ..." writes its program in (an id from CODE_LANGUAGES).
+export const codeLanguageChoice = () => {
+  const id = read(CODE_LANGUAGE_NAME);
+  return CODE_LANGUAGES.some((l) => l.id === id) ? id : CODE_LANGUAGES[0].id;
+};
 // An enlarged box picture is centred over the PDF (on unless turned off), not the whole window.
 export const pictureOverPdf = () => read(PICTURE_OVER_PDF_NAME) !== "0";
 
-export function initSettings() {
+// onLanguage(): the code language changed (menus show its name).
+export function initSettings({ onLanguage = () => {} } = {}) {
   const $ = (id) => document.getElementById(id);
   const dialog = $("settingsDialog");
   const input = $("keyInput");
@@ -160,6 +170,8 @@ export function initSettings() {
     $("chooseMode").checked = chooseModeAfter();
     $("confirmDelete").checked = confirmDelete();
     $("pictureOverPdf").checked = pictureOverPdf();
+    $("answerLanguage").value = answerLanguage();
+    $("codeLanguage").value = codeLanguageChoice();
     $("testTiming").checked = testing.saved.timing();
     $("testPicture").checked = testing.saved.picture();
     $("testEarlier").checked = testing.saved.earlier();
@@ -188,6 +200,16 @@ export function initSettings() {
   $("autoExplain").addEventListener("change", (e) => write(autoName(chosenProvider()), e.target.checked ? "1" : "0"));
   $("chooseMode").addEventListener("change", (e) => write(CHOOSE_NAME, e.target.checked ? "1" : null));
   $("confirmDelete").addEventListener("change", (e) => setConfirmDelete(e.target.checked));
+  for (const l of CODE_LANGUAGES) $("codeLanguage").add(new Option(l.label, l.id));
+  $("codeLanguage").addEventListener("change", (e) => {
+    write(CODE_LANGUAGE_NAME, e.target.value === CODE_LANGUAGES[0].id ? null : e.target.value);
+    onLanguage();
+  });
+  $("answerLanguage").addEventListener("change", (e) => {
+    const value = e.target.value.replace(/\s+/g, " ").trim();
+    write(ANSWER_LANGUAGE_NAME, value && !/^english$/i.test(value) ? value : null);
+    e.target.value = answerLanguage();
+  });
   $("pictureOverPdf").addEventListener("change", (e) => write(PICTURE_OVER_PDF_NAME, e.target.checked ? null : "0"));
   $("signInBtn").addEventListener("click", async () => {
     try {
