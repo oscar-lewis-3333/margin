@@ -7,11 +7,14 @@
 // Providers with tighter limits set a smaller figure per model.
 export const CONTEXT_BUDGET_CHARS = 80000;
 const NEARBY_CHARS = 12000; // least amount of nearby text sent from a long document
+const AFTER_CHARS = 2500;   // text after a drawn box: captions, and what a sketch illustrates
 
 // scope: "auto" (normal), "page" (only the page being read) or "off" (nothing).
 // yTop: how far down the page the lines (or the drawn box) start, 0 to 1.
 // boxed: a drawn box, which is placed by position only.
-// Returns { earlier, pieces, cited, kind, long, found }:
+// yBottom: where a drawn box ends, 0 to 1; the text below it on the page is
+// sent as `after`, since a figure's caption and discussion usually follow it.
+// Returns { earlier, pieces, after, cited, kind, long, found }:
 //   kind    "full"     everything before the lines
 //           "section"  the current section up to the lines
 //           "nearby"   the text just before the lines (no usable section heading)
@@ -20,8 +23,8 @@ const NEARBY_CHARS = 12000; // least amount of nearby text sent from a long docu
 //           providers that cache can reuse the pages already sent
 //   found   how the lines were placed in the text: "text", "position", or
 //           "none" (then the whole page is sent, which includes text after them)
-export async function buildContext(doc, { page, linesText, yTop, boxed = false, scope = "auto", budget = CONTEXT_BUDGET_CHARS }) {
-  const nothing = { earlier: "", pieces: [], cited: [], kind: "none", long: false, found: "none" };
+export async function buildContext(doc, { page, linesText, yTop, yBottom, boxed = false, scope = "auto", budget = CONTEXT_BUDGET_CHARS }) {
+  const nothing = { earlier: "", pieces: [], after: "", cited: [], kind: "none", long: false, found: "none" };
   if (scope === "off" || !doc) return nothing;
   await doc.ensureThrough(page);
 
@@ -56,10 +59,19 @@ export async function buildContext(doc, { page, linesText, yTop, boxed = false, 
     pieces[pieces.length - 1] = pieces[pieces.length - 1].trimEnd();
   }
 
+  // Text below a drawn box on the same page (not needed when the whole page
+  // was sent because the box could not be placed).
+  let after = "";
+  if (boxed && place.how !== "none" && typeof yBottom === "number") {
+    const from = doc.offsetAtY(page, yBottom);
+    if (from >= 0) after = doc.slice(from, Math.min(doc.pageEnd(page), from + AFTER_CHARS)).trim();
+  }
+
   const own = place.how === "none" ? null : { from: end, to: end + linesText.length + 400 };
   return {
     earlier: pieces.join(""),
     pieces,
+    after,
     cited: doc.cited(linesText, own, Math.max(1200, Math.floor(budget / 2))),
     kind,
     long: kind === "section" || kind === "nearby",

@@ -5,6 +5,7 @@ export const MODES = [
   { id: "define", label: "Define the terms" },
   { id: "why", label: "Why is this step true" },
   { id: "python", label: "Test it in Python" },
+  { id: "latex", label: "Convert to LaTeX" },
 ];
 export const DEFAULT_READER = "a university student who has taken first courses in calculus and linear algebra";
 
@@ -99,6 +100,65 @@ const TASKS = {
     'program tries thousands of random pairs and looks for one that breaks it."',
 };
 
+// Added for a drawn box: the picture may not be printed text at all. The
+// model says what it sees (a diagram) or what it reads (handwriting) before
+// explaining, so the reader can tell a misreading from a wrong explanation,
+// and it never explains handwriting it has guessed at.
+const PICTURE =
+  "The lines were marked by drawing a box on the page, and the attached " +
+  "image shows that region. First decide what the image holds, then follow " +
+  "the matching rule. These rules come before the ones above, including where " +
+  "to begin.\n" +
+  "- Printed text or formulas: follow the rules above as they are.\n" +
+  "- A diagram, plot, graph, sketch, figure or path: first write a short " +
+  'paragraph that begins "I can see" and lists what is drawn, tersely: the ' +
+  "axes and labels, curves, shapes, arrows, points and marked values. Say " +
+  "plainly if any part is too faint, small or unclear to make out, and do " +
+  "not fill it in. It is folded away for the reader to check if they wish, " +
+  "so keep it to one or two short sentences and put nothing else in it. " +
+  "Follow it with a blank line. Then give the explanation as the rules above " +
+  "describe, except where to begin: open with whatever is most natural, " +
+  "usually what the picture represents or the idea it shows (for example: " +
+  "the path described just above, and why it must turn back). Never label " +
+  'a sentence ("The crux", "Key idea", "In short"). ' +
+  "A sketch almost always illustrates the text around it, " +
+  "so work out what it represents from the earlier text, the text after the " +
+  "box and the picture of the whole page, whichever are given. If they do " +
+  "not make it clear, say what it most likely represents and that this is " +
+  "a guess. Never describe how it is drawn in the explanation.\n" +
+  '- Handwriting: first write "Reading:" followed by exactly what is ' +
+  "written, with formulas in LaTeX, in a paragraph of its own followed by a " +
+  "blank line. It is folded away for the reader to check if they wish. Never guess. Write [unreadable] wherever you cannot read a " +
+  "word or symbol with confidence, and where something could be read two " +
+  'ways, give both, as in "$x_1$ (or $x_l$)". Then explain only what you ' +
+  "could read, as the rules above describe. If too little can be read to " +
+  "explain it, say so in one sentence, suggest drawing a smaller box around " +
+  "fewer lines for a sharper picture, and stop.\n" +
+  "- A mix: apply each rule to its own part.\n" +
+  "The description or reading does not count towards the length limit.";
+
+// Not an explanation: a transcription to copy, so none of the teaching rules apply.
+const LATEX_TASK =
+  'Someone reading a technical text wants the lines given below under "Lines" ' +
+  "as LaTeX source they can copy into their own document.\n\n" +
+  "- Reply with one fenced block that starts with ```latex and ends with ```, " +
+  "holding exactly what the lines say, in the same order: prose as plain " +
+  "text, inline maths between single dollar signs, displayed maths in " +
+  "\\[ \\] or an align* environment when several lines line up.\n" +
+  "- Reproduce, do not correct, complete or explain. Keep the document's own " +
+  "notation and numbering, as \\tag{3.1} where an equation is numbered.\n" +
+  "- No preamble, \\documentclass or \\begin{document}. Use only standard " +
+  "LaTeX and the amsmath and amssymb packages.\n" +
+  "- The text from the PDF may be garbled. When a picture is attached, " +
+  "trust the picture for every symbol.\n" +
+  "- Handwriting: never guess. Write \\text{[unreadable]} wherever a word or " +
+  "symbol cannot be read with confidence.\n" +
+  "- A diagram or plot cannot be converted: convert only its labels and " +
+  "formulas, if any.\n" +
+  "- After the block, add one plain sentence only if something could not be " +
+  "read or converted, saying what. Otherwise write nothing else.";
+const LATEX_FORMAT = "Apart from the one fenced code block, reply in plain text with no Markdown.";
+
 // Only fixes the output format so the reply can be displayed.
 const FORMAT =
   "Write maths in LaTeX. Put inline maths between single dollar signs and " +
@@ -113,15 +173,21 @@ const CODE_FORMAT =
 // lines: the text being explained ("" when only an image is available).
 // pieces: document text before the lines, cut at page breaks.
 // cited: [{ label, page, text }].
+// boxed: the lines come from a box drawn on the page and the image is sent.
+// after: text just below a drawn box on its page.
+// hasPageImage: a second picture, of the whole page with the box outlined, is sent.
 // Returns { system, user, parts, stable }. parts joined together are exactly
 // `user`; the first `stable` of them are whole earlier pages, which stay the
 // same from one highlight to the next, so they come first and a provider
 // that caches can reuse them.
-export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage }) {
-  const system =
-    (TASKS[mode] || TASKS.intuition) +
-    `\n\nThe reader is ${(reader || DEFAULT_READER).trim()}. Pitch the explanation at that level.` +
-    "\n\n" + (mode === "python" ? CODE_FORMAT : FORMAT);
+export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false }) {
+  const picture = boxed && hasImage;
+  const system = mode === "latex"
+    ? LATEX_TASK + "\n\n" + LATEX_FORMAT
+    : (TASKS[mode] || TASKS.intuition) +
+      (picture ? "\n\n" + PICTURE : "") +
+      `\n\nThe reader is ${(reader || DEFAULT_READER).trim()}. Pitch the explanation at that level.` +
+      "\n\n" + (mode === "python" ? CODE_FORMAT : FORMAT);
 
   const parts = [];
   let user = "";
@@ -139,7 +205,18 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
       "\n</results>\n\n";
   }
   const text = lines.trim();
-  if (text && hasImage) {
+  if (picture) {
+    // Text under a box is often a scan's guesswork, or missing for a figure.
+    user += text
+      ? "Lines (shown in the attached image; any text the PDF holds for this " +
+        "region is below, but it may be garbled or incomplete, so trust the " +
+        "image):\n<lines>\n" + text + "\n</lines>"
+      : "Lines: shown in the attached image.";
+    if (hasPageImage) {
+      user += "\n\nThe second attached image is the whole page, with the box " +
+        "outlined in red, to show what surrounds it.";
+    }
+  } else if (text && hasImage) {
     user +=
       "Lines (the attached image shows the same lines as printed; trust the " +
       "image for symbols and formulas):\n<lines>\n" + text + "\n</lines>";
@@ -147,6 +224,9 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
     user += "Lines:\n<lines>\n" + text + "\n</lines>";
   } else {
     user += "Lines: shown in the attached image.";
+  }
+  if (after.trim()) {
+    user += "\n\nText just after the box on the same page:\n<after>\n" + after.trim() + "\n</after>";
   }
   const stable = parts.length;
   parts.push(user);

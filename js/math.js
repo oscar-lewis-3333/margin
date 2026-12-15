@@ -44,7 +44,10 @@ function tidyProse(source) {
 // code. Maths (see MATHS above) is handed to KaTeX.
 // Fenced code (```python ... ```) is shown as written, in a <pre>, and maths
 // inside it is never rendered.
+// LaTeX (Convert to LaTeX) is shown rendered, with its source folded below.
 export function renderReply(target, text) {
+  // A streaming reply is drawn again many times: folds keep their state.
+  const opened = [...target.querySelectorAll("details")].map((d) => d.open);
   target.textContent = "";
   for (const part of splitCode(tidyReply(text))) {
     if (part.code === undefined) { renderProse(target, part.prose); continue; }
@@ -54,8 +57,36 @@ export function renderReply(target, text) {
     if (part.lang) code.dataset.lang = part.lang;
     code.textContent = part.code;
     pre.append(code);
-    target.append(pre);
+    if (part.lang !== "latex") { target.append(pre); continue; }
+    const block = document.createElement("div");
+    block.className = "latex-block";
+    const preview = document.createElement("div");
+    preview.className = "latex-preview";
+    renderProse(preview, latexPreview(part.code));
+    const source = fold("LaTeX source", "latex-source");
+    source.append(pre);
+    block.append(preview, source);
+    target.append(block);
   }
+  target.querySelectorAll("details").forEach((d, i) => { if (opened[i]) d.open = true; });
+}
+
+function fold(title, className) {
+  const d = document.createElement("details");
+  d.className = className;
+  const s = document.createElement("summary");
+  s.textContent = title;
+  d.append(s);
+  return d;
+}
+
+// LaTeX source as text with maths that renderProse can draw: comments
+// dropped, and display environments (align*, equation ...) put between $$,
+// since KaTeX reads them only in display mode.
+function latexPreview(source) {
+  return source
+    .split("\n").filter((line) => !/^\s*%/.test(line)).join("\n")
+    .replace(/\\begin\{(align|equation|gather|multline)(\*?)\}[\s\S]*?\\end\{\1\2\}/g, (env) => `\n\n$$${env}$$\n\n`);
 }
 
 // Splits a reply into prose and fenced code blocks, in order. A block whose
@@ -101,6 +132,15 @@ function renderProse(target, text) {
       from = m.index + m[0].length;
     }
     if (from < block.length) p.append(plain(block.slice(from)));
+    // What the model saw in a picture comes first, folded away: it is there to
+    // check a misreading, not to read (see PICTURE in prompt.js).
+    const seen = !target.childElementCount && block.match(/^(I can see\b|Reading:)/);
+    if (seen) {
+      const d = fold(seen[1] === "Reading:" ? "Handwriting as read" : "What I can see", "seen");
+      d.append(p);
+      target.append(d);
+      continue;
+    }
     target.append(p);
   }
 }

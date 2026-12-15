@@ -41,7 +41,7 @@ function classify(status, error) {
   return new ProviderError("unknown", detail);
 }
 
-async function explain({ system, user, parts, stable = 0, image, key, signal, deep = false, variant, onText }) {
+async function explain({ system, user, parts, stable = 0, image, pageImage, key, signal, deep = false, variant, onText }) {
   const choice = deep ? DEEP : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   // The unchanging part first: whole earlier pages, each its own block, with a
   // cache mark on the last one. A later highlight further down the document
@@ -53,7 +53,9 @@ async function explain({ system, user, parts, stable = 0, image, key, signal, de
   if (stablePages.join("").length >= MIN_CACHE_CHARS) {
     content[content.length - 1].cache_control = { type: "ephemeral" };
   }
-  if (image) content.push({ type: "image", source: { type: "base64", media_type: image.mime, data: image.base64 } });
+  for (const picture of [image, pageImage].filter(Boolean)) {
+    content.push({ type: "image", source: { type: "base64", media_type: picture.mime, data: picture.base64 } });
+  }
   content.push({ type: "text", text: stablePages.length ? parts.slice(stable).join("") : user });
   const body = {
     model: choice.model,

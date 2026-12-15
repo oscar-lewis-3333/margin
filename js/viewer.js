@@ -166,6 +166,28 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
     };
   }
 
+  // The whole page, small, with the region outlined in red: sent with a drawn
+  // box on a page with little selectable text (handwritten notes, scans), so
+  // the model can see what is written round a sketch.
+  async function capturePage(pageNumber, region, maxSide = 1100) {
+    const page = await doc.getPage(pageNumber);
+    const base = page.getViewport({ scale: 1 });
+    const scale = Math.min(2, maxSide / Math.max(base.width, base.height));
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const ctx = canvas.getContext("2d", { alpha: false });
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    ctx.strokeStyle = "#e00000"; // drawn on the picture sent to the model, not on screen
+    ctx.lineWidth = Math.max(3, Math.round(canvas.width / 250));
+    ctx.strokeRect(region.x * canvas.width, region.y * canvas.height, region.w * canvas.width, region.h * canvas.height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+    return { dataUrl, mime: "image/jpeg", base64: dataUrl.slice(dataUrl.indexOf(",") + 1), width: canvas.width, height: canvas.height };
+  }
+
   function zoomBy(factor) {
     if (!doc) return;
     const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, pdfViewer.currentScale * factor));
@@ -200,6 +222,7 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
     open,
     getPageLines,
     captureRegion,
+    capturePage,
     pageCount: () => (doc ? doc.numPages : 0),
     showPassage,
     zoomIn: () => zoomBy(ZOOM_STEP),

@@ -27,6 +27,8 @@ _(A short screen recording will go here.)_
   back to you. Four kinds: *Intuition*, *Define the terms*, *Why is this
   step true*, and *Test it in Python*, which gives a short program (standard
   library and NumPy) that checks a formula or result with concrete numbers.
+  *Convert to LaTeX* gives copyable LaTeX source for printed or handwritten
+  maths.
   A "Think harder" button asks a stronger model when you want more. In
   Settings you can choose the kind after each highlight, and have a change
   of kind redo your last explanation; either, both or neither.

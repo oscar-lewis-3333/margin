@@ -8,9 +8,10 @@ import { readStream, StreamUnreadable, send, errorBody } from "./sse.js";
 // classify(status, errorObject, response) -> ProviderError.
 // systemRole: "system", or "developer" where the provider prefers it.
 // Returns { text, model, streamed, fallbackReason }.
-export async function chatExplain({ url, headers, body, system, user, image, systemRole = "system", signal, onText, classify }) {
-  const content = image
-    ? [{ type: "text", text: user }, { type: "image_url", image_url: { url: `data:${image.mime};base64,${image.base64}` } }]
+export async function chatExplain({ url, headers, body, system, user, image, pageImage, systemRole = "system", signal, onText, classify }) {
+  const pictures = [image, pageImage].filter(Boolean);
+  const content = pictures.length
+    ? [{ type: "text", text: user }, ...pictures.map((p) => ({ type: "image_url", image_url: { url: `data:${p.mime};base64,${p.base64}` } }))]
     : user;
   const messages = [];
   if (system) messages.push({ role: systemRole, content: system });

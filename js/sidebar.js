@@ -23,14 +23,22 @@ function makeButton(label, run, primary = false) {
   return b;
 }
 
-// Each code block in an answer gets its own Copy button.
+// Each code block in an answer gets its own Copy button. LaTeX source is
+// folded away, so its button sits on the fold's title, usable while closed.
 function addCopyButtons(body) {
   for (const pre of body.querySelectorAll("pre.code-block")) {
     const code = pre.querySelector("code").textContent;
-    const b = makeButton("Copy code", async () => {
+    const fold = pre.closest("details.latex-source");
+    const label = fold ? "Copy LaTeX" : "Copy code";
+    const b = makeButton(label, async () => {
       b.textContent = (await copyText(code + "\n")) ? "Copied" : "Could not copy";
-      setTimeout(() => { b.textContent = "Copy code"; }, 2000);
+      setTimeout(() => { b.textContent = label; }, 2000);
     });
+    if (fold) {
+      b.addEventListener("click", (e) => e.preventDefault()); // copy without opening the fold
+      fold.querySelector("summary").append(b);
+      continue;
+    }
     b.classList.add("code-copy");
     const wrap = document.createElement("div"); // holds the button still while the code scrolls sideways
     wrap.className = "code-wrap";
@@ -214,9 +222,21 @@ export function createSidebar() {
         timing.textContent = text;
         timing.hidden = !text;
       },
+      // Each item is a button { label, run, primary }, or a menu
+      // { label, choices: [{ id, label }], value, onChoose(id) }.
       setActions(list = []) {
         actions.textContent = "";
-        for (const { label, run, primary } of list) actions.append(makeButton(label, run, primary));
+        for (const item of list) {
+          if (!item.choices) { actions.append(makeButton(item.label, item.run, item.primary)); continue; }
+          const wrap = document.createElement("label");
+          wrap.className = "card-kind";
+          const menu = document.createElement("select");
+          for (const c of item.choices) menu.add(new Option(c.label, c.id));
+          menu.value = item.value;
+          menu.addEventListener("change", () => item.onChoose(menu.value));
+          wrap.append(item.label + " ", menu);
+          actions.append(wrap);
+        }
       },
       // Where "What was sent" shows the request (development).
       sentArea: () => sent,

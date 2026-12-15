@@ -44,13 +44,14 @@ function classify(status, error, res) {
   return new ProviderError("unknown", detail);
 }
 
-async function explain({ system, user, image, key, signal, deep = false, variant, onText }) {
+async function explain({ system, user, image, pageImage, key, signal, deep = false, variant, onText }) {
   const choice = deep ? DEEP : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   const result = await chatExplain({
     url: URL,
     headers: { Authorization: `Bearer ${key}` },
     body: { model: choice.model, max_completion_tokens: choice.output, ...choice.settings },
     system, user, image: choice.image === false || deep ? null : image,
+    pageImage: choice.image === false || deep ? null : pageImage,
     signal, onText, classify,
   });
   return { ...result, thinking: choice.settings.reasoning_effort || "off", thinkingRetry: false };

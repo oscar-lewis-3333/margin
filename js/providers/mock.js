@@ -55,18 +55,18 @@ export function createMock(mode) {
     requests: 0,
     inFlight: 0,
     mostAtOnce: 0,
-    async explain({ system, user, parts, stable, image, signal, deep = false, variant, onText }) {
-      this.lastRequest = { system, user, deep, variant, parts, stable, image: image ? { mime: image.mime, bytes: Math.round(image.base64.length * 0.75) } : null };
+    async explain({ system, user, parts, stable, image, pageImage, signal, deep = false, variant, onText }) {
+      this.lastRequest = { system, user, deep, variant, parts, stable, image: image ? { mime: image.mime, bytes: Math.round(image.base64.length * 0.75) } : null, pageImage: !!pageImage };
       this.history.push(this.lastRequest);
       this.requests++;
       this.mostAtOnce = Math.max(this.mostAtOnce, ++this.inFlight);
       try {
-        return await this.reply({ system, user, image, signal, deep, variant, onText });
+        return await this.reply({ system, user, image, pageImage, signal, deep, variant, onText });
       } finally {
         this.inFlight--;
       }
     },
-    async reply({ system, user, image, signal, deep, variant, onText }) {
+    async reply({ system, user, image, pageImage, signal, deep, variant, onText }) {
       if (stuck && deep === true) await wait(3600000, signal); // never answers; only an abort ends it
       await wait(deep ? 2500 : slow ? 4000 : 300, signal);
       if (failure) throw new ProviderError(failure, `mock failure: ${failure}`);
@@ -75,15 +75,22 @@ export function createMock(mode) {
       const results = between(user, "results").split("\n\n").filter(Boolean).map((r) => r.split(" (page")[0]);
       const task = (system.match(/Teach them ([^.]*)\./) || [])[1] || "";
       const start = lines.length > 70 ? lines.slice(0, 70) + "…" : lines;
-      const reply =
-        (deep ? "Deeper sample answer" : "Sample answer") + " (no AI was used). " +
+      const latex = /as LaTeX source/.test(system);
+      const seeing = /begin "I can see"/.test(system)
+        ? "I can see a sample description of the boxed picture: a real answer would name the axes, curves, labels and anything too faint to read, or give a Reading: of handwriting with [unreadable] where unsure.\n\n"
+        : "";
+      let reply =
+        seeing + (deep ? "Deeper sample answer" : "Sample answer") + " (no AI was used). " +
         (start ? `A real answer would teach ${task}, starting from “${start}”, ` : `A real answer would teach ${task} from the picture, `) +
         "with maths such as $|a+b| \\le |a| + |b|$ shown inline.\n\n" +
         "$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$\n\n" +
         (/Python program/.test(system) ? SAMPLE_CODE : "") +
         `Sent along: ${earlier.length} characters of earlier text; ` +
         (results.length ? `results stated in full: ${results.join(", ")}; ` : "no numbered results; ") +
-        (image ? "a picture of the lines." : "no picture.");
+        (image ? "a picture of the lines" : "no picture") +
+        (between(user, "after") ? `; ${between(user, "after").length} characters of text after the box` : "") +
+        (pageImage ? "; a picture of the whole page." : ".");
+      if (latex) reply = "```latex\n% Sample conversion (no AI was used)\n\\[ \\int_0^1 x^2\\,dx = \\frac{1}{3} \\tag{3.1} \\]\n```\n";
       // Arrive a few words at a time, as a real streamed reply does.
       const pieces = reply.match(/\S+\s*/g) || [];
       for (let i = 0; i < pieces.length; i += 3) {

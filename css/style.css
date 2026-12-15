@@ -94,6 +94,35 @@ body { display: flex; flex-direction: column; }
   overflow-x: auto;
 }
 .toolbar-group { display: flex; align-items: center; gap: 6px; }
+/* Pop-up under "Draw a box" for PDFs with little text (placed by app.js) */
+.tip {
+  position: fixed;
+  z-index: 30;
+  width: min(320px, calc(100vw - 16px));
+  padding: 12px 14px;
+  font-size: 14px;
+  white-space: normal;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px var(--shadow);
+}
+.tip[hidden] { display: none; }
+.tip p { margin: 0 0 10px; }
+.tip .row { display: flex; gap: 8px; }
+.tip::before { /* the arrow */
+  content: "";
+  position: absolute;
+  top: -7px;
+  left: calc(var(--arrow-x, 50%) - 6px);
+  width: 12px;
+  height: 12px;
+  background: var(--panel);
+  border-left: 1px solid var(--accent);
+  border-top: 1px solid var(--accent);
+  transform: rotate(45deg);
+}
 .toolbar-group[hidden] { display: none; }
 .brand { font-weight: 650; letter-spacing: 0.01em; margin-right: 6px; }
 .spacer { flex: 1; }
@@ -325,6 +354,15 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .card-body .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; }
 .card-body details { margin-bottom: 8px; color: var(--muted); font-size: 13px; }
 .card-message { color: var(--danger); }
+/* "I can see ..." / "Reading: ..." before the explanation of a drawn box */
+.card-body details.seen summary { cursor: pointer; }
+.card-body details.seen p { margin: 6px 0 0; padding-left: 9px; border-left: 3px solid var(--line); }
+/* Convert to LaTeX: rendered, with the source folded below */
+.latex-block { margin: 0 0 8px; }
+.latex-preview { overflow-x: auto; }
+.card-body details.latex-source summary { cursor: pointer; }
+.card-body details.latex-source summary .btn { height: 24px; margin-left: 10px; font-size: 12.5px; vertical-align: middle; }
+.card-body details.latex-source pre.code-block { padding-top: 10px; margin-top: 6px; color: var(--ink); }
 /* Python code in a "Test it in Python" answer */
 .card-body .code-wrap { position: relative; margin: 0 0 8px; }
 .card-body pre.code-block {
@@ -352,6 +390,15 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .card-status[hidden], .card-timing[hidden] { display: none; }
 .card-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 10px; }
 .card-actions:empty { display: none; }
+.card-kind { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted); }
+.card-kind select {
+  height: 28px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
 
 /* narrow screens: the panel slides over the page instead of beside it */
 @media (max-width: 760px) {

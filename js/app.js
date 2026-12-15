@@ -32,6 +32,7 @@ const viewerEl = $("viewer");
 const SETTLE_MS = 500; // how long a selection must stay unchanged
 const MIN_WORDS = 3;   // shorter highlights wait for a click on "Explain"
 const QUOTE_CHARS = 140;
+const SPARSE_PAGE_CHARS = 400; // a page with less selectable text than this is treated as a scan or handwriting
 
 const settings = initSettings();
 const sidebar = createSidebar();
@@ -243,21 +244,39 @@ async function openFile(file) {
 // Read the new document's text in the background and index it.
 let docText = null;
 let longNoteShown = false;
+const SCAN_CHECK_PAGES = 3; // judged on the first pages, so the tip shows straight away
 function startReading() {
   docText?.stop();
+  hideScanTip();
   const mine = (docText = createDocText(viewer));
   longNoteShown = false;
-  mine.whenAll.then(() => {
-    if (docText !== mine) return;
-    if (mine.length() < 30 * mine.total) {
-      sidebar.open();
-      sidebar.notice(
-        "This PDF has little or no selectable text (it may be a scan). " +
-        "Press Draw a box and drag around what you want explained.",
-      );
-    }
+  const pages = Math.min(SCAN_CHECK_PAGES, mine.total);
+  mine.ensureThrough(pages).then(() => {
+    if (docText === mine && mine.pageEnd(pages) < 30 * pages) showScanTip();
   });
 }
+
+// ---- tip for scans: a small pop-up pointing at "Draw a box" ----
+const scanTip = $("scanTip");
+function placeScanTip() {
+  if (scanTip.hidden) return;
+  const button = $("boxToggle").getBoundingClientRect();
+  const width = scanTip.offsetWidth;
+  const centre = button.left + button.width / 2;
+  const left = Math.max(8, Math.min(window.innerWidth - width - 8, centre - width / 2));
+  scanTip.style.top = button.bottom + 10 + "px";
+  scanTip.style.left = left + "px";
+  scanTip.style.setProperty("--arrow-x", centre - left + "px"); // the arrow points at the button
+}
+function showScanTip() {
+  scanTip.hidden = false;
+  placeScanTip();
+}
+function hideScanTip() { scanTip.hidden = true; }
+window.addEventListener("resize", placeScanTip);
+$("scanTipClose").addEventListener("click", hideScanTip);
+$("scanTipBox").addEventListener("click", () => { hideScanTip(); boxSelect.setActive(true); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideScanTip(); });
 
 // The document index can be inspected from the browser console.
 window.marginDebug = { doc: () => docText, docId: () => doc.id, notes: () => [...entries.values()].map((e) => e.note).filter(Boolean) };
@@ -318,7 +337,7 @@ const boxSelect = createBoxSelect(container, {
     handle({ text, firstPage: page, lastPage: page, anchor: { page, marks: [region] }, region, box: true });
   },
 });
-$("boxToggle").addEventListener("click", () => boxSelect.setActive(!boxSelect.isActive()));
+$("boxToggle").addEventListener("click", () => { hideScanTip(); boxSelect.setActive(!boxSelect.isActive()); });
 
 // ---- reading the selection ----------------------------------------------
 
@@ -433,6 +452,7 @@ function startCard(selection, mode = currentMode()) {
   sidebar.open();
   const entry = { selection, mode, answer: "", deep: false, card: null, note: null };
   latest = entry;
+  showKind(mode);
   // The picture is taken once, now, and reused by "Think harder" and retries.
   entry.image = takePicture(selection);
   entry.card = sidebar.addCard({
@@ -443,6 +463,15 @@ function startCard(selection, mode = currentMode()) {
   });
   if (selection.box) entry.image.then((img) => img && entry.card.setThumb(img.dataUrl));
   ask(entry, false);
+}
+
+// With the redo setting on, "Explain as" shows the kind of the most recent
+// card, so choosing any other kind is a change (a card made from the buttons
+// after a highlight may be of another kind than the toolbar showed).
+function showKind(mode) {
+  if (!redoOnModeChange() || modeSelect.value === mode) return;
+  modeSelect.value = mode;
+  setMode(mode);
 }
 
 // "Explain as" was changed: ask the most recent explanation again in the new
@@ -458,24 +487,34 @@ async function redoLatest(mode) {
     startCard(entry.selection, mode);
     return;
   }
+  redo(entry, mode);
+}
+
+// Ask a card again in another kind, in place (from the toolbar, or the card's
+// own "Explain as"). Once the new answer is in, the card offers a way back.
+async function redo(entry, mode) {
+  if (entry.mode === mode) return;
   const before = { mode: entry.mode, answer: entry.answer, deep: entry.deep, deepNote: entry.deepNote, note: entry.note && { ...entry.note } };
   await ask(entry, false, mode);
-  if (entry.mode !== mode || latest !== entry) return; // failed, cancelled, or superseded
-  sidebar.notice(`Your last explanation was redone as ${modeLabel(mode)}.`, {
-    label: "Undo",
-    run: async () => {
-      if (!entry.card.el.isConnected) return;
-      if (active) cancelActive();
-      Object.assign(entry, before);
-      entry.card.setTag(modeLabel(before.mode));
-      entry.card.setText(before.answer);
-      entry.card.setStatus(before.deepNote);
-      entry.card.setActions(cardActions(entry));
-      if (before.note) {
-        try { await saveNote(before.note); } catch { storageProblem(); }
-      }
-    },
-  });
+  if (entry.mode !== mode || !entry.card.el.isConnected) return; // failed or cancelled
+  if (latest === entry) showKind(mode);
+  entry.back = before;
+  entry.card.setActions(cardActions(entry));
+}
+
+async function goBack(entry) {
+  const before = entry.back;
+  if (!before || !entry.card.el.isConnected) return;
+  if (active) cancelActive();
+  Object.assign(entry, before, { back: null });
+  entry.card.setTag(modeLabel(before.mode));
+  if (latest === entry) showKind(before.mode);
+  entry.card.setText(before.answer);
+  entry.card.setStatus(before.deepNote);
+  entry.card.setActions(cardActions(entry));
+  if (before.note) {
+    try { await saveNote(before.note); } catch { storageProblem(); }
+  }
 }
 
 // The picture sent with a highlight (always for a drawn box).
@@ -498,6 +537,10 @@ function cancelActive() {
 
 function cardActions(entry) {
   const list = [];
+  if (entry.answer) {
+    list.push({ label: "Explain as", choices: MODES, value: entry.mode, onChoose: (mode) => redo(entry, mode) });
+  }
+  if (entry.back) list.push({ label: `Back to “${modeLabel(entry.back.mode)}”`, run: () => goBack(entry) });
   if (!entry.deep && entry.answer) list.push({ label: "Think harder (slower)", run: () => ask(entry, true) });
   if (entry.note) list.push({ label: "Delete note", run: () => removeNote(entry) });
   if (testing.showTiming()) {
@@ -554,14 +597,25 @@ async function prepare(entry, mode = entry.mode) {
   if (!entry.image) entry.image = takePicture(selection); // a restored note takes it only when asked again
   const image = option.image === false ? null : await entry.image;
   const budgets = [testing.budget(), option.contextChars].filter(Boolean);
+  const converting = mode === "latex"; // a transcription needs no surrounding text
   const context = await buildContext(docText, {
     page: selection.firstPage,
     linesText: selection.text,
     yTop: selection.region ? selection.region.y : undefined,
+    yBottom: selection.region ? selection.region.y + selection.region.h : undefined,
     boxed: selection.box,
-    scope: testing.contextScope(),
+    scope: converting ? "off" : testing.contextScope(),
     budget: budgets.length ? Math.min(...budgets) : undefined,
   });
+  // A box on a page with little selectable text (handwritten notes, a scan):
+  // the surroundings are only in the picture, so the whole page goes too.
+  const page = selection.firstPage;
+  const sparse = docText && docText.pageEnd(page) - docText.pageStart(page) < SPARSE_PAGE_CHARS;
+  let pageImage = null;
+  if (selection.box && image && sparse && !converting && testing.contextScope() === "auto") {
+    entry.pageImage ||= viewer.capturePage(page, selection.region).catch(() => null);
+    pageImage = await entry.pageImage;
+  }
   const { system, user, parts, stable } = buildRequest({
     mode,
     reader: readerLevel(),
@@ -569,15 +623,20 @@ async function prepare(entry, mode = entry.mode) {
     pieces: context.pieces,
     cited: context.cited,
     hasImage: !!image,
+    boxed: !!selection.box,
+    after: context.after,
+    hasPageImage: !!pageImage,
   });
   const sent = [
     `${(system.length + user.length).toLocaleString("en")} characters sent`,
     `context ${context.kind} (${context.earlier.length.toLocaleString("en")} characters, ${context.cited.length} cited results)`,
     image ? `image ${image.width}×${image.height}, ${Math.round(image.base64.length * 0.75 / 1024)} kB` : "no image",
+    ...(pageImage ? [`page image ${pageImage.width}×${pageImage.height}`] : []),
+    ...(context.after ? [`${context.after.length.toLocaleString("en")} characters after the box`] : []),
     `lines placed by ${context.found === "none" ? "nothing (whole page sent)" : context.found}`,
     `mode ${mode}`,
   ];
-  return { system, user, parts, stable, image, context, sent, option };
+  return { system, user, parts, stable, image, pageImage, context, sent, option };
 }
 
 // Development: the same question to every model option, one after another.
@@ -595,7 +654,7 @@ async function compare(entry) {
   const ctrl = new AbortController();
   active = { ctrl, undo: () => {} }; // answers already gathered stay on the card
   try {
-    const { system, user, parts, stable, image, sent, option } = await prepare(entry);
+    const { system, user, parts, stable, image, pageImage, sent, option } = await prepare(entry);
     if (ctrl.signal.aborted) return;
     // Only models this key can use are run; the rest are listed as skipped.
     let models = provider.models.map((m) => ({ ...m, usable: true }));
@@ -607,7 +666,7 @@ async function compare(entry) {
       area, provider, key,
       options: models.filter((m) => m.usable),
       skipped: models.filter((m) => !m.usable),
-      request: { system, user, parts, stable, image },
+      request: { system, user, parts, stable, image, pageImage },
       footer: ["", "=== What was sent (same for every model) ===", sentText({
         provider: provider.name, model: "each of the above", summary: sent.join(" · "), system, user,
         image: image ? `${image.width}×${image.height} JPEG` : "",
@@ -696,14 +755,14 @@ async function ask(entry, deep, mode = entry.mode) {
   }
 
   try {
-    const { system, user, parts, stable, image, context, sent } = await prepare(entry, mode);
+    const { system, user, parts, stable, image, pageImage, context, sent } = await prepare(entry, mode);
     if (ctrl.signal.aborted) return;
     entry.lastSent = {
       provider: provider.name,
       model: deep ? provider.deepLabel : option.label,
       summary: sent.join(" · "),
       system, user,
-      image: image ? `${image.width}×${image.height} JPEG` : "",
+      image: image ? `${image.width}×${image.height} JPEG` + (pageImage ? `, and the whole page ${pageImage.width}×${pageImage.height}` : "") : "",
     };
     if (context.long && !longNoteShown) {
       longNoteShown = true;
@@ -722,7 +781,7 @@ async function ask(entry, deep, mode = entry.mode) {
       card.setText(streamed); // the first words replace "Thinking" or the old answer
     };
     const explainOnce = (mode, signal) =>
-      provider.explain({ system, user, parts, stable, image, key, deep: mode, variant: option.id, signal, onText });
+      provider.explain({ system, user, parts, stable, image, pageImage, key, deep: mode, variant: option.id, signal, onText });
 
     // The identity of this exact request. A picture is part of it only for a
     // drawn box; with highlighted text the picture just shows the same lines.
@@ -788,6 +847,7 @@ async function ask(entry, deep, mode = entry.mode) {
     result.text = tidyReply(result.text);
     entry.answer = result.text;
     entry.mode = mode;
+    entry.back = null; // a new answer; redo() offers the way back when it asked for it
     card.setTag(modeLabel(mode));
     entry.deep = deep;
     entry.deepNote = deep ? deepNote : "";

@@ -16,7 +16,8 @@
 //   deepFallbackAfterMs, deepFallbackLabel   (optional) if "Think harder" has
 //                     not started after this long, explain() is called again
 //                     with deep: "fallback"
-//   explain({ system, user, parts, stable, image, key, signal, deep, variant, onText })
+//   explain({ system, user, parts, stable, image, pageImage, key, signal, deep, variant, onText })
+//                     pageImage (optional): the whole page, sent after image
 //                     -> { text, model, thinking, streamed, thinkingRetry, fallbackReason, cache }
 //                     parts joined are `user`; the first `stable` parts are
 //                     unchanged from one request to the next (for caching)
