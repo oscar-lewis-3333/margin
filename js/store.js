@@ -4,11 +4,21 @@
 //           lines are, the lines, the answer, and when.
 //   answers saved answers, looked up by a digest of the exact request, so an
 //           identical request is answered from here and costs nothing.
+//           It also holds one record that is not an answer, DELETED_ALL: a
+//           random id, replaced by each "Delete all". A tab saves only while
+//           the id is the one it knows, so nothing from before a deletion can
+//           be written back. (Not a store of its own: that needs a new database
+//           version, which a tab running older code would block.)
 // Keys and settings are not here; they stay in localStorage (settings.js).
 
 const DB_NAME = "margin";
 const DB_VERSION = 1;
 const MAX_ANSWERS = 400; // oldest saved answers are dropped past this
+const DELETED_ALL = "deleted-all"; // never a request's key: those are hex digests
+
+let known; // the DELETED_ALL id this tab knows (null: never deleted)
+let onDeleted = () => {};
+const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("margin.deleted-all") : null;
 
 let opening = null;
 function db() {
@@ -23,7 +33,17 @@ function db() {
         const answers = d.createObjectStore("answers", { keyPath: "key" });
         answers.createIndex("bySaved", "savedAt");
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        // Learnt before anything is read or saved through this connection.
+        const d = request.result;
+        const tx = d.transaction("answers", "readonly");
+        const mark = tx.objectStore("answers").get(DELETED_ALL);
+        tx.oncomplete = () => {
+          if (known === undefined) known = mark.result?.id ?? null;
+          resolve(d);
+        };
+        tx.onabort = () => reject(tx.error || new Error("storage refused"));
+      };
       request.onerror = () => reject(request.error || new Error("storage refused"));
       request.onblocked = () => reject(new Error("storage blocked by another tab"));
     });
@@ -44,18 +64,55 @@ async function run(storeName, mode, fn) {
   });
 }
 
+// A save: checked against DELETED_ALL in the transaction that writes it, so
+// no deletion can fall between the check and the write.
+async function save(storeName, record) {
+  let expected = known; // as it was when the save was asked for, not when it runs
+  const d = await db();
+  if (expected === undefined) expected = known;
+  const refused = await new Promise((resolve, reject) => {
+    const tx = d.transaction([...new Set([storeName, "answers"])], "readwrite");
+    let stale = false;
+    let failure = null;
+    const mark = tx.objectStore("answers").get(DELETED_ALL);
+    mark.onsuccess = () => {
+      stale = (mark.result?.id ?? null) !== expected;
+      if (stale) return;
+      try { tx.objectStore(storeName).put(record); } catch (err) { failure = err; tx.abort(); }
+    };
+    tx.oncomplete = () => resolve(stale);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(failure || tx.error || new Error("storage aborted"));
+  });
+  if (refused) await catchUp(); // this tab had not heard of the deletion
+}
+
+// Adopts a deletion made in another tab, and has the app forget what it held.
+async function catchUp() {
+  const id = (await run("answers", "readonly", (s) => s.get(DELETED_ALL)))?.id ?? null;
+  if (id === known) return;
+  known = id; // in the same breath as forgetting, so old work never saves under the new id
+  onDeleted();
+}
+// fn: called when another tab has deleted everything.
+export function watchDeletions(fn) {
+  onDeleted = fn;
+  if (channel) channel.onmessage = () => catchUp().catch(() => fn());
+  db().catch(() => { /* no storage: reported when a note is saved */ });
+}
+
 // ---- notes ----
 export const notesFor = (docId) => run("notes", "readonly", (s) => s.index("byDoc").getAll(docId));
-export const saveNote = (note) => run("notes", "readwrite", (s) => s.put(note));
+export const saveNote = (note) => save("notes", note);
 export const deleteNote = (id) => run("notes", "readwrite", (s) => s.delete(id));
 export const countNotes = () => run("notes", "readonly", (s) => s.count());
 
 // ---- saved answers ----
 export const savedAnswer = (key) => run("answers", "readonly", (s) => s.get(key));
 export async function saveAnswer(key, value) {
-  await run("answers", "readwrite", (s) => s.put({ ...value, key, savedAt: Date.now() }));
+  await save("answers", { ...value, key, savedAt: Date.now() });
   // Keep the store bounded: drop the oldest beyond the limit.
-  const total = await run("answers", "readonly", (s) => s.count());
+  const total = await run("answers", "readonly", (s) => s.index("bySaved").count()); // leaves out DELETED_ALL
   if (total <= MAX_ANSWERS) return;
   await run("answers", "readwrite", (s) => {
     let extra = total - MAX_ANSWERS;
@@ -71,9 +128,26 @@ export async function saveAnswer(key, value) {
 }
 
 // Everything Margin has saved (notes and answers), for "Delete all".
+// One transaction, so it deletes all of it or none; then the other tabs are told.
 export async function deleteEverything() {
-  await run("notes", "readwrite", (s) => s.clear());
-  await run("answers", "readwrite", (s) => s.clear());
+  const d = await db();
+  const id = newId();
+  await new Promise((resolve, reject) => {
+    const tx = d.transaction(["notes", "answers"], "readwrite");
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error("storage aborted"));
+    try {
+      tx.objectStore("notes").clear();
+      tx.objectStore("answers").clear();
+      tx.objectStore("answers").put({ key: DELETED_ALL, id });
+    } catch (err) {
+      tx.abort(); // otherwise the part already asked for would still be committed
+      reject(err);
+    }
+  });
+  known = id;
+  channel?.postMessage("deleted");
 }
 
 // Asks the browser not to clear this storage on its own when space runs low.

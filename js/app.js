@@ -13,7 +13,7 @@ import { APP_NAME } from "./name.js";
 import { initWelcome } from "./welcome.js";
 import { createMarkers, notesToMarkdown, download } from "./notes.js";
 import {
-  notesFor, saveNote, deleteNote, countNotes, savedAnswer, saveAnswer, deleteEverything,
+  notesFor, saveNote, deleteNote, countNotes, savedAnswer, saveAnswer, deleteEverything, watchDeletions,
   askToKeep, fileDigest, textDigest, newId,
 } from "./store.js";
 import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
@@ -69,6 +69,8 @@ const viewer = createViewer(container, {
 
 let doc = { id: null, name: "" }; // the open document
 const entries = new Map();          // note id -> the card's entry
+let era = 0;                        // counts "Delete all": what began in an earlier era saves and sends nothing
+const forgotten = (entry) => entry.era !== era;
 const markers = createMarkers(container, {
   onOpen: (id) => entries.get(id)?.card.reveal(),
   onDelete: (id, button) => {
@@ -181,6 +183,7 @@ function orderOf(selection) {
 
 function makeCard(entry, { when, open = false } = {}) {
   const { selection } = entry;
+  entry.era = era;
   const card = sidebar.addNote({
     quote: quoteOf(selection),
     title: entry.title,
@@ -269,10 +272,11 @@ function removeKind(entry, mode) {
 // Resolves with how many notes the document has (0 if they cannot be read).
 async function restoreNotes() {
   const mine = doc;
+  const began = era;
   if (!doc.id) { storageProblem(); return 0; }
   let list;
   try { list = await notesFor(doc.id); } catch { storageProblem(); return 0; }
-  if (doc !== mine) return 0;
+  if (doc !== mine || began !== era) return 0;
   list.sort((a, b) => b.createdAt - a.createdAt); // newest at the top, as in a session
   for (const note of list) restoreCard(note);
   markers.set(list.map(markerOf));
@@ -302,6 +306,7 @@ async function thumbOf(entry) {
 //     chat?: [{ question, answer, provider, model }] } } }.
 let askedToKeep = false;
 async function persistNote(entry) {
+  if (forgotten(entry)) return;
   if (!doc.id) { storageProblem(); return; }
   const now = Date.now();
   const { text, firstPage, lastPage, anchor, region, box } = entry.selection;
@@ -319,12 +324,14 @@ async function persistNote(entry) {
     if (k.chat.length) answers[mode].chat = k.chat;
   }
   Object.assign(note, { title: entry.title || "", answers, updatedAt: now });
+  if (forgotten(entry)) return; // everything was deleted while the thumbnail was made
   try {
     await saveNote(note);
   } catch {
     storageProblem();
     return;
   }
+  if (forgotten(entry)) return; // or while it was being saved
   if (!askedToKeep) { askedToKeep = true; askToKeep(); }
   const first = !entry.note;
   entry.note = note;
@@ -337,6 +344,7 @@ async function persistNote(entry) {
 
 async function removeNote(entry) {
   const note = entry.note;
+  const began = era;
   dropJobs(entry); // an answer arriving later would save it again
   entry.card.remove();
   entries.delete(note.id);
@@ -347,7 +355,9 @@ async function removeNote(entry) {
     label: "Undo",
     run: async () => {
       await removed; // the deletion finishes before the note is put back
+      if (began !== era) return; // everything has been deleted since
       try { await saveNote(note); } catch { storageProblem(); }
+      if (began !== era) return;
       restoreCard(note);
       markers.add(markerOf(note));
       refreshExport();
@@ -360,6 +370,27 @@ $("exportNotes").addEventListener("click", () => {
   if (!list.length) return;
   const base = doc.name.replace(/\.pdf$/i, "") || "Document";
   download(`${base} - notes.md`, notesToMarkdown(doc.name, list, ALL_KINDS));
+});
+
+// "Delete all", here or in another tab: stop every request, and let go of
+// every note, waiting highlight and Undo.
+function forget() {
+  era++; // first: taking a card away can make its name box try to save
+  clearTimeout(settleTimer);
+  dropJobs();
+  hideDeleteTip();
+  if (pictureDialog.open) pictureDialog.close();
+  $("pictureLarge").removeAttribute("src");
+  sidebar.notice("");
+  sidebar.clearPending();
+  sidebar.clearCards();
+  entries.clear();
+  markers.set([]);
+  refreshExport();
+}
+watchDeletions(() => {
+  forget();
+  if (doc.id) restoreNotes(); // anything saved since the deletion
 });
 
 // Privacy > "Delete all saved notes and answers": two clicks, the second confirms.
@@ -376,16 +407,14 @@ deleteBtn.addEventListener("click", async () => {
     return;
   }
   disarm();
+  forget(); // before waiting, so nothing queued is sent meanwhile
   try {
     await deleteEverything();
   } catch {
     $("deleteSavedStatus").textContent = `This browser would not let ${APP_NAME} delete them.`;
+    if (doc.id) restoreNotes(); // they are still saved
     return;
   }
-  for (const entry of entries.values()) entry.card.remove();
-  entries.clear();
-  markers.set([]);
-  refreshExport();
   $("deleteSavedStatus").textContent = `Deleted. Nothing saved by ${APP_NAME} remains in this browser except your settings and keys.`;
 });
 $("privacyDialog").addEventListener("close", () => { disarm(); $("deleteSavedStatus").textContent = ""; });
@@ -787,7 +816,7 @@ function renameNote(entry, text) {
 // when it is opened (or straight after an answer that came without a title).
 // Failures are quiet: it keeps its quote as a name and is tried next time.
 async function nameNote(entry) {
-  if (entry.title || entry.naming || !hasAnswer(entry)) return;
+  if (forgotten(entry) || entry.title || entry.naming || !hasAnswer(entry)) return;
   const provider = getProvider();
   const key = loadKey();
   if (provider.needsKey && !key) return;
