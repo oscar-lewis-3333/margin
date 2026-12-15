@@ -36,7 +36,9 @@ export const PROVIDERS = [gemini, groq, anthropic, openai, openrouter];
 const CHOICE = "margin.provider";
 const params = new URLSearchParams(location.search);
 const mockMode = params.get("mock");
-const mock = mockMode !== null ? createMock(mockMode) : null;
+// ?mock=0 (or off, false, no) means real answers, not practice mode.
+const mockOff = mockMode === null || /^(0|off|false|no)$/i.test(mockMode);
+const mock = mockOff ? null : createMock(mockMode);
 export const isMock = mock !== null;
 
 // The provider chosen in Settings (Gemini until one is chosen).
