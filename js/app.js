@@ -18,7 +18,7 @@ import {
 } from "./store.js";
 import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
 import {
-  initSettings, loadKey, modelChoice, isAutoExplain, readerLevel, currentMode, setMode,
+  initSettings, loadKey, modelChoice, deepChoice, isAutoExplain, readerLevel, currentMode, setMode,
   chooseModeAfter, confirmDelete, setConfirmDelete, pictureOverPdf, answerLanguage, codeLanguageChoice,
 } from "./settings.js";
 
@@ -1053,6 +1053,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
     return;
   }
   const option = modelChoice();
+  const deepModel = deepChoice() || { label: provider.deepLabel, model: provider.deepLabel, fallback: true };
   if (!selection.text && option.image === false) {
     failed(
       `The model in use (${option.label}) cannot read pictures, so it cannot explain a boxed region with no text. ` +
@@ -1086,7 +1087,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
   if (deep) {
     // Show the wait in seconds, with a way out.
     section.setActions([{ label: "Stop", run: () => stopJob(job) }]);
-    let asking = provider.deepLabel;
+    let asking = deepModel.model;
     const tick = () => {
       if (firstAt !== null) return;
       const waited = Math.round((performance.now() - started) / 1000);
@@ -1111,7 +1112,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
     if (ctrl.signal.aborted) return;
     k.lastSent = {
       provider: provider.name,
-      model: deep ? provider.deepLabel : option.label,
+      model: deep ? deepModel.label : option.label,
       summary: sent.join(" · "),
       system, user,
       image: image ? `${image.width}×${image.height} JPEG` + (pageImage ? `, and the whole page ${pageImage.width}×${pageImage.height}` : "") : "",
@@ -1136,7 +1137,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
       section.setText(body); // the first words replace "Thinking" or the old answer
     };
     const explainOnce = (level, signal) =>
-      provider.explain({ system, user, parts, stable, image, pageImage, key, deep: level, variant: option.id, signal, onText });
+      provider.explain({ system, user, parts, stable, image, pageImage, key, deep: level, variant: option.id, deepVariant: deepModel.id, signal, onText });
 
     // The identity of this exact request. A picture is part of it only for a
     // drawn box; with highlighted text the picture just shows the same lines.
@@ -1144,7 +1145,8 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
       ? [selection.firstPage, ...["x", "y", "w", "h"].map((n) => Math.round(selection.region[n] * 1000))]
       : null;
     const requestKey = await textDigest(JSON.stringify({
-      provider: provider.id, model: deep ? "think-harder" : option.id, system, user, region,
+      // The recommended "Think harder" model keeps the key it always had, so saved answers still match.
+      provider: provider.id, model: deep ? (deepModel.id === (provider.deepModels || [])[0]?.id ? "think-harder" : "think-harder:" + deepModel.id) : option.id, system, user, region,
     })).catch(() => null);
     if (ctrl.signal.aborted) return;
 
@@ -1174,7 +1176,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
     } else {
       // If the strong model has produced nothing after a set wait, stop it and
       // ask the provider's quicker fallback instead (where it has one).
-      const waitMs = provider.deepFallbackAfterMs ? (testing.deepWaitMs() ?? provider.deepFallbackAfterMs) : 0;
+      const waitMs = provider.deepFallbackAfterMs && deepModel.fallback ? (testing.deepWaitMs() ?? provider.deepFallbackAfterMs) : 0;
       let inner = new AbortController();
       const relay = () => inner.abort();
       ctrl.signal.addEventListener("abort", relay);
@@ -1187,7 +1189,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
       } catch (err) {
         if (!switched || ctrl.signal.aborted) throw err;
         deepNote =
-          `${provider.deepLabel} had not started after ${Math.round(waitMs / 1000)} seconds, ` +
+          `${deepModel.model} had not started after ${Math.round(waitMs / 1000)} seconds, ` +
           `so this answer is from ${provider.deepFallbackLabel}`;
         setAsking(provider.deepFallbackLabel);
         inner = new AbortController();

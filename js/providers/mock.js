@@ -48,6 +48,10 @@ export function createMock(mode) {
     summary: "Practice mode: sample answers, no key, nothing sent anywhere.",
     models: gemini.models,
     deepLabel: "practice-deep",
+    deepModels: [
+      { id: "deep", label: "practice-deep (falls back if slow)", model: "practice-deep", fallback: true },
+      { id: "deep-quick", label: "practice-deep-quick", model: "practice-deep-quick", fallback: false },
+    ],
     deepFallbackLabel: "practice-fallback",
     deepFallbackAfterMs: 30000,
     lastRequest: null, // what the app sent, kept so tests can inspect it
@@ -55,18 +59,18 @@ export function createMock(mode) {
     requests: 0,
     inFlight: 0,
     mostAtOnce: 0,
-    async explain({ system, user, parts, stable, image, pageImage, signal, deep = false, variant, onText }) {
-      this.lastRequest = { system, user, deep, variant, parts, stable, image: image ? { mime: image.mime, bytes: Math.round(image.base64.length * 0.75) } : null, pageImage: !!pageImage };
+    async explain({ system, user, parts, stable, image, pageImage, signal, deep = false, variant, deepVariant, onText }) {
+      this.lastRequest = { system, user, deep, variant, deepVariant, parts, stable, image: image ? { mime: image.mime, bytes: Math.round(image.base64.length * 0.75) } : null, pageImage: !!pageImage };
       this.history.push(this.lastRequest);
       this.requests++;
       this.mostAtOnce = Math.max(this.mostAtOnce, ++this.inFlight);
       try {
-        return await this.reply({ system, user, image, pageImage, signal, deep, variant, onText });
+        return await this.reply({ system, user, image, pageImage, signal, deep, variant, deepVariant, onText });
       } finally {
         this.inFlight--;
       }
     },
-    async reply({ system, user, image, pageImage, signal, deep, variant, onText }) {
+    async reply({ system, user, image, pageImage, signal, deep, variant, deepVariant, onText }) {
       if (stuck && deep === true) await wait(3600000, signal); // never answers; only an abort ends it
       if (/Reply with the name only/.test(system)) { // a name for an unnamed note (nameRequest)
         await wait(200, signal);
@@ -108,7 +112,7 @@ export function createMock(mode) {
       }
       return {
         text: reply,
-        model: deep === "fallback" ? "practice-fallback" : deep ? "practice-deep" : "practice-fast" + (variant ? ` (${variant})` : ""),
+        model: deep === "fallback" ? "practice-fallback" : deep ? (deepVariant === "deep-quick" ? "practice-deep-quick" : "practice-deep") : "practice-fast" + (variant ? ` (${variant})` : ""),
         thinking: deep ? "LOW" : (/minimal/.test(variant || "lite-low") ? "MINIMAL" : "LOW"),
         streamed: true,
         thinkingRetry: false,

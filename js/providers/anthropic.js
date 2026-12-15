@@ -23,7 +23,12 @@ const MODELS = [
   { id: "sonnet", model: "claude-sonnet-5-5", effort: "low", fallbacks: true, label: "Claude Sonnet 5.5 · stronger" },
   { id: "opus", model: "claude-opus-5-5", effort: "low", fallbacks: true, label: "Claude Opus 5.5 · strongest, dearest" },
 ];
-const DEEP = { model: "claude-sonnet-5-5", effort: "high", fallbacks: true };
+// "Think harder": a stronger model, or the same with more effort. Default first.
+const DEEP_MODELS = [
+  { id: "sonnet", model: "claude-sonnet-5-5", effort: "high", fallbacks: true, label: "Claude Sonnet 5.5, thinking hard" },
+  { id: "opus", model: "claude-opus-5-5", effort: "high", fallbacks: true, label: "Claude Opus 5.5, thinking hard · strongest, dearest" },
+];
+const DEEP = DEEP_MODELS[0];
 // Anthropic only caches a beginning of at least 512 tokens on these models.
 const MIN_CACHE_CHARS = 2500;
 
@@ -41,8 +46,8 @@ function classify(status, error) {
   return new ProviderError("unknown", detail);
 }
 
-async function explain({ system, user, parts, stable = 0, image, pageImage, key, signal, deep = false, variant, onText }) {
-  const choice = deep ? DEEP : (MODELS.find((m) => m.id === variant) || MODELS[0]);
+async function explain({ system, user, parts, stable = 0, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
+  const choice = deep ? (DEEP_MODELS.find((m) => m.id === deepVariant) || DEEP) : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   // The unchanging part first: whole earlier pages, each its own block, with a
   // cache mark on the last one. A later highlight further down the document
   // begins with the same pages, so Anthropic reuses them at a tenth of the
@@ -133,6 +138,7 @@ export const anthropic = {
   keyHelp: "Paid: your Anthropic account needs credit.",
   models: MODELS.map(({ id, label }) => ({ id, label, image: true, contextChars: CONTEXT_CHARS })),
   deepLabel: DEEP.model,
+  deepModels: DEEP_MODELS.map(({ id, label, model, fallback }) => ({ id, label, model, fallback: !!fallback })),
   explain,
   async testKey(key, signal) {
     await explain({ system: "", user: "Reply with the single word OK.", key, signal });

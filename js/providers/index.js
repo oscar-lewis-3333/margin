@@ -12,16 +12,18 @@
 //   models            [{ id, label, image, contextChars }], the default first.
 //                     image: can it read pictures. contextChars: how much
 //                     earlier text may be sent with a request.
-//   deepLabel         the model used by "Think harder"
+//   deepLabel         the model used by "Think harder" by default
+//   deepModels        [{ id, label, model, fallback }] for "Think harder", the
+//                     default first; fallback: may switch to deepFallbackLabel
 //   deepFallbackAfterMs, deepFallbackLabel   (optional) if "Think harder" has
 //                     not started after this long, explain() is called again
 //                     with deep: "fallback"
-//   explain({ system, user, parts, stable, image, pageImage, key, signal, deep, variant, onText })
+//   explain({ system, user, parts, stable, image, pageImage, key, signal, deep, variant, deepVariant, onText })
 //                     pageImage (optional): the whole page, sent after image
 //                     -> { text, model, thinking, streamed, thinkingRetry, fallbackReason, cache }
 //                     parts joined are `user`; the first `stable` parts are
 //                     unchanged from one request to the next (for caching)
-//                     variant is a models[].id; onText(delta) is called as text arrives;
+//                     variant is a models[].id, deepVariant a deepModels[].id; onText(delta) is called as text arrives;
 //                     failures are thrown as ProviderError (see errors.js)
 //   testKey(key, signal)   resolves (optionally with a sentence to show) if the
 //                     key works, throws ProviderError if not

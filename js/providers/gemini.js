@@ -22,7 +22,12 @@ const MODELS = [
 // "Think harder": the strongest free model. It took 8-125 seconds in the same
 // comparison, so if it has not started after 30 seconds the app asks the
 // fallback instead.
-const DEEP = { model: "gemini-4-hydrogen", thinkingLevel: "LOW" };
+// fallback: may be switched to DEEP_FALLBACK when slow to start. Default first.
+const DEEP_MODELS = [
+  { id: "hydrogen", model: "gemini-4-hydrogen", thinkingLevel: "LOW", fallback: true, label: "gemini-4-hydrogen · strongest free (gemini-3.6-flash if slow to start)" },
+  { id: "flash36", model: "gemini-3.6-flash", thinkingLevel: "LOW", label: "gemini-3.6-flash · quicker" },
+];
+const DEEP = DEEP_MODELS[0];
 const DEEP_FALLBACK = { model: "gemini-3.6-flash", thinkingLevel: "LOW" };
 
 function classify(httpStatus, error) {
@@ -74,8 +79,8 @@ function textOf(chunk, state) {
     .join("");
 }
 
-async function explain({ system, user, image, pageImage, key, signal, deep = false, variant, onText }) {
-  const choice = deep === "fallback" ? DEEP_FALLBACK : deep ? DEEP : (MODELS.find((m) => m.id === variant) || MODELS[0]);
+async function explain({ system, user, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
+  const choice = deep === "fallback" ? DEEP_FALLBACK : deep ? (DEEP_MODELS.find((m) => m.id === deepVariant) || DEEP) : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   const { model, thinkingLevel } = choice;
   const parts = [{ text: user }];
   for (const picture of [image, pageImage].filter(Boolean)) parts.push({ inlineData: { mimeType: picture.mime, data: picture.base64 } });
@@ -122,6 +127,7 @@ export const gemini = {
     contextChars: CONTEXT_CHARS,
   })),
   deepLabel: DEEP.model,
+  deepModels: DEEP_MODELS.map(({ id, label, model, fallback }) => ({ id, label, model, fallback: !!fallback })),
   deepFallbackLabel: DEEP_FALLBACK.model,
   deepFallbackAfterMs: 30000,
   explain,

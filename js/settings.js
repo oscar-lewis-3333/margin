@@ -1,4 +1,4 @@
-// Settings panel: provider, key, model, reading preferences, and the Testing
+// Settings panel: provider, key, models, reading preferences, and the Testing
 // section. Keys live only in this browser's localStorage, one per provider,
 // and each is handed only to the provider it belongs to.
 import { PROVIDERS, chosenProvider, chooseProvider, getProvider } from "./providers/index.js";
@@ -19,6 +19,7 @@ const ANSWER_LANGUAGE_NAME = "margin.answerLanguage";
 const CODE_LANGUAGE_NAME = "margin.codeLanguage";
 const keyName = (provider) => "margin.key." + provider.id;
 const modelName = (provider) => "margin.model." + provider.id;
+const deepName = (provider) => "margin.deepModel." + provider.id;
 
 const read = (name) => {
   try { return localStorage.getItem(name); } catch { return null; }
@@ -47,6 +48,11 @@ export function modelChoice() {
   const provider = getProvider();
   const id = testing.modelOverride() ?? read(modelName(chosenProvider()));
   return provider.models.find((m) => m.id === id) || provider.models[0];
+}
+// The "Think harder" model in use, as for modelChoice. Undefined for a provider without a list.
+export function deepChoice() {
+  const list = getProvider().deepModels || [];
+  return list.find((m) => m.id === read(deepName(chosenProvider()))) || list[0];
 }
 
 // Automatic: an explanation starts when a highlight is finished. Manual: the
@@ -94,6 +100,7 @@ export function initSettings({ onLanguage = () => {} } = {}) {
   const testBtn = $("testKey");
   const providerSelect = $("providerSelect");
   const modelSelect = $("modelChoice");
+  const deepSelect = $("deepChoice");
   let keyTest = null;
 
   function say(text, tone = "") {
@@ -137,9 +144,14 @@ export function initSettings({ onLanguage = () => {} } = {}) {
     $("showKey").checked = false;
     modelSelect.textContent = "";
     const shown = getProvider(); // the practice provider lists its own models
-    shown.models.forEach((m, i) => modelSelect.add(new Option(m.label + (i === 0 ? " (default)" : ""), m.id)));
+    // The provider's own default is the recommended one.
+    shown.models.forEach((m, i) => modelSelect.add(new Option(m.label + (i === 0 ? " (recommended)" : ""), m.id)));
     modelSelect.value = modelChoice().id;
-    $("deepLabel").textContent = shown.deepLabel;
+    deepSelect.textContent = "";
+    const deep = shown.deepModels || [{ id: "", label: shown.deepLabel }];
+    deep.forEach((m, i) => deepSelect.add(new Option(m.label + (i === 0 ? " (recommended)" : ""), m.id)));
+    deepSelect.value = deepChoice()?.id ?? "";
+    deepSelect.disabled = deep.length < 2;
     say(input.value ? "A key is saved in this browser." : "No key saved yet.");
   }
 
@@ -161,9 +173,8 @@ export function initSettings({ onLanguage = () => {} } = {}) {
   };
   reader.addEventListener("input", fitReader);
 
-  // focus: "provider" opens with the provider list focused; "switch" also opens
-  // Advanced, for a failure that suggests another model or provider; otherwise
-  // the key box. Advanced starts closed each time otherwise.
+  // focus: "provider" opens with the provider list focused; "switch" with the
+  // model list, for a failure that suggests another model; otherwise the key box.
   function open(focus) {
     showProvider();
     $("readerLevel").value = readerLevel();
@@ -175,11 +186,10 @@ export function initSettings({ onLanguage = () => {} } = {}) {
     $("testPicture").checked = testing.saved.picture();
     $("testEarlier").checked = testing.saved.earlier();
     $("appVersion").textContent = APP_NAME + " version " + (window.MARGIN_VERSION || "unknown");
-    $("advanced").open = focus === "switch";
     $("testing").open = false;
     dialog.showModal();
     fitReader();
-    (focus === "provider" || focus === "switch" ? providerSelect : input).focus();
+    (focus === "switch" ? modelSelect : focus === "provider" ? providerSelect : input).focus();
   }
 
   $("settingsBtn").addEventListener("click", () => open());
@@ -192,6 +202,10 @@ export function initSettings({ onLanguage = () => {} } = {}) {
     const provider = getProvider();
     // The default is stored as "no choice", so a later change of default is picked up.
     write(modelName(chosenProvider()), modelSelect.value === provider.models[0].id ? null : modelSelect.value);
+  });
+  deepSelect.addEventListener("change", () => {
+    const list = getProvider().deepModels || [];
+    write(deepName(chosenProvider()), deepSelect.value === list[0]?.id ? null : deepSelect.value);
   });
   $("showKey").addEventListener("change", (e) => {
     input.type = e.target.checked ? "text" : "password";

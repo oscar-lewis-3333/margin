@@ -31,7 +31,8 @@ _(A short screen recording will go here.)_
   result in several languages).
   *Convert to LaTeX* gives copyable LaTeX source for printed or handwritten
   maths.
-  A "Think harder" button asks a stronger model when you want more.
+  A "Think harder" button asks a stronger model when you want more. Both
+  models can be chosen near the top of Settings.
   Explanations can be written in any language you choose in Settings, while
   formulas and code stay as they are.
 - **Notes you can come back to.** Each highlight or box becomes a note with a

@@ -27,7 +27,12 @@ const MODELS = [
   { id: "gemma", model: "google/gemma-4-31b-it:free", label: "Gemma 4 31B (free: slow, few requests a day)", paid: false },
   { id: "free", model: "openrouter/free", label: "Any free model OpenRouter picks (slow, few requests a day)", paid: false },
 ];
-const DEEP = { model: "~anthropic/claude-sonnet-latest" };
+// "Think harder" (with high reasoning effort). Default first.
+const DEEP_MODELS = [
+  { id: "sonnet", model: "~anthropic/claude-sonnet-latest", label: "Claude Sonnet, latest, thinking hard" },
+  { id: "gpt-mini", model: "~openai/gpt-mini-latest", label: "OpenAI GPT mini, latest, thinking hard · cheaper" },
+];
+const DEEP = DEEP_MODELS[0];
 // Keep any reasoning text out of the reply; low effort for speed, high for "Think harder".
 const reasoning = (effort) => ({ reasoning: { effort, exclude: true } });
 
@@ -68,8 +73,8 @@ async function classify(status, error, res, key, signal) {
   return new ProviderError("unknown", detail);
 }
 
-async function explain({ system, user, image, pageImage, key, signal, deep = false, variant, onText }) {
-  const choice = deep ? DEEP : (MODELS.find((m) => m.id === variant) || MODELS[0]);
+async function explain({ system, user, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
+  const choice = deep ? (DEEP_MODELS.find((m) => m.id === deepVariant) || DEEP) : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   const effort = deep ? "high" : "low";
   const result = await chatExplain({
     url: URL,
@@ -142,6 +147,7 @@ export const openrouter = {
   autoNote: "Off by default for OpenRouter, so that each highlight does not spend a request: its free models allow about 50 a day.",
   models: MODELS.map(({ id, label, paid }) => ({ id, label, paid, image: true, contextChars: CONTEXT_CHARS })),
   deepLabel: DEEP.model,
+  deepModels: DEEP_MODELS.map(({ id, label, model, fallback }) => ({ id, label, model, fallback: !!fallback })),
   signIn,
   explain,
   // Which of the models this key can actually use: paid ones need credit.

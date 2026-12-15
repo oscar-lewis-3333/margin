@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.15-35";
-    window.MARGIN_FINGERPRINT = "603c3744d6150577";
+    window.MARGIN_VERSION = "2026.12.15-38";
+    window.MARGIN_FINGERPRINT = "4fd1bb8d5af0437f";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -269,6 +269,13 @@
       </div>
       <p id="settingsStatus" class="status" role="status"></p>
 
+      <h3 class="settings-section">Models</h3>
+      <label for="modelChoice">For each highlight</label>
+      <select id="modelChoice"></select>
+      <label for="deepChoice">For “Think harder”</label>
+      <select id="deepChoice"></select>
+      <p class="hint">“Think harder” is slower and, on paid providers, costs more per answer.</p>
+
       <h3 class="settings-section">Explanations</h3>
       <label for="readerLevel">Explain it for</label>
       <textarea id="readerLevel" rows="2" autocomplete="off"></textarea>
@@ -299,18 +306,12 @@
         Ask before deleting a note</label>
       <p class="hint">Deleted notes can be brought back with Undo in the side panel.</p>
 
-      <details id="advanced" class="advanced">
-        <summary>Advanced</summary>
-        <label for="modelChoice">Model</label>
-        <select id="modelChoice"></select>
-        <p class="hint">Used for ordinary explanations. "Think harder" uses <span id="deepLabel"></span>.</p>
-        <details id="testing" class="testing">
-          <summary>Testing (for development)</summary>
-          <p class="hint">These are for checking speed and answer quality. Ordinary use does not need them.</p>
-          <label class="check"><input id="testTiming" type="checkbox"> Show timing on cards (adds a Compare models button to new cards, for the chosen provider's models)</label>
-          <label class="check"><input id="testPicture" type="checkbox"> Send picture</label>
-          <label class="check"><input id="testEarlier" type="checkbox"> Send earlier text</label>
-        </details>
+      <details id="testing" class="testing">
+        <summary>Testing (for development)</summary>
+        <p class="hint">These are for checking speed and answer quality. Ordinary use does not need them.</p>
+        <label class="check"><input id="testTiming" type="checkbox"> Show timing on cards (adds a Compare models button to new cards, for the chosen provider's models)</label>
+        <label class="check"><input id="testPicture" type="checkbox"> Send picture</label>
+        <label class="check"><input id="testEarlier" type="checkbox"> Send earlier text</label>
       </details>
 
       <div class="row dialog-foot">

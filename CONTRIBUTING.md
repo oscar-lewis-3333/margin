@@ -35,7 +35,7 @@ Open <http://localhost:8765/>. Useful address switches while developing:
 | `?mock=slow`, `?mock=stuck` | A slow answer; a "Think harder" that never starts |
 | `?timing=1` | Timing and what was sent, on each card |
 
-Settings › Advanced › Testing has the same timing switch, plus model comparison.
+Settings › Testing has the same timing switch, plus model comparison.
 
 ## Before every commit: stamp the version
 
@@ -123,7 +123,9 @@ the top; `groq.js` and `openai.js` are short examples to copy.
    - `models`: the options, the default first, each with `image` (can it read
      pictures) and `contextChars` (how much earlier text to send; keep it
      within any free-tier limit);
-   - `deepLabel`: the model "Think harder" uses;
+   - `deepLabel`: the model "Think harder" uses by default, and `deepModels`:
+     the choices for it in Settings, recommended first (`explain` gets the
+     chosen one as `deepVariant`);
    - `explain(...)`: sends the request, calls `onText` as text arrives, falls
      back to a non-streamed request if the stream cannot be read, and returns
      `{ text, model, thinking, streamed }`;
@@ -138,7 +140,7 @@ the top; `groq.js` and `openai.js` are short examples to copy.
 7. **Try it** with a made-up key (you should see "didn't accept your key"), with
    a real key, with "Think harder", and with a drawn box if its models read
    pictures. Ordinary explanations should finish within about six seconds; use
-   Settings › Advanced › Testing › Compare models to time each model.
+   Settings › Testing › Compare models to time each model.
 
 ## Licence
 

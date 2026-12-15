@@ -18,7 +18,12 @@ const MODELS = [
   { id: "terra", model: "gpt-6.1-terra", effort: "low", label: "GPT-6.1 Terra" },
   { id: "sol", model: "gpt-6.2-sol", effort: "low", label: "GPT-6.2 Sol · stronger" },
 ];
-const DEEP = { model: "gpt-6.2-sol", effort: "medium" };
+// "Think harder": the strongest model with more effort. Default first.
+const DEEP_MODELS = [
+  { id: "sol-medium", model: "gpt-6.2-sol", effort: "medium", label: "GPT-6.2 Sol, thinking harder" },
+  { id: "sol-high", model: "gpt-6.2-sol", effort: "high", label: "GPT-6.2 Sol, thinking hardest · slowest, dearest" },
+];
+const DEEP = DEEP_MODELS[0];
 
 const NO_CREDIT = /credit_balance_exhausted|insufficient_quota|spend_limit_exceeded|usage_limit_exceeded|billing/;
 
@@ -35,8 +40,8 @@ function classify(status, error) {
   return new ProviderError("unknown", detail);
 }
 
-async function explain({ system, user, image, pageImage, key, signal, deep = false, variant, onText }) {
-  const choice = deep ? DEEP : (MODELS.find((m) => m.id === variant) || MODELS[0]);
+async function explain({ system, user, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
+  const choice = deep ? (DEEP_MODELS.find((m) => m.id === deepVariant) || DEEP) : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   const result = await chatExplain({
     url: URL,
     headers: { Authorization: `Bearer ${key}` },
@@ -59,6 +64,7 @@ export const openai = {
   keyHelp: "Paid: your OpenAI account needs credit. OpenAI says it does not train on what is sent this way.",
   models: MODELS.map(({ id, label }) => ({ id, label, image: true, contextChars: CONTEXT_CHARS })),
   deepLabel: DEEP.model,
+  deepModels: DEEP_MODELS.map(({ id, label, model, fallback }) => ({ id, label, model, fallback: !!fallback })),
   explain,
   async testKey(key, signal) {
     await explain({ system: "", user: "Reply with the single word OK.", key, signal });

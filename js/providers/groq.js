@@ -21,7 +21,12 @@ const MODELS = [
   // A picture alone counts as 2,048 tokens here, so almost no earlier text fits.
   { id: "qwen", model: "qwen/qwen3.8-27b", label: "Qwen 3.8 27B · reads pictures (preview; very little earlier text)", image: true, contextChars: 800, output: 700, settings: { reasoning_format: "hidden" } },
 ];
-const DEEP = { model: "openai/gpt-oss-120b", output: 1800, settings: { reasoning_effort: "high", include_reasoning: false } };
+// "Think harder" (text only): more reasoning and room to answer. Default first.
+const DEEP_MODELS = [
+  { id: "oss120", model: "openai/gpt-oss-120b", label: "GPT-OSS 120B, thinking hard (text only)", output: 1800, settings: { reasoning_effort: "high", include_reasoning: false } },
+  { id: "oss20", model: "openai/gpt-oss-20b", label: "GPT-OSS 20B, thinking hard · quicker (text only)", output: 1800, settings: { reasoning_effort: "high", include_reasoning: false } },
+];
+const DEEP = DEEP_MODELS[0];
 
 function classify(status, error, res) {
   const detail = detailOf(status, error);
@@ -44,8 +49,8 @@ function classify(status, error, res) {
   return new ProviderError("unknown", detail);
 }
 
-async function explain({ system, user, image, pageImage, key, signal, deep = false, variant, onText }) {
-  const choice = deep ? DEEP : (MODELS.find((m) => m.id === variant) || MODELS[0]);
+async function explain({ system, user, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
+  const choice = deep ? (DEEP_MODELS.find((m) => m.id === deepVariant) || DEEP) : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   const result = await chatExplain({
     url: URL,
     headers: { Authorization: `Bearer ${key}` },
@@ -68,6 +73,7 @@ export const groq = {
   keyHelp: "Free plan with daily limits. Groq says it does not keep what you send, except briefly to investigate errors or abuse.",
   models: MODELS.map(({ id, label, image, contextChars }) => ({ id, label, image, contextChars })),
   deepLabel: DEEP.model,
+  deepModels: DEEP_MODELS.map(({ id, label, model, fallback }) => ({ id, label, model, fallback: !!fallback })),
   explain,
   async testKey(key, signal) {
     await explain({ system: "", user: "Reply with the single word OK.", key, signal });
