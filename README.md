@@ -29,9 +29,11 @@ _(A short screen recording will go here.)_
   library and NumPy) that checks a formula or result with concrete numbers.
   *Convert to LaTeX* gives copyable LaTeX source for printed or handwritten
   maths.
-  A "Think harder" button asks a stronger model when you want more. In
-  Settings you can choose the kind after each highlight, and have a change
-  of kind redo your last explanation; either, both or neither.
+  A "Think harder" button asks a stronger model when you want more.
+- **Notes you can come back to.** Each highlight or box becomes a note with a
+  short name written by the model. Notes fold down to their names; open one
+  and each kind of explanation is its own fold, asked the first time you open
+  it and kept afterwards.
 - **Built for maths.** It sends a picture of the lines along with their text,
   so formulas that come out garbled when copied from a PDF are still read
   correctly. You can draw a box round an equation, a figure, or part of a

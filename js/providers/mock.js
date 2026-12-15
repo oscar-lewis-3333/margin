@@ -68,6 +68,11 @@ export function createMock(mode) {
     },
     async reply({ system, user, image, pageImage, signal, deep, variant, onText }) {
       if (stuck && deep === true) await wait(3600000, signal); // never answers; only an abort ends it
+      if (/Reply with the name only/.test(system)) { // a name for an unnamed note (nameRequest)
+        await wait(200, signal);
+        if (failure) throw new ProviderError(failure, `mock failure: ${failure}`);
+        return { text: `Sample name ${this.requests}`, model: "practice-fast", thinking: "MINIMAL", streamed: true, thinkingRetry: false };
+      }
       await wait(deep ? 2500 : slow ? 4000 : 300, signal);
       if (failure) throw new ProviderError(failure, `mock failure: ${failure}`);
       const lines = between(user, "lines");
@@ -90,7 +95,10 @@ export function createMock(mode) {
         (image ? "a picture of the lines" : "no picture") +
         (between(user, "after") ? `; ${between(user, "after").length} characters of text after the box` : "") +
         (pageImage ? "; a picture of the whole page." : ".");
+      // A name for the note, when one is asked for (see TITLE in prompt.js).
+      const title = /starts "Title: "/.test(system) ? `Title: Sample note ${this.requests}\n\n` : "";
       if (latex) reply = "```latex\n% Sample conversion (no AI was used)\n\\[ \\int_0^1 x^2\\,dx = \\frac{1}{3} \\tag{3.1} \\]\n```\n";
+      reply = title + reply;
       // Arrive a few words at a time, as a real streamed reply does.
       const pieces = reply.match(/\S+\s*/g) || [];
       for (let i = 0; i < pieces.length; i += 3) {

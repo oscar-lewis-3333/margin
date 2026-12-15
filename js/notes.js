@@ -32,8 +32,8 @@ export function createMarkers(container, { onOpen, onDelete }) {
       const marker = document.createElement("button");
       marker.type = "button";
       marker.className = "note-marker";
-      marker.title = "Show the explanation of: " + note.label;
-      marker.setAttribute("aria-label", "Show the explanation of: " + note.label);
+      marker.title = `Open “${note.label}”`;
+      marker.setAttribute("aria-label", `Open “${note.label}”`);
       marker.textContent = "✎";
       // pointerdown is cancelled above (no text selection), so focus is given
       // here: on a touch screen, the first tap also brings up the cross.
@@ -41,8 +41,8 @@ export function createMarkers(container, { onOpen, onDelete }) {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "note-marker-delete";
-      remove.title = "Delete this note";
-      remove.setAttribute("aria-label", "Delete the note on: " + note.label);
+      remove.title = `Delete “${note.label}”`;
+      remove.setAttribute("aria-label", `Delete “${note.label}”`);
       remove.addEventListener("click", (e) => { e.stopPropagation(); onDelete(note.id, remove); });
       mark.append(marker, remove);
       pageEl.append(mark);
@@ -67,8 +67,8 @@ export function createMarkers(container, { onOpen, onDelete }) {
 const DATE = { day: "numeric", month: "long", year: "numeric" };
 const dateOf = (ms) => new Date(ms).toLocaleDateString("en-GB", DATE);
 
-// notes: saved note records. modeLabel(id) -> "Intuition" etc.
-export function notesToMarkdown(docName, notes, modeLabel) {
+// notes: saved note records. kinds: [{ id, label }], in the order to list answers.
+export function notesToMarkdown(docName, notes, kinds) {
   const ordered = notes.slice().sort((a, b) =>
     a.selection.firstPage - b.selection.firstPage ||
     (a.selection.anchor.marks[0]?.y ?? 0) - (b.selection.anchor.marks[0]?.y ?? 0) ||
@@ -81,13 +81,19 @@ export function notesToMarkdown(docName, notes, modeLabel) {
   ];
   for (const note of ordered) {
     const s = note.selection;
-    out.push("", `## Page ${s.firstPage}${s.lastPage > s.firstPage ? `–${s.lastPage}` : ""} · ${modeLabel(note.mode)}`, "");
+    const pages = `Page ${s.firstPage}${s.lastPage > s.firstPage ? `–${s.lastPage}` : ""}`;
+    out.push("", `## ${note.title ? `${note.title} (${pages.toLowerCase()})` : pages}`, "");
     if (s.box && note.thumb) out.push(`![Boxed region on page ${s.firstPage}](${note.thumb})`, "");
     if (s.text) out.push("> " + s.text.replace(/\s+/g, " ").trim(), "");
     else if (!note.thumb) out.push(`> (Boxed region on page ${s.firstPage})`, "");
-    out.push(note.answer.trim(), "");
-    const about = [note.deep ? "Deeper answer" : null, [note.provider, note.model].filter(Boolean).join(", "), dateOf(note.updatedAt || note.createdAt)].filter(Boolean);
-    out.push(`*${about.join(" · ")}*`);
+    for (const kind of kinds) {
+      const a = note.answers?.[kind.id];
+      if (!a?.answer) continue;
+      out.push("", `### ${kind.label}`, "", a.answer.trim(), "");
+      const about = [a.deep ? "Deeper answer" : null, [a.provider, a.model].filter(Boolean).join(", ")].filter(Boolean);
+      if (about.length) out.push(`*${about.join(" · ")}*`);
+    }
+    out.push("", `*Saved ${dateOf(note.updatedAt || note.createdAt)}*`);
   }
   return out.join("\n") + "\n";
 }

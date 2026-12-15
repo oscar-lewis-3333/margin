@@ -11,8 +11,9 @@ const AUTO_NAME = "margin.autoExplain";
 const READER_NAME = "margin.readerLevel";
 const MODE_NAME = "margin.mode";
 const CHOOSE_NAME = "margin.chooseMode";
-const REDO_NAME = "margin.redoOnModeChange";
-const CONFIRM_DELETE_NAME = "margin.confirmDelete";
+// A new name (it was margin.confirmDelete), so asking is on again for everyone
+// after the question became a clearer pop-up with its own switch.
+const CONFIRM_DELETE_NAME = "margin.askBeforeDelete";
 const keyName = (provider) => "margin.key." + provider.id;
 const modelName = (provider) => "margin.model." + provider.id;
 
@@ -68,10 +69,7 @@ export function setMode(id) {
 }
 // Highlights wait for a click on one of the kinds, instead of using "Explain as".
 export const chooseModeAfter = () => read(CHOOSE_NAME) === "1";
-// Changing "Explain as" asks the most recent explanation again in the new kind.
-// Independent of chooseModeAfter: either way, one highlight may be wanted in two kinds.
-export const redoOnModeChange = () => read(REDO_NAME) === "1";
-// Deleting a note from its marker on the page asks first (on unless turned off).
+// Deleting a note (from its marker or its Delete button) asks first, unless turned off.
 export const confirmDelete = () => read(CONFIRM_DELETE_NAME) !== "0";
 export const setConfirmDelete = (on) => write(CONFIRM_DELETE_NAME, on ? null : "0");
 
@@ -157,7 +155,6 @@ export function initSettings() {
     showProvider();
     $("readerLevel").value = readerLevel();
     $("chooseMode").checked = chooseModeAfter();
-    $("redoOnMode").checked = redoOnModeChange();
     $("confirmDelete").checked = confirmDelete();
     $("testTiming").checked = testing.saved.timing();
     $("testPicture").checked = testing.saved.picture();
@@ -186,7 +183,6 @@ export function initSettings() {
   });
   $("autoExplain").addEventListener("change", (e) => write(autoName(chosenProvider()), e.target.checked ? "1" : "0"));
   $("chooseMode").addEventListener("change", (e) => write(CHOOSE_NAME, e.target.checked ? "1" : null));
-  $("redoOnMode").addEventListener("change", (e) => write(REDO_NAME, e.target.checked ? "1" : null));
   $("confirmDelete").addEventListener("change", (e) => setConfirmDelete(e.target.checked));
   $("signInBtn").addEventListener("click", async () => {
     try {

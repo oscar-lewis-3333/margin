@@ -19,7 +19,7 @@ function makeButton(label, run, primary = false) {
   b.type = "button";
   b.className = "btn small" + (primary ? " primary" : "");
   b.textContent = label;
-  b.addEventListener("click", (e) => { e.stopPropagation(); run(); });
+  b.addEventListener("click", (e) => { e.stopPropagation(); run(b); }); // the button, for a pop-up to point at
   return b;
 }
 
@@ -57,7 +57,7 @@ export function createSidebar() {
   const empty = $("sidebarEmpty");
 
   // ---- open / close ----
-  function setOpen(open, keep = true) {
+  function showPanel(open, keep = true) {
     document.body.classList.toggle("side-closed", !open);
     toggleBtn.setAttribute("aria-expanded", String(open));
     toggleBtn.textContent = open ? "Hide panel" : "Show panel";
@@ -65,9 +65,9 @@ export function createSidebar() {
   }
   const isOpen = () => !document.body.classList.contains("side-closed");
   // Wide screens: open unless the user closed it. Narrow screens: closed until needed.
-  setOpen(narrow() ? false : recall(OPEN_KEY) !== "0", false);
-  toggleBtn.addEventListener("click", () => setOpen(!isOpen()));
-  $("sidebarClose").addEventListener("click", () => setOpen(false));
+  showPanel(narrow() ? false : recall(OPEN_KEY) !== "0", false);
+  toggleBtn.addEventListener("click", () => showPanel(!isOpen()));
+  $("sidebarClose").addEventListener("click", () => showPanel(false));
 
   // ---- resize by dragging the edge (or arrow keys on the edge) ----
   const maxWidth = () => Math.max(MIN_WIDTH, Math.round(window.innerWidth * 0.6));
@@ -123,29 +123,177 @@ export function createSidebar() {
     refreshEmpty();
   }
 
-  // ---- cards ----
-  // quote: shortened highlighted text. onJump: scroll the PDF to the passage.
-  // tag: the kind of explanation, shown beside the page number.
+  // ---- notes ----
+  // One card per highlight or box. Its head shows the note's name and opens
+  // or closes it; inside are the quote (jumps to the passage), a fold for each
+  // kind of explanation asked so far, and the note's own actions.
+  // kinds: [{ id, label }], in the order folds are listed.
+  // onOpenKind(id): a kind's fold was opened by the reader. onOpen(): the note
+  // was opened. onRename(text): the reader typed a new name.
   // when: the date shown on a saved note. atEnd: add below the others (restoring).
-  function addCard({ quote, page, tag, when, onJump, atEnd = false }) {
+  function addNote({ quote, title, page, when, kinds, onJump, onOpenKind, onOpen, onRename, atEnd = false, open = false }) {
     const el = document.createElement("article");
-    el.className = "card";
-    const head = document.createElement("button");
-    head.type = "button";
-    head.className = "card-quote";
-    head.title = "Show this passage in the PDF";
-    const q = document.createElement("span");
-    q.className = "card-quote-text";
-    q.textContent = "“" + quote + "”";
-    const p = document.createElement("span");
-    p.className = "card-page";
-    const label = () => ["Page " + page, tag, when].filter(Boolean).join(" · ");
-    p.textContent = label();
+    el.className = "card note";
+    // The head: a click anywhere opens or closes the note, except on the name,
+    // which is renamed in place (it shows a box under the pointer).
+    const head = document.createElement("div");
+    head.className = "note-head";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "note-chevron";
+    toggle.setAttribute("aria-label", "Open or close this note");
+    const name = document.createElement("span");
+    name.className = "note-name";
+    name.tabIndex = 0;
+    name.setAttribute("role", "button");
+    name.title = "Rename this note";
+    const meta = document.createElement("span");
+    meta.className = "card-page";
+    head.append(toggle, name, meta);
+
+    const inner = document.createElement("div");
+    inner.className = "note-inner";
     const thumb = document.createElement("img");
     thumb.className = "card-thumb";
     thumb.alt = "The boxed region";
     thumb.hidden = true;
-    head.append(thumb, q, p);
+    const jump = document.createElement("button");
+    jump.type = "button";
+    jump.className = "card-quote";
+    jump.title = "Show this passage in the PDF";
+    const q = document.createElement("span");
+    q.className = "card-quote-text";
+    q.textContent = "“" + quote + "”";
+    jump.append(thumb, q);
+    jump.addEventListener("click", () => onJump());
+    const list = document.createElement("div");
+    list.className = "note-kinds";
+    const noteActions = document.createElement("div");
+    noteActions.className = "card-actions note-actions";
+    inner.append(jump, list, noteActions);
+    el.append(head, inner);
+
+    const label = () => ["Page " + page, when].filter(Boolean).join(" · ");
+    const showName = () => {
+      name.textContent = title || "“" + quote + "”";
+      name.classList.toggle("untitled", !title);
+      name.setAttribute("aria-label", "Rename this note: " + (title || quote));
+      meta.textContent = label();
+    };
+
+    // Rename: the name becomes a text box; Enter or leaving it saves, Escape cancels.
+    function rename() {
+      const box = document.createElement("input");
+      box.type = "text";
+      box.className = "note-name-edit";
+      box.value = title;
+      box.placeholder = "Name this note";
+      box.maxLength = 80;
+      box.setAttribute("aria-label", "Note name");
+      let done = false;
+      const finish = (save) => {
+        if (done) return;
+        done = true;
+        const text = box.value.replace(/\s+/g, " ").trim();
+        box.replaceWith(name);
+        if (save && text && text !== title) {
+          title = text;
+          showName();
+          onRename(text);
+        }
+        name.focus();
+      };
+      box.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); finish(true); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+      });
+      box.addEventListener("blur", () => finish(true));
+      box.addEventListener("click", (e) => e.stopPropagation());
+      name.replaceWith(box);
+      box.focus();
+      box.select();
+    }
+    name.addEventListener("click", (e) => { e.stopPropagation(); rename(); });
+    name.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); rename(); }
+    });
+    showName();
+    // Closing a note closes its folds too, so it opens again as a list of kinds.
+    function setOpen(on) {
+      const was = !inner.hidden;
+      el.classList.toggle("open", on);
+      inner.hidden = !on;
+      toggle.setAttribute("aria-expanded", String(on));
+      if (!on) for (const s of sections.values()) s.close();
+      if (on && !was) onOpen?.();
+    }
+    // Folds are made only for kinds that are asked, in the order of `kinds`.
+    const sections = new Map();
+    function section(id) {
+      if (sections.has(id)) return sections.get(id);
+      const kind = kinds.find((k) => k.id === id);
+      if (!kind) return null;
+      const made = makeSection(kind, () => onOpenKind(id));
+      sections.set(id, made);
+      const later = kinds.slice(kinds.indexOf(kind) + 1).map((k) => sections.get(k.id)).find(Boolean);
+      list.insertBefore(made.el, later ? later.el : null);
+      return made;
+    }
+
+    setOpen(open);
+    head.addEventListener("click", () => setOpen(inner.hidden));
+
+    if (atEnd) cards.append(el);
+    else {
+      cards.prepend(el);
+      panel.scrollTop = 0;
+    }
+    refreshEmpty();
+
+    return {
+      el,
+      section,
+      hasSection: (id) => sections.has(id),
+      setOpen,
+      isOpen: () => !inner.hidden,
+      setTitle(text) { title = text; showName(); },
+      setWhen(text) { when = text; showName(); },
+      // A small picture of a boxed region, shown with the quote.
+      setThumb(dataUrl) {
+        thumb.src = dataUrl;
+        thumb.hidden = false;
+      },
+      setActions(items = []) { fillActions(noteActions, items); },
+      // Open the note, bring it into view and mark it briefly (from a marker on the page).
+      reveal() {
+        setOpen(true);
+        showPanel(true, false);
+        el.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        el.classList.remove("card-focus");
+        void el.offsetWidth; // restart the highlight
+        el.classList.add("card-focus");
+        setTimeout(() => el.classList.remove("card-focus"), 2000);
+        toggle.focus({ preventScroll: true });
+      },
+      remove() {
+        el.remove();
+        refreshEmpty();
+      },
+    };
+  }
+
+  // One kind of explanation inside a note: a fold whose body holds the answer.
+  // state: "empty" (not asked), "busy", "done" or "failed", shown on the fold's title.
+  function makeSection(kind, onOpened) {
+    const el = document.createElement("details");
+    el.className = "kind kind-empty";
+    const summary = document.createElement("summary");
+    const label = document.createElement("span");
+    label.className = "kind-label";
+    label.textContent = kind.label;
+    const hint = document.createElement("span");
+    hint.className = "kind-hint";
+    summary.append(label, hint);
     const body = document.createElement("div");
     body.className = "card-body";
     body.setAttribute("aria-live", "polite");
@@ -163,30 +311,42 @@ export function createSidebar() {
     const sent = document.createElement("div");
     sent.className = "card-sent";
     sent.hidden = true;
-    el.append(head, body, status, timing, actions, sent, compare);
-    if (atEnd) cards.append(el);
-    else {
-      cards.prepend(el);
-      panel.scrollTop = 0;
-    }
-    refreshEmpty();
+    el.append(summary, body, status, timing, actions, sent, compare);
 
-    // Clicking anywhere on the card (except its buttons, or while selecting
-    // text in it) scrolls the PDF to the passage.
-    el.addEventListener("click", (e) => {
-      if (e.target.closest(".card-actions, .card-compare, .card-sent, .code-wrap, a, details")) return;
-      const sel = document.getSelection();
-      if (!sel.isCollapsed && el.contains(sel.anchorNode)) return;
-      onJump();
+    // Opening the fold asks the app for the answer, unless the app opened it itself.
+    let quiet = false;
+    el.addEventListener("toggle", () => {
+      if (el.open && !quiet) onOpened();
+      quiet = false;
     });
 
     let latest = null;
     let frame = 0;
+    const HINTS = { empty: "", busy: "thinking…", done: "", failed: "did not work" };
     return {
       el,
-      loading() {
+      // Open without asking (the app is already asking, or showing an answer).
+      open() {
+        if (el.open) return;
+        quiet = true;
+        el.open = true;
+      },
+      close() { el.open = false; },
+      setState(state) {
+        el.className = "kind kind-" + state;
+        hint.textContent = HINTS[state] || "";
+      },
+      loading(text = "Thinking") {
         latest = null;
-        body.innerHTML = '<p class="loading">Thinking</p>';
+        body.textContent = "";
+        const p = document.createElement("p");
+        p.className = "loading";
+        p.textContent = text;
+        body.append(p);
+      },
+      clear() {
+        latest = null;
+        body.textContent = "";
       },
       // Called many times while a reply streams in; draws at most once per frame.
       setText(text) {
@@ -222,56 +382,43 @@ export function createSidebar() {
         timing.textContent = text;
         timing.hidden = !text;
       },
-      // Each item is a button { label, run, primary }, or a menu
-      // { label, choices: [{ id, label }], value, onChoose(id) }.
-      setActions(list = []) {
-        actions.textContent = "";
-        for (const item of list) {
-          if (!item.choices) { actions.append(makeButton(item.label, item.run, item.primary)); continue; }
-          const wrap = document.createElement("label");
-          wrap.className = "card-kind";
-          const menu = document.createElement("select");
-          for (const c of item.choices) menu.add(new Option(c.label, c.id));
-          menu.value = item.value;
-          menu.addEventListener("change", () => item.onChoose(menu.value));
-          wrap.append(item.label + " ", menu);
-          actions.append(wrap);
-        }
-      },
+      setActions(items = []) { fillActions(actions, items); },
       // Where "What was sent" shows the request (development).
       sentArea: () => sent,
       // Where "Compare models" stacks its answers.
       compareArea: () => compare,
-      // A small picture of a boxed region, shown above the quote.
-      setThumb(dataUrl) {
-        thumb.src = dataUrl;
-        thumb.hidden = false;
-      },
-      // The kind of explanation shown beside the page number.
-      setTag(text) {
-        tag = text;
-        p.textContent = label();
-      },
-      // Saved: show the date on the card.
-      setWhen(text) {
-        when = text;
-        p.textContent = label();
-      },
-      // Bring the card into view and mark it briefly (from a marker on the page).
-      reveal() {
-        setOpen(true, false);
-        el.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-        el.classList.remove("card-focus");
-        void el.offsetWidth; // restart the highlight
-        el.classList.add("card-focus");
-        setTimeout(() => el.classList.remove("card-focus"), 2000);
-        head.focus({ preventScroll: true });
-      },
-      remove() {
-        el.remove();
-        refreshEmpty();
-      },
     };
+  }
+
+  // Buttons { label, run, primary }, or a menu { label, choices: [{ id, label }],
+  // onChoose(id) } whose label is its first, unselectable line.
+  function fillActions(target, items) {
+    target.textContent = "";
+    for (const item of items) {
+      if (!item.choices) { target.append(makeButton(item.label, item.run, item.primary)); continue; }
+      if (!item.choices.length) continue;
+      const menu = document.createElement("select");
+      menu.className = "kind-menu";
+      menu.setAttribute("aria-label", item.label);
+      const first = new Option(item.label, "");
+      first.disabled = true;
+      first.selected = true;
+      menu.add(first);
+      for (const c of item.choices) menu.add(new Option(c.label, c.id));
+      menu.addEventListener("change", () => item.onChoose(menu.value));
+      target.append(menu);
+    }
+  }
+
+  // Close every note (a new one is about to open), except those in keep.
+  function collapseAll(keep = new Set()) {
+    for (const el of cards.querySelectorAll(".note.open")) {
+      if (keep.has(el)) continue;
+      el.classList.remove("open");
+      el.querySelector(".note-inner").hidden = true;
+      el.querySelector(".note-chevron").setAttribute("aria-expanded", "false");
+      for (const fold of el.querySelectorAll("details.kind")) fold.open = false;
+    }
   }
 
   // ---- a short note at the top of the panel (one at a time) ----
@@ -293,5 +440,5 @@ export function createSidebar() {
     refreshEmpty();
   }
 
-  return { open: () => setOpen(true, false), isOpen, addCard, setPending, clearPending, notice, clearCards };
+  return { open: () => showPanel(true, false), isOpen, addNote, collapseAll, setPending, clearPending, notice, clearCards };
 }

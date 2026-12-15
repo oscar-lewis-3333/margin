@@ -159,6 +159,50 @@ const LATEX_TASK =
   "read or converted, saying what. Otherwise write nothing else.";
 const LATEX_FORMAT = "Apart from the one fenced code block, reply in plain text with no Markdown.";
 
+// Asked for once per note (with its first answer): a name for the list of notes.
+const TITLE =
+  'Before everything else, write one line that starts "Title: " followed by ' +
+  "a name of three to six words for the idea in the lines, like a heading " +
+  "in a list of notes (for example: Title: Convolution smooths rough functions). " +
+  "Then a blank line, then the reply as described above.";
+
+// The reply with its title line taken off. expected: a title was asked for.
+// While the reply is still arriving and the title line is not finished,
+// waiting is true and nothing should be shown yet.
+export function splitTitle(text, expected) {
+  if (!expected) return { title: "", body: text, waiting: false };
+  const lead = text.trimStart();
+  const line = lead.match(/^[*#\s]*title:\**[ \t]*(.*?)[ \t]*\n/i);
+  if (line) {
+    const title = line[1].replace(/^["“*]+|["”*.]+$/g, "").trim().slice(0, 80);
+    return { title, body: lead.slice(line[0].length).trimStart(), waiting: false };
+  }
+  // No finished title line yet: wait while what has arrived could still become one.
+  const start = lead.replace(/^[*#\s]+/, "").toLowerCase();
+  const couldBe = start.startsWith("title:") || "title:".startsWith(start);
+  if (couldBe && lead.length < 120) return { title: "", body: "", waiting: true };
+  return { title: "", body: text, waiting: false };
+}
+
+// A name on its own, for a note that has an answer but no name (saved before
+// notes had names, or the model left out the title line). Small and cheap:
+// the lines and the first answer, no picture, no document.
+export function nameRequest(lines, answer) {
+  const system =
+    "Give a name of three to six words for the idea below, like a heading in " +
+    "a list of study notes (for example: Convolution smooths rough functions). " +
+    "Reply with the name only: no quotation marks, no full stop, nothing else.";
+  const user =
+    (lines.trim() ? "Lines:\n<lines>\n" + lines.trim() + "\n</lines>\n\n" : "") +
+    "Explanation of them:\n<explanation>\n" + answer.slice(0, 3000) + "\n</explanation>";
+  return { system, user };
+}
+// The name from a nameRequest reply (or "" if there is none).
+export function cleanName(text) {
+  const line = String(text || "").trim().split("\n")[0];
+  return line.replace(/^[*#\s]*(title|name):\**\s*/i, "").replace(/^["“*]+|["”*.]+$/g, "").trim().slice(0, 80);
+}
+
 // Only fixes the output format so the reply can be displayed.
 const FORMAT =
   "Write maths in LaTeX. Put inline maths between single dollar signs and " +
@@ -176,18 +220,20 @@ const CODE_FORMAT =
 // boxed: the lines come from a box drawn on the page and the image is sent.
 // after: text just below a drawn box on its page.
 // hasPageImage: a second picture, of the whole page with the box outlined, is sent.
+// title: ask for a name for the note on the first line (see splitTitle).
 // Returns { system, user, parts, stable }. parts joined together are exactly
 // `user`; the first `stable` of them are whole earlier pages, which stay the
 // same from one highlight to the next, so they come first and a provider
 // that caches can reuse them.
-export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false }) {
+export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false }) {
   const picture = boxed && hasImage;
-  const system = mode === "latex"
+  const system = (mode === "latex"
     ? LATEX_TASK + "\n\n" + LATEX_FORMAT
     : (TASKS[mode] || TASKS.intuition) +
       (picture ? "\n\n" + PICTURE : "") +
       `\n\nThe reader is ${(reader || DEFAULT_READER).trim()}. Pitch the explanation at that level.` +
-      "\n\n" + (mode === "python" ? CODE_FORMAT : FORMAT);
+      "\n\n" + (mode === "python" ? CODE_FORMAT : FORMAT)) +
+    (title ? "\n\n" + TITLE : "");
 
   const parts = [];
   let user = "";

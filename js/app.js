@@ -4,7 +4,7 @@ import { createSidebar } from "./sidebar.js";
 import { createBoxSelect } from "./boxselect.js";
 import { createDocText } from "./doctext.js";
 import { buildContext } from "./context.js";
-import { buildRequest, MODES } from "./prompt.js";
+import { buildRequest, splitTitle, nameRequest, cleanName, MODES } from "./prompt.js";
 import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
 import { runCompare, copyText } from "./compare.js";
@@ -19,7 +19,7 @@ import {
 import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
 import {
   initSettings, loadKey, modelChoice, isAutoExplain, readerLevel, currentMode, setMode,
-  chooseModeAfter, redoOnModeChange, confirmDelete, setConfirmDelete,
+  chooseModeAfter, confirmDelete, setConfirmDelete,
 } from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -56,21 +56,26 @@ const markers = createMarkers(container, {
   onDelete: (id, button) => {
     const entry = entries.get(id);
     if (!entry) return;
-    if (confirmDelete()) askBeforeDeleting(entry, button);
-    else deleteFromMarker(entry);
+    confirmThenDelete(entry, button);
   },
 });
-function deleteFromMarker(entry) {
-  sidebar.open(); // so the "Note deleted" notice and its Undo can be seen
+// button: what the question points at (the marker's red circle, or the note's Delete button).
+function confirmThenDelete(entry, button) {
+  if (confirmDelete()) askBeforeDeleting(entry, button);
+  else deleteNow(entry);
+}
+function deleteNow(entry) {
+  sidebar.open(); // so the "Deleted" notice and its Undo can be seen
   removeNote(entry);
 }
 
-// Deleting from a marker asks first, unless turned off (here or in Settings).
+// Deleting asks first, unless turned off (with the switch in the question, or in Settings).
 const deleteTip = $("deleteTip");
 let deleteTarget = null; // { entry, button }
 function askBeforeDeleting(entry, button) {
   deleteTarget = { entry, button };
-  $("deleteTipNever").checked = false;
+  $("deleteTipName").textContent = `Are you sure you want to delete “${entry.title || shorten(quoteOf(entry.selection), 60)}”?`;
+  $("deleteTipAsk").checked = true;
   deleteTip.hidden = false;
   placeTip(deleteTip, button.getBoundingClientRect());
   $("deleteTipNo").focus();
@@ -80,15 +85,17 @@ function hideDeleteTip() {
   deleteTarget = null;
 }
 $("deleteTipNo").addEventListener("click", hideDeleteTip);
+// The switch takes effect at once, whichever button is pressed.
+$("deleteTipAsk").addEventListener("change", (e) => setConfirmDelete(e.target.checked));
 $("deleteTipYes").addEventListener("click", () => {
   const target = deleteTarget;
   hideDeleteTip();
   if (!target) return;
-  if ($("deleteTipNever").checked) setConfirmDelete(false);
-  deleteFromMarker(target.entry);
+  deleteNow(target.entry);
 });
 // The marker moves with the page, so the question goes away rather than float off.
 container.addEventListener("scroll", () => { if (!deleteTip.hidden) hideDeleteTip(); });
+$("sidebar").addEventListener("scroll", () => { if (!deleteTip.hidden) hideDeleteTip(); });
 document.addEventListener("pointerdown", (e) => {
   if (!deleteTip.hidden && !deleteTip.contains(e.target)) hideDeleteTip();
 }, true);
@@ -109,7 +116,7 @@ const shortDate = (ms) => {
   const sameYear = d.getFullYear() === new Date().getFullYear();
   return d.toLocaleDateString("en-GB", sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
 };
-const markerOf = (note) => ({ id: note.id, anchor: note.selection.anchor, label: quoteOf(note.selection) });
+const markerOf = (note) => ({ id: note.id, anchor: note.selection.anchor, label: note.title || quoteOf(note.selection) });
 
 let storageWarned = false;
 function storageProblem() {
@@ -125,39 +132,67 @@ function refreshExport() {
   $("exportNotes").hidden = ![...entries.values()].some((e) => e.note);
 }
 
-// A card for a saved note.
-function restoreCard(note, { atEnd = true } = {}) {
-  const selection = note.selection;
-  const entry = {
-    selection, mode: note.mode, answer: note.answer, deep: note.deep, deepNote: note.deepNote || "",
-    note, card: null, image: null, // the picture is taken again only if it is needed
-  };
-  entry.card = sidebar.addCard({
+// Notes saved before notes held several kinds had one answer each:
+// { mode, answer, deep, deepNote, provider, model, requestKey }.
+function migrate(note) {
+  if (note.answers) return note;
+  const { mode, answer, deep, deepNote, provider, model, requestKey, ...rest } = note;
+  return { ...rest, title: note.title || "", answers: answer ? { [mode || MODES[0].id]: { answer, deep, deepNote, provider, model, requestKey } } : {} };
+}
+
+// The card for a note: new (open, nothing asked yet) or saved (closed, with its answers).
+function makeCard(entry, { when, atEnd = false, open = false } = {}) {
+  const { selection } = entry;
+  const card = sidebar.addNote({
     quote: quoteOf(selection),
+    title: entry.title,
     page: selection.firstPage,
-    tag: modeLabel(note.mode),
-    when: shortDate(note.updatedAt || note.createdAt),
+    when,
+    kinds: MODES,
     onJump: () => viewer.showPassage(selection.anchor),
+    onOpenKind: (mode) => openKind(entry, mode),
+    onOpen: () => nameNote(entry),
+    onRename: (text) => renameNote(entry, text),
     atEnd,
+    open,
   });
+  entry.card = card;
+  card.setActions(noteActions(entry));
+  return card;
+}
+
+function restoreCard(saved, { atEnd = true } = {}) {
+  const note = migrate(saved);
+  const entry = { selection: note.selection, note, title: note.title, kinds: {}, card: null, image: null }; // the picture is taken again only if needed
+  makeCard(entry, { when: shortDate(note.updatedAt || note.createdAt), atEnd });
   if (note.thumb) entry.card.setThumb(note.thumb);
-  entry.card.setText(note.answer);
-  entry.card.setStatus(entry.deepNote);
-  entry.card.setActions(cardActions(entry));
+  for (const [mode, a] of Object.entries(note.answers)) {
+    const k = kindOf(entry, mode);
+    Object.assign(k, { answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", provider: a.provider, model: a.model, requestKey: a.requestKey });
+    const section = entry.card.section(mode);
+    if (!section) continue;
+    section.setText(k.answer);
+    section.setStatus(k.deepNote);
+    section.setState("done");
+    section.setActions(kindActions(entry, mode));
+  }
+  entry.card.setActions(noteActions(entry)); // the menu lists only kinds without a fold
   entries.set(note.id, entry);
   return entry;
 }
 
+// Resolves with how many notes the document has (0 if they cannot be read).
 async function restoreNotes() {
   const mine = doc;
-  if (!doc.id) { storageProblem(); return; }
+  if (!doc.id) { storageProblem(); return 0; }
   let list;
-  try { list = await notesFor(doc.id); } catch { storageProblem(); return; }
-  if (doc !== mine) return;
+  try { list = await notesFor(doc.id); } catch { storageProblem(); return 0; }
+  if (doc !== mine) return 0;
   list.sort((a, b) => b.createdAt - a.createdAt); // newest at the top, as in a session
   for (const note of list) restoreCard(note);
   markers.set(list.map(markerOf));
   refreshExport();
+  return list.length;
 }
 
 // A small picture of a boxed region, kept with its note.
@@ -176,9 +211,11 @@ async function thumbOf(entry) {
   return canvas.toDataURL("image/jpeg", 0.8);
 }
 
-// Save (or update) the note behind a card once it has an answer.
+// Save (or update) a note once one of its kinds has an answer.
+// A note: { id, docId, docName, createdAt, updatedAt, selection, thumb, title,
+//   answers: { [kind]: { answer, deep, deepNote, provider, model, requestKey } } }.
 let askedToKeep = false;
-async function persistNote(entry, { provider, model, requestKey }) {
+async function persistNote(entry) {
   if (!doc.id) { storageProblem(); return; }
   const now = Date.now();
   const { text, firstPage, lastPage, anchor, region, box } = entry.selection;
@@ -187,9 +224,13 @@ async function persistNote(entry, { provider, model, requestKey }) {
     : {
         id: newId(), docId: doc.id, docName: doc.name, createdAt: now,
         selection: { text, firstPage, lastPage, anchor, region, box },
-        mode: entry.mode, requestKey, thumb: await thumbOf(entry),
+        thumb: await thumbOf(entry),
       };
-  Object.assign(note, { mode: entry.mode, requestKey, answer: entry.answer, deep: entry.deep, deepNote: entry.deepNote, provider, model, updatedAt: now });
+  const answers = {};
+  for (const [mode, k] of Object.entries(entry.kinds)) {
+    if (k.answer) answers[mode] = { answer: k.answer, deep: k.deep, deepNote: k.deepNote, provider: k.provider, model: k.model, requestKey: k.requestKey };
+  }
+  Object.assign(note, { title: entry.title || "", answers, updatedAt: now });
   try {
     await saveNote(note);
   } catch {
@@ -197,21 +238,24 @@ async function persistNote(entry, { provider, model, requestKey }) {
     return;
   }
   if (!askedToKeep) { askedToKeep = true; askToKeep(); }
+  const first = !entry.note;
   entry.note = note;
   entries.set(note.id, entry);
   entry.card.setWhen(shortDate(now));
+  if (first) entry.card.setActions(noteActions(entry)); // "Remove" becomes "Delete note"
   markers.add(markerOf(note));
   refreshExport();
 }
 
 async function removeNote(entry) {
   const note = entry.note;
+  dropJobs(entry); // an answer arriving later would save it again
   entry.card.remove();
   entries.delete(note.id);
   markers.remove(note.id);
   refreshExport();
   const removed = deleteNote(note.id).catch(() => { /* it may come back on reopening */ });
-  sidebar.notice("Note deleted.", {
+  sidebar.notice(note.title ? `Deleted “${note.title}”.` : "Note deleted.", {
     label: "Undo",
     run: async () => {
       await removed; // the deletion finishes before the note is put back
@@ -227,7 +271,7 @@ $("exportNotes").addEventListener("click", () => {
   const list = [...entries.values()].map((e) => e.note).filter(Boolean);
   if (!list.length) return;
   const base = doc.name.replace(/\.pdf$/i, "") || "Document";
-  download(`${base} - notes.md`, notesToMarkdown(doc.name, list, modeLabel));
+  download(`${base} - notes.md`, notesToMarkdown(doc.name, list, MODES));
 });
 
 // Privacy > "Delete all saved notes and answers": two clicks, the second confirms.
@@ -270,18 +314,16 @@ async function openFile(file) {
     const bytes = await file.arrayBuffer();
     const id = await fileDigest(bytes).catch(() => null); // before PDF.js takes the bytes
     await viewer.open(bytes);
-    cancelActive();
+    dropJobs(); // answers for the old document are not wanted
     sidebar.clearPending();
     sidebar.notice("");
     sidebar.clearCards();
     entries.clear();
     markers.set([]);
     lastKey = null;
-    latest = null;
     doc = { id, name: file.name };
     refreshExport();
-    restoreNotes();
-    startReading();
+    startReading(restoreNotes());
     $("emptyState").hidden = true;
     $("docControls").hidden = false;
     document.title = file.name + " – " + APP_NAME;
@@ -296,14 +338,16 @@ async function openFile(file) {
 let docText = null;
 let longNoteShown = false;
 const SCAN_CHECK_PAGES = 3; // judged on the first pages, so the tip shows straight away
-function startReading() {
+// restored: resolves with the number of saved notes; a PDF that has some was
+// opened before, and its reader already knows about drawing boxes.
+function startReading(restored) {
   docText?.stop();
   hideScanTip();
   const mine = (docText = createDocText(viewer));
   longNoteShown = false;
   const pages = Math.min(SCAN_CHECK_PAGES, mine.total);
-  mine.ensureThrough(pages).then(() => {
-    if (docText === mine && mine.pageEnd(pages) < 30 * pages) showScanTip();
+  Promise.all([mine.ensureThrough(pages), restored]).then(([, saved]) => {
+    if (docText === mine && !saved && mine.pageEnd(pages) < 30 * pages) showScanTip();
   });
 }
 
@@ -368,11 +412,7 @@ $("zoomFit").addEventListener("click", viewer.fitWidth);
 const modeSelect = $("modeSelect");
 for (const m of MODES) modeSelect.add(new Option(m.label, m.id));
 modeSelect.value = currentMode();
-modeSelect.addEventListener("change", () => {
-  setMode(modeSelect.value);
-  if (redoOnModeChange()) redoLatest(modeSelect.value);
-});
-const modeLabel = (id) => MODES.find((m) => m.id === id)?.label || "";
+modeSelect.addEventListener("change", () => setMode(modeSelect.value)); // the kind asked first for new highlights
 
 const boxSelect = createBoxSelect(container, {
   onChange: (on) => $("boxToggle").setAttribute("aria-pressed", String(on)),
@@ -476,89 +516,31 @@ function handle(selection) {
     sidebar.open();
     const preferred = currentMode();
     sidebar.setPending(quoteOf(selection), MODES.map((m) => ({
-      label: m.label, primary: m.id === preferred, run: () => startCard(selection, m.id),
+      label: m.label, primary: m.id === preferred, run: () => startNote(selection, m.id),
     })));
   } else if (isAutoExplain() && (selection.box || words >= MIN_WORDS)) {
-    startCard(selection);
+    startNote(selection);
   } else {
     sidebar.open();
-    sidebar.setPending(quoteOf(selection), () => startCard(selection));
+    sidebar.setPending(quoteOf(selection), () => startNote(selection));
   }
 }
 
 const quoteOf = (selection) =>
   selection.text ? shorten(selection.text, QUOTE_CHARS) : `Boxed region on page ${selection.firstPage}`;
 
-let latest = null; // the most recent card started in this visit, for redoLatest
-
-function startCard(selection, mode = currentMode()) {
+// A new note for a highlight or box, open, with the chosen kind being asked.
+// Other notes close, so the panel shows the new one and a list of names.
+function startNote(selection, mode = currentMode()) {
   sidebar.clearPending();
   sidebar.open();
-  const entry = { selection, mode, answer: "", deep: false, card: null, note: null };
-  latest = entry;
-  showKind(mode);
-  // The picture is taken once, now, and reused by "Think harder" and retries.
-  entry.image = takePicture(selection);
-  entry.card = sidebar.addCard({
-    quote: quoteOf(selection),
-    page: selection.firstPage,
-    tag: modeLabel(mode),
-    onJump: () => viewer.showPassage(selection.anchor),
-  });
+  // Notes still being answered, or waiting their turn, stay open.
+  sidebar.collapseAll(new Set([...jobs].map((job) => job.entry?.card?.el).filter(Boolean)));
+  // The picture is taken once, now, and reused by every kind, "Think harder" and retries.
+  const entry = { selection, note: null, title: "", kinds: {}, card: null, image: takePicture(selection) };
+  makeCard(entry, { open: true });
   if (selection.box) entry.image.then((img) => img && entry.card.setThumb(img.dataUrl));
-  ask(entry, false);
-}
-
-// With the redo setting on, "Explain as" shows the kind of the most recent
-// card, so choosing any other kind is a change (a card made from the buttons
-// after a highlight may be of another kind than the toolbar showed).
-function showKind(mode) {
-  if (!redoOnModeChange() || modeSelect.value === mode) return;
-  modeSelect.value = mode;
-  setMode(mode);
-}
-
-// "Explain as" was changed: ask the most recent explanation again in the new
-// kind, in place, and offer to undo (the change may have been meant for the
-// next highlight only).
-async function redoLatest(mode) {
-  const entry = latest;
-  if (!entry || !entry.card.el.isConnected || entry.mode === mode) return;
-  if (!entry.answer) {
-    // Still waiting for its first answer (or it failed): start it over in the new kind.
-    if (active) cancelActive(); // removes a card that has no answer yet
-    if (entry.card.el.isConnected) entry.card.remove();
-    startCard(entry.selection, mode);
-    return;
-  }
-  redo(entry, mode);
-}
-
-// Ask a card again in another kind, in place (from the toolbar, or the card's
-// own "Explain as"). Once the new answer is in, the card offers a way back.
-async function redo(entry, mode) {
-  if (entry.mode === mode) return;
-  const before = { mode: entry.mode, answer: entry.answer, deep: entry.deep, deepNote: entry.deepNote, note: entry.note && { ...entry.note } };
-  await ask(entry, false, mode);
-  if (entry.mode !== mode || !entry.card.el.isConnected) return; // failed or cancelled
-  if (latest === entry) showKind(mode);
-  entry.back = before;
-  entry.card.setActions(cardActions(entry));
-}
-
-async function goBack(entry) {
-  const before = entry.back;
-  if (!before || !entry.card.el.isConnected) return;
-  if (active) cancelActive();
-  Object.assign(entry, before, { back: null });
-  entry.card.setTag(modeLabel(before.mode));
-  if (latest === entry) showKind(before.mode);
-  entry.card.setText(before.answer);
-  entry.card.setStatus(before.deepNote);
-  entry.card.setActions(cardActions(entry));
-  if (before.note) {
-    try { await saveNote(before.note); } catch { storageProblem(); }
-  }
+  ask(entry, mode);
 }
 
 // The picture sent with a highlight (always for a drawn box).
@@ -567,34 +549,120 @@ const takePicture = (selection) =>
     ? viewer.captureRegion(selection.anchor.page, selection.region).catch(() => null)
     : Promise.resolve(null);
 
-// ---- asking the model ----------------------------------------------------
+// What a note knows about one kind of explanation.
+const kindOf = (entry, mode) =>
+  (entry.kinds[mode] ||= { answer: "", deep: false, deepNote: "", busy: false, lastSent: null });
 
-let active = null; // the one request in progress: { ctrl, undo }
-
-function cancelActive() {
-  if (!active) return;
-  const { ctrl, undo } = active;
-  active = null;
-  ctrl.abort();
-  undo();
+// The reader opened a kind's fold: ask it, unless it has an answer or is on its way.
+function openKind(entry, mode) {
+  const k = kindOf(entry, mode);
+  if (!k.answer && !k.busy) ask(entry, mode);
 }
 
-function cardActions(entry) {
-  const list = [];
-  if (entry.answer) {
-    list.push({ label: "Explain as", choices: MODES, value: entry.mode, onChoose: (mode) => redo(entry, mode) });
+// The note's own row: a menu of the kinds not asked yet, and Delete (or, for
+// an unsaved note with no answer yet, Remove).
+function noteActions(entry) {
+  return [
+    {
+      label: "Add an explanation…",
+      choices: MODES.filter((m) => !entry.card?.hasSection(m.id)),
+      onChoose: (mode) => ask(entry, mode),
+    },
+    entry.note
+      ? { label: "Delete note", run: (button) => confirmThenDelete(entry, button) }
+      : { label: "Remove", run: () => discardNote(entry) },
+  ];
+}
+function discardNote(entry) {
+  dropJobs(entry);
+  entry.card.remove();
+}
+
+// The reader's own name for a note replaces the model's, and is kept.
+function renameNote(entry, text) {
+  entry.title = text;
+  if (entry.note) persistNote(entry); // an unsaved note gets it when its answer is saved
+}
+
+// A note with an answer but no name is named by a small request of its own,
+// when it is opened (or straight after an answer that came without a title).
+// Failures are quiet: it keeps its quote as a name and is tried next time.
+async function nameNote(entry) {
+  if (entry.title || entry.naming || !hasAnswer(entry)) return;
+  const provider = getProvider();
+  const key = loadKey();
+  if (provider.needsKey && !key) return;
+  entry.naming = true;
+  const answer = Object.values(entry.kinds).find((k) => k.answer).answer;
+  const { system, user } = nameRequest(entry.selection.text || "", answer);
+  const ctrl = new AbortController();
+  const job = { ctrl, entry, undo: () => {} };
+  jobs.add(job);
+  const release = await takeTurn();
+  try {
+    if (ctrl.signal.aborted || entry.title) return;
+    active = job;
+    const result = await provider.explain({ system, user, key, variant: modelChoice().id, signal: ctrl.signal, onText: () => {} });
+    const title = cleanName(result?.text);
+    if (!title || entry.title || ctrl.signal.aborted) return;
+    entry.title = title;
+    entry.card.setTitle(title);
+    if (entry.note) await persistNote(entry);
+  } catch { /* named next time it is opened */ } finally {
+    entry.naming = false;
+    if (active === job) active = null;
+    jobs.delete(job);
+    release();
   }
-  if (entry.back) list.push({ label: `Back to “${modeLabel(entry.back.mode)}”`, run: () => goBack(entry) });
-  if (!entry.deep && entry.answer) list.push({ label: "Think harder (slower)", run: () => ask(entry, true) });
-  if (entry.note) list.push({ label: "Delete note", run: () => removeNote(entry) });
+}
+
+// ---- asking the model ----------------------------------------------------
+
+// Requests run one at a time (free tiers limit requests per minute), in the
+// order asked: a later one waits its turn instead of replacing the one before.
+// A job: { ctrl, entry, undo }; undo puts its fold back when it is stopped.
+let active = null;         // the job being answered
+const jobs = new Set();    // every job asked and not finished, waiting or active
+let queue = Promise.resolve();
+// Resolves when it is this job's turn, with a function to call when it is done.
+function takeTurn() {
+  let release;
+  const done = new Promise((resolve) => { release = resolve; });
+  const ready = queue;
+  queue = queue.then(() => done);
+  return ready.then(() => release);
+}
+
+// Stop a job (the Stop button, Compare models): its fold goes back as it was.
+function stopJob(job) {
+  if (!job || job.stopped) return;
+  job.stopped = true;
+  job.ctrl.abort();
+  if (active === job) active = null;
+  job.undo();
+}
+// A note removed, or another PDF opened: its requests are dropped, quietly.
+function dropJobs(entry = null) {
+  for (const job of jobs) {
+    if (entry && job.entry !== entry) continue;
+    job.stopped = true;
+    job.ctrl.abort();
+  }
+}
+
+// The buttons under one kind's answer.
+function kindActions(entry, mode) {
+  const k = kindOf(entry, mode);
+  const list = [];
+  if (!k.deep && k.answer) list.push({ label: "Think harder (slower)", run: () => ask(entry, mode, true) });
   if (testing.showTiming()) {
-    list.push({ label: "Compare models", run: () => compare(entry) });
-    if (entry.lastSent) list.push({ label: "What was sent", run: () => showSent(entry) });
+    list.push({ label: "Compare models", run: () => compare(entry, mode) });
+    if (k.lastSent) list.push({ label: "What was sent", run: () => showSent(entry, mode) });
   }
   return list;
 }
 
-// Development: the exact request behind a card, as plain text.
+// Development: the exact request behind an answer, as plain text.
 const sentText = (sent) => [
   `Sent to ${sent.provider}, model ${sent.model}`,
   sent.summary,
@@ -608,34 +676,36 @@ const sentText = (sent) => [
   sent.image ? `=== Picture === ${sent.image}` : "=== No picture sent ===",
 ].join("\n");
 
-function showSent(entry) {
-  const area = entry.card.sentArea();
+function showSent(entry, mode) {
+  const lastSent = kindOf(entry, mode).lastSent;
+  const area = entry.card.section(mode).sentArea();
   if (!area.hidden) { area.hidden = true; return; }
   area.textContent = "";
   const bar = document.createElement("div");
   bar.className = "compare-bar";
   const title = document.createElement("p");
   title.className = "compare-status";
-  title.textContent = "Exactly what was sent for this card";
+  title.textContent = "Exactly what was sent for this answer";
   const copy = document.createElement("button");
   copy.type = "button";
   copy.className = "btn small";
   copy.textContent = "Copy";
   copy.addEventListener("click", async () => {
-    copy.textContent = (await copyText(sentText(entry.lastSent))) ? "Copied" : "Could not copy";
+    copy.textContent = (await copyText(sentText(lastSent))) ? "Copied" : "Could not copy";
     setTimeout(() => { copy.textContent = "Copy"; }, 2000);
   });
   bar.append(title, copy);
   const pre = document.createElement("pre");
   pre.className = "sent-text";
-  pre.textContent = sentText(entry.lastSent);
+  pre.textContent = sentText(lastSent);
   area.append(bar, pre);
   area.hidden = false;
 }
 
-// Everything that is sent for one card: the picture, the earlier text, the request.
+// Everything that is sent for one answer: the picture, the earlier text, the request.
 // How much earlier text, and whether a picture goes, depend on the model in use.
-async function prepare(entry, mode = entry.mode) {
+// title: also ask for a name for the note.
+async function prepare(entry, mode, { title = false } = {}) {
   const { selection } = entry;
   const option = modelChoice();
   if (!entry.image) entry.image = takePicture(selection); // a restored note takes it only when asked again
@@ -670,6 +740,7 @@ async function prepare(entry, mode = entry.mode) {
     boxed: !!selection.box,
     after: context.after,
     hasPageImage: !!pageImage,
+    title,
   });
   const sent = [
     `${(system.length + user.length).toLocaleString("en")} characters sent`,
@@ -679,26 +750,30 @@ async function prepare(entry, mode = entry.mode) {
     ...(context.after ? [`${context.after.length.toLocaleString("en")} characters after the box`] : []),
     `lines placed by ${context.found === "none" ? "nothing (whole page sent)" : context.found}`,
     `mode ${mode}`,
+    ...(title ? ["title asked for"] : []),
   ];
   return { system, user, parts, stable, image, pageImage, context, sent, option };
 }
 
 // Development: the same question to every model option, one after another.
-async function compare(entry) {
-  cancelActive();
+async function compare(entry, mode) {
   const provider = getProvider();
   const key = loadKey();
-  const { card, selection } = entry;
-  const area = card.compareArea();
+  const { selection } = entry;
+  const area = entry.card.section(mode).compareArea();
   if (provider.needsKey && !key) {
     area.hidden = false;
     area.textContent = `Add your ${provider.name} key in Settings first.`;
     return;
   }
   const ctrl = new AbortController();
-  active = { ctrl, undo: () => {} }; // answers already gathered stay on the card
+  const job = { ctrl, entry, undo: () => {} }; // answers already gathered stay on the card
+  jobs.add(job);
+  const release = await takeTurn();
   try {
-    const { system, user, parts, stable, image, pageImage, sent, option } = await prepare(entry);
+    if (ctrl.signal.aborted) return;
+    active = job;
+    const { system, user, parts, stable, image, pageImage, sent, option } = await prepare(entry, mode);
     if (ctrl.signal.aborted) return;
     // Only models this key can use are run; the rest are listed as skipped.
     let models = provider.models.map((m) => ({ ...m, usable: true }));
@@ -721,87 +796,116 @@ async function compare(entry) {
         `Page ${selection.firstPage} · ${sent.join(" · ")}`,
       ],
       signal: ctrl.signal,
-      onStop: () => { if (active?.ctrl === ctrl) cancelActive(); },
+      onStop: () => stopJob(job),
     });
   } finally {
-    if (active?.ctrl === ctrl) active = null;
+    if (active === job) active = null;
+    jobs.delete(job);
+    release();
   }
 }
 
 const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
+const hasAnswer = (entry) => Object.values(entry.kinds).some((k) => k.answer);
 
-// deep = false: the fast model. deep = true: "Think harder" on an existing card.
-// mode: the kind of explanation; another kind than the card's asks it again in
-// that kind, and the card changes kind only once the new answer has arrived.
-async function ask(entry, deep, mode = entry.mode) {
-  cancelActive(); // only one request at a time
+// One kind of explanation for a note. deep = false: the fast model.
+// deep = true: "Think harder" on a kind that already has an answer.
+async function ask(entry, mode, deep = false) {
   const { card, selection } = entry;
+  const fresh = !card.hasSection(mode);
+  const section = card.section(mode); // made now, the first time this kind is asked
+  if (fresh) card.setActions(noteActions(entry)); // it leaves the "Add an explanation" menu
+  const k = kindOf(entry, mode);
   const provider = getProvider();
   const key = loadKey();
-  const previous = entry.answer;
+  const previous = k.answer;
+  const wantTitle = !entry.title && !deep; // the first answer also names the note
+  section.open();
 
   const restore = () => {
-    card.setStatus(entry.deep ? entry.deepNote : "");
-    card.setActions(cardActions(entry));
-    if (previous) card.setText(previous);
+    section.setStatus(k.deep ? k.deepNote : "");
+    section.setActions(kindActions(entry, mode));
+    section.setState(previous ? "done" : "empty");
+    if (previous) section.setText(previous);
   };
   const openSettings = { label: "Open Settings", run: () => settings.open() };
   const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
-  const retry = { label: "Try again", primary: true, run: () => ask(entry, deep, mode) };
-  // Every failed card can be got rid of: a saved note is deleted, an unsaved card just removed.
-  const discard = entry.note
-    ? { label: "Delete note", run: () => removeNote(entry) }
-    : { label: "Remove", run: () => card.remove() };
+  const retry = { label: "Try again", primary: true, run: () => ask(entry, mode, deep) };
+  const failed = (message, detail, actions) => {
+    if (previous) {
+      section.setText(previous);
+      section.setStatus(message);
+      section.setState("done");
+    } else {
+      section.setMessage(message, detail);
+      section.setState("failed");
+    }
+    section.setActions(actions);
+  };
 
   if (provider.needsKey && !key) {
-    const message = `To get explanations, add your ${provider.free ? "free " : ""}${provider.name} key in Settings.`;
-    if (previous) card.setStatus(message); else card.setMessage(message);
-    card.setActions([{ ...openSettings, primary: true }, { ...retry, primary: false }, discard]);
+    failed(`To get explanations, add your ${provider.free ? "free " : ""}${provider.name} key in Settings.`, "",
+      [{ ...openSettings, primary: true }, { ...retry, primary: false }]);
     return;
   }
   const option = modelChoice();
   if (!selection.text && option.image === false) {
-    card.setMessage(
+    failed(
       `The model in use (${option.label}) cannot read pictures, so it cannot explain a boxed region with no text. ` +
-      "Choose a model that reads pictures, or another provider, in Settings.",
+      "Choose a model that reads pictures, or another provider, in Settings.", "",
+      [{ ...switchProvider, primary: true }, { ...retry, primary: false }],
     );
-    card.setActions([{ ...switchProvider, primary: true }, { ...retry, primary: false }, discard]);
     return;
   }
 
   const ctrl = new AbortController();
-  // If a new selection cancels this: a card with no answer yet goes away;
-  // a card waiting on "Think harder" keeps the answer it had.
-  active = { ctrl, undo: () => (previous ? restore() : card.remove()) };
+  k.busy = true;
+  // Stopped: this kind goes back to what it had, or says it stopped.
+  const job = {
+    ctrl, entry,
+    undo: () => {
+      k.busy = false;
+      if (previous) restore();
+      else failed("Stopped. Try again when you are ready.", "", [retry]);
+    },
+  };
+  jobs.add(job);
+  const waiting = jobs.size > 1;
 
-  card.setTiming("");
-  const started = performance.now();
+  section.setTiming("");
+  section.setState("busy");
+  let started = performance.now();
   let firstAt = null;
   let streamed = "";
   let ticker = null;
   let setAsking = () => {};
   if (deep) {
     // Show the wait in seconds, with a way out.
-    card.setActions([{ label: "Stop", run: () => { if (active?.ctrl === ctrl) cancelActive(); } }]);
+    section.setActions([{ label: "Stop", run: () => stopJob(job) }]);
     let asking = provider.deepLabel;
     const tick = () => {
       if (firstAt !== null) return;
       const waited = Math.round((performance.now() - started) / 1000);
-      card.setStatus(`Thinking harder with ${asking}: ${waited} s so far. This is slower and can take a minute or more`, true);
+      section.setStatus(`Thinking harder with ${asking}: ${waited} s so far. This is slower and can take a minute or more`, true);
     };
     tick();
     ticker = setInterval(tick, 1000);
     setAsking = (name) => { asking = name; tick(); };
   } else {
-    card.setActions([]);
-    card.setStatus("");
-    card.loading();
+    section.setActions([]);
+    section.setStatus("");
+    section.loading(waiting ? "Waiting for the explanation before it to finish" : "Thinking");
   }
 
+  const release = await takeTurn();
   try {
-    const { system, user, parts, stable, image, pageImage, context, sent } = await prepare(entry, mode);
     if (ctrl.signal.aborted) return;
-    entry.lastSent = {
+    active = job;
+    if (waiting && !deep) section.loading("Thinking");
+    started = performance.now(); // timings leave out the wait
+    const { system, user, parts, stable, image, pageImage, context, sent } = await prepare(entry, mode, { title: wantTitle });
+    if (ctrl.signal.aborted) return;
+    k.lastSent = {
       provider: provider.name,
       model: deep ? provider.deepLabel : option.label,
       summary: sent.join(" · "),
@@ -817,32 +921,36 @@ async function ask(entry, deep, mode = entry.mode) {
     }
     const onText = (delta) => {
       if (ctrl.signal.aborted) return;
+      streamed += delta;
+      const { body, title } = splitTitle(streamed, wantTitle);
+      if (title && !entry.title) { entry.title = title; card.setTitle(title); } // as soon as it arrives
+      if (!body) return; // still on the title line: "Thinking" stays
       if (firstAt === null) {
         firstAt = performance.now();
-        if (deep) card.setStatus("Deeper answer arriving", true);
+        if (deep) section.setStatus("Deeper answer arriving", true);
       }
-      streamed += delta;
-      card.setText(streamed); // the first words replace "Thinking" or the old answer
+      section.setText(body); // the first words replace "Thinking" or the old answer
     };
-    const explainOnce = (mode, signal) =>
-      provider.explain({ system, user, parts, stable, image, pageImage, key, deep: mode, variant: option.id, signal, onText });
+    const explainOnce = (level, signal) =>
+      provider.explain({ system, user, parts, stable, image, pageImage, key, deep: level, variant: option.id, signal, onText });
 
     // The identity of this exact request. A picture is part of it only for a
     // drawn box; with highlighted text the picture just shows the same lines.
     const region = selection.box && selection.region
-      ? [selection.firstPage, ...["x", "y", "w", "h"].map((k) => Math.round(selection.region[k] * 1000))]
+      ? [selection.firstPage, ...["x", "y", "w", "h"].map((n) => Math.round(selection.region[n] * 1000))]
       : null;
     const requestKey = await textDigest(JSON.stringify({
       provider: provider.id, model: deep ? "think-harder" : option.id, system, user, region,
     })).catch(() => null);
     if (ctrl.signal.aborted) return;
 
-    // Already explained in this document, in exactly the same way: show that note instead.
-    if (!deep && !entry.note && requestKey) {
-      const twin = [...entries.values()].find((e) => e !== entry && e.note?.requestKey === requestKey);
+    // A new note asked exactly as an existing one was: show that note instead.
+    if (!deep && !entry.note && !hasAnswer(entry) && requestKey) {
+      const twin = [...entries.values()].find((e) => e !== entry && Object.values(e.kinds).some((x) => x.requestKey === requestKey));
       if (twin) {
         card.remove();
         twin.card.reveal();
+        if (twin.card.hasSection(mode)) twin.card.section(mode).open();
         return;
       }
     }
@@ -888,17 +996,26 @@ async function ask(entry, deep, mode = entry.mode) {
     if (ctrl.signal.aborted) return;
     const done = performance.now();
     if (typeof result?.text !== "string" || !result.text) throw new Error("the provider returned no text");
-    result.text = tidyReply(result.text);
-    entry.answer = result.text;
-    entry.mode = mode;
-    entry.back = null; // a new answer; redo() offers the way back when it asked for it
-    card.setTag(modeLabel(mode));
-    entry.deep = deep;
-    entry.deepNote = deep ? deepNote : "";
-    card.setText(result.text);
-    card.setStatus(entry.deepNote);
+    // The saved answer keeps the title line, so a later identical request gets the name too.
+    const raw = result.text;
+    const split = splitTitle(raw, wantTitle);
+    const body = tidyReply(split.body);
+    if (!body.trim()) throw new Error("the provider returned no text");
+    if (split.title && !entry.title) {
+      entry.title = split.title;
+      card.setTitle(entry.title);
+    }
+    Object.assign(k, {
+      answer: body, deep, deepNote: deep ? deepNote : "", busy: false,
+      provider: provider.name, model: result.model,
+      // "Think harder" keeps the first key, so the same highlight is still recognised as a twin.
+      requestKey: deep ? k.requestKey || requestKey : requestKey,
+    });
+    section.setText(body);
+    section.setStatus(k.deepNote);
+    section.setState("done");
     if (testing.showTiming()) {
-      card.setTiming([
+      section.setTiming([
         ...(saved ? [`From saved answers (first asked ${shortDate(saved.savedAt)}); nothing was sent`] : []),
         `First words ${seconds((firstAt ?? done) - started)}`,
         `full answer ${seconds(done - started)}`,
@@ -916,30 +1033,24 @@ async function ask(entry, deep, mode = entry.mode) {
       ].join(" · "));
     }
     if (requestKey && !saved) {
-      saveAnswer(requestKey, { text: result.text, model: result.model, thinking: result.thinking, provider: provider.id, deepNote: entry.deepNote }).catch(() => {});
+      saveAnswer(requestKey, { text: raw, model: result.model, thinking: result.thinking, provider: provider.id, deepNote: k.deepNote }).catch(() => {});
     }
-    // Save the note, then show the card's actions once, so "Delete note" is there from the start.
-    // "Think harder" keeps the note's key, so the same highlight is still recognised as a twin.
-    await persistNote(entry, { provider: provider.name, model: result.model, requestKey: deep ? entry.note?.requestKey || requestKey : requestKey });
-    card.setActions(cardActions(entry));
+    await persistNote(entry);
+    section.setActions(kindActions(entry, mode));
+    if (!entry.title) nameNote(entry); // the model left out the title line
   } catch (err) {
     if (ctrl.signal.aborted || err?.name === "AbortError") return;
-    const message = friendlyMessage(err, provider.name);
-    if (previous) {
-      card.setText(previous);
-      card.setStatus(message);
-    } else {
-      card.setMessage(message, err?.detail || "");
-    }
+    k.busy = false;
     const actions = [retry];
     if (err?.kind === "key") actions.push(openSettings);
     if (suggestsSwitch(err)) actions.push(switchProvider);
-    if (testing.showTiming() && entry.lastSent) actions.push({ label: "What was sent", run: () => showSent(entry) });
-    actions.push(discard);
-    card.setActions(actions);
+    if (testing.showTiming() && k.lastSent) actions.push({ label: "What was sent", run: () => showSent(entry, mode) });
+    failed(friendlyMessage(err, provider.name), err?.detail || "", actions);
   } finally {
     clearInterval(ticker);
-    if (active?.ctrl === ctrl) active = null;
+    if (active === job) active = null;
+    jobs.delete(job);
+    release();
   }
 }
 
