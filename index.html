@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.15-2";
-    window.MARGIN_FINGERPRINT = "fdf77213ac3e2e5a";
+    window.MARGIN_VERSION = "2026.12.15-4";
+    window.MARGIN_FINGERPRINT = "acc939c93f1959b7";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -237,6 +237,12 @@
       <label class="check"><input id="autoExplain" type="checkbox" checked>
         Explain automatically when I highlight text</label>
       <p class="hint">When this is off, a highlight waits in the panel until you press Explain. <span id="autoNote"></span></p>
+      <label class="check"><input id="chooseMode" type="checkbox">
+        Choose the kind of explanation after each highlight</label>
+      <p class="hint">Each highlight or box waits in the panel with a button for each kind (Intuition, Test it in Python, and so on). The kind in "Explain as" is the highlighted button.</p>
+      <label class="check"><input id="redoOnMode" type="checkbox">
+        Changing "Explain as" redoes my last explanation</label>
+      <p class="hint">Your most recent explanation is asked again in the new kind and replaced, so you can see the same lines another way without highlighting again. A note in the panel lets you undo it.</p>
       <label for="readerLevel">Explain it for</label>
       <textarea id="readerLevel" rows="2" autocomplete="off"></textarea>
       <p class="hint">Describe the reader in your own words, for example "a first-year physics student" or "a working statistician".</p>

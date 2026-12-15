@@ -17,7 +17,10 @@ import {
   askToKeep, fileDigest, textDigest, newId,
 } from "./store.js";
 import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
-import { initSettings, loadKey, modelChoice, isAutoExplain, readerLevel, currentMode, setMode } from "./settings.js";
+import {
+  initSettings, loadKey, modelChoice, isAutoExplain, readerLevel, currentMode, setMode,
+  chooseModeAfter, redoOnModeChange,
+} from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
 const container = $("viewerContainer");
@@ -134,7 +137,7 @@ async function persistNote(entry, { provider, model, requestKey }) {
         selection: { text, firstPage, lastPage, anchor, region, box },
         mode: entry.mode, requestKey, thumb: await thumbOf(entry),
       };
-  Object.assign(note, { answer: entry.answer, deep: entry.deep, deepNote: entry.deepNote, provider, model, updatedAt: now });
+  Object.assign(note, { mode: entry.mode, requestKey, answer: entry.answer, deep: entry.deep, deepNote: entry.deepNote, provider, model, updatedAt: now });
   try {
     await saveNote(note);
   } catch {
@@ -222,6 +225,7 @@ async function openFile(file) {
     entries.clear();
     markers.set([]);
     lastKey = null;
+    latest = null;
     doc = { id, name: file.name };
     refreshExport();
     restoreNotes();
@@ -301,7 +305,10 @@ $("zoomFit").addEventListener("click", viewer.fitWidth);
 const modeSelect = $("modeSelect");
 for (const m of MODES) modeSelect.add(new Option(m.label, m.id));
 modeSelect.value = currentMode();
-modeSelect.addEventListener("change", () => setMode(modeSelect.value));
+modeSelect.addEventListener("change", () => {
+  setMode(modeSelect.value);
+  if (redoOnModeChange()) redoLatest(modeSelect.value);
+});
 const modeLabel = (id) => MODES.find((m) => m.id === id)?.label || "";
 
 const boxSelect = createBoxSelect(container, {
@@ -398,10 +405,17 @@ function onSelectionSettled() {
   handle(selection);
 }
 
-// A finished highlight or box: start at once, or wait for a click on "Explain".
+// A finished highlight or box: start at once, or wait for a click on "Explain"
+// (or on one of the kinds, when the kind is chosen after each highlight).
 function handle(selection) {
   const words = selection.text ? selection.text.split(" ").length : 0;
-  if (isAutoExplain() && (selection.box || words >= MIN_WORDS)) {
+  if (chooseModeAfter()) {
+    sidebar.open();
+    const preferred = currentMode();
+    sidebar.setPending(quoteOf(selection), MODES.map((m) => ({
+      label: m.label, primary: m.id === preferred, run: () => startCard(selection, m.id),
+    })));
+  } else if (isAutoExplain() && (selection.box || words >= MIN_WORDS)) {
     startCard(selection);
   } else {
     sidebar.open();
@@ -412,11 +426,13 @@ function handle(selection) {
 const quoteOf = (selection) =>
   selection.text ? shorten(selection.text, QUOTE_CHARS) : `Boxed region on page ${selection.firstPage}`;
 
-function startCard(selection) {
+let latest = null; // the most recent card started in this visit, for redoLatest
+
+function startCard(selection, mode = currentMode()) {
   sidebar.clearPending();
   sidebar.open();
-  const mode = currentMode();
   const entry = { selection, mode, answer: "", deep: false, card: null, note: null };
+  latest = entry;
   // The picture is taken once, now, and reused by "Think harder" and retries.
   entry.image = takePicture(selection);
   entry.card = sidebar.addCard({
@@ -427,6 +443,39 @@ function startCard(selection) {
   });
   if (selection.box) entry.image.then((img) => img && entry.card.setThumb(img.dataUrl));
   ask(entry, false);
+}
+
+// "Explain as" was changed: ask the most recent explanation again in the new
+// kind, in place, and offer to undo (the change may have been meant for the
+// next highlight only).
+async function redoLatest(mode) {
+  const entry = latest;
+  if (!entry || !entry.card.el.isConnected || entry.mode === mode) return;
+  if (!entry.answer) {
+    // Still waiting for its first answer (or it failed): start it over in the new kind.
+    if (active) cancelActive(); // removes a card that has no answer yet
+    if (entry.card.el.isConnected) entry.card.remove();
+    startCard(entry.selection, mode);
+    return;
+  }
+  const before = { mode: entry.mode, answer: entry.answer, deep: entry.deep, deepNote: entry.deepNote, note: entry.note && { ...entry.note } };
+  await ask(entry, false, mode);
+  if (entry.mode !== mode || latest !== entry) return; // failed, cancelled, or superseded
+  sidebar.notice(`Your last explanation was redone as ${modeLabel(mode)}.`, {
+    label: "Undo",
+    run: async () => {
+      if (!entry.card.el.isConnected) return;
+      if (active) cancelActive();
+      Object.assign(entry, before);
+      entry.card.setTag(modeLabel(before.mode));
+      entry.card.setText(before.answer);
+      entry.card.setStatus(before.deepNote);
+      entry.card.setActions(cardActions(entry));
+      if (before.note) {
+        try { await saveNote(before.note); } catch { storageProblem(); }
+      }
+    },
+  });
 }
 
 // The picture sent with a highlight (always for a drawn box).
@@ -499,7 +548,7 @@ function showSent(entry) {
 
 // Everything that is sent for one card: the picture, the earlier text, the request.
 // How much earlier text, and whether a picture goes, depend on the model in use.
-async function prepare(entry) {
+async function prepare(entry, mode = entry.mode) {
   const { selection } = entry;
   const option = modelChoice();
   if (!entry.image) entry.image = takePicture(selection); // a restored note takes it only when asked again
@@ -514,7 +563,7 @@ async function prepare(entry) {
     budget: budgets.length ? Math.min(...budgets) : undefined,
   });
   const { system, user, parts, stable } = buildRequest({
-    mode: entry.mode,
+    mode,
     reader: readerLevel(),
     lines: selection.text,
     pieces: context.pieces,
@@ -526,7 +575,7 @@ async function prepare(entry) {
     `context ${context.kind} (${context.earlier.length.toLocaleString("en")} characters, ${context.cited.length} cited results)`,
     image ? `image ${image.width}×${image.height}, ${Math.round(image.base64.length * 0.75 / 1024)} kB` : "no image",
     `lines placed by ${context.found === "none" ? "nothing (whole page sent)" : context.found}`,
-    `mode ${entry.mode}`,
+    `mode ${mode}`,
   ];
   return { system, user, parts, stable, image, context, sent, option };
 }
@@ -579,7 +628,9 @@ async function compare(entry) {
 const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
 
 // deep = false: the fast model. deep = true: "Think harder" on an existing card.
-async function ask(entry, deep) {
+// mode: the kind of explanation; another kind than the card's asks it again in
+// that kind, and the card changes kind only once the new answer has arrived.
+async function ask(entry, deep, mode = entry.mode) {
   cancelActive(); // only one request at a time
   const { card, selection } = entry;
   const provider = getProvider();
@@ -593,7 +644,7 @@ async function ask(entry, deep) {
   };
   const openSettings = { label: "Open Settings", run: () => settings.open() };
   const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
-  const retry = { label: "Try again", primary: true, run: () => ask(entry, deep) };
+  const retry = { label: "Try again", primary: true, run: () => ask(entry, deep, mode) };
 
   if (provider.needsKey && !key) {
     const message = `To get explanations, add your ${provider.free ? "free " : ""}${provider.name} key in Settings.`;
@@ -641,7 +692,7 @@ async function ask(entry, deep) {
   }
 
   try {
-    const { system, user, parts, stable, image, context, sent } = await prepare(entry);
+    const { system, user, parts, stable, image, context, sent } = await prepare(entry, mode);
     if (ctrl.signal.aborted) return;
     entry.lastSent = {
       provider: provider.name,
@@ -732,6 +783,8 @@ async function ask(entry, deep) {
     if (typeof result?.text !== "string" || !result.text) throw new Error("the provider returned no text");
     result.text = tidyReply(result.text);
     entry.answer = result.text;
+    entry.mode = mode;
+    card.setTag(modeLabel(mode));
     entry.deep = deep;
     entry.deepNote = deep ? deepNote : "";
     card.setText(result.text);
@@ -758,7 +811,8 @@ async function ask(entry, deep) {
       saveAnswer(requestKey, { text: result.text, model: result.model, thinking: result.thinking, provider: provider.id, deepNote: entry.deepNote }).catch(() => {});
     }
     // Save the note, then show the card's actions once, so "Delete note" is there from the start.
-    await persistNote(entry, { provider: provider.name, model: result.model, requestKey: entry.note?.requestKey || requestKey });
+    // "Think harder" keeps the note's key, so the same highlight is still recognised as a twin.
+    await persistNote(entry, { provider: provider.name, model: result.model, requestKey: deep ? entry.note?.requestKey || requestKey : requestKey });
     card.setActions(cardActions(entry));
   } catch (err) {
     if (ctrl.signal.aborted || err?.name === "AbortError") return;

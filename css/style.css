@@ -290,6 +290,7 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .pending { padding: 10px 12px; border-color: var(--accent); }
 .pending[hidden] { display: none; }
 .pending .card-quote-text { margin: 0 0 8px; }
+.pending-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .card { cursor: pointer; }
 .card:hover { border-color: var(--line-strong); }
 .card-quote {

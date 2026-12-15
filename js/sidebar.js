@@ -94,13 +94,18 @@ export function createSidebar() {
 
   const refreshEmpty = () => { empty.hidden = cards.childElementCount > 0 || !pending.hidden; };
 
-  // ---- a waiting selection (manual mode, or a very short highlight) ----
-  function setPending(quote, onExplain) {
+  // ---- a waiting selection (manual mode, a very short highlight, or a choice of kind) ----
+  // choices: a function (one "Explain" button) or [{ label, run, primary }].
+  function setPending(quote, choices) {
     pending.textContent = "";
     const q = document.createElement("p");
     q.className = "card-quote-text";
     q.textContent = "“" + quote + "”";
-    pending.append(q, makeButton("Explain", onExplain, true));
+    const list = typeof choices === "function" ? [{ label: "Explain", run: choices, primary: true }] : choices;
+    const row = document.createElement("div");
+    row.className = "pending-actions";
+    for (const { label, run, primary } of list) row.append(makeButton(label, run, primary));
+    pending.append(q, row);
     pending.hidden = false;
     refreshEmpty();
   }
@@ -221,6 +226,11 @@ export function createSidebar() {
       setThumb(dataUrl) {
         thumb.src = dataUrl;
         thumb.hidden = false;
+      },
+      // The kind of explanation shown beside the page number.
+      setTag(text) {
+        tag = text;
+        p.textContent = label();
       },
       // Saved: show the date on the card.
       setWhen(text) {

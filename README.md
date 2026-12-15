@@ -27,7 +27,9 @@ _(A short screen recording will go here.)_
   back to you. Four kinds: *Intuition*, *Define the terms*, *Why is this
   step true*, and *Test it in Python*, which gives a short program (standard
   library and NumPy) that checks a formula or result with concrete numbers.
-  A "Think harder" button asks a stronger model when you want more.
+  A "Think harder" button asks a stronger model when you want more. In
+  Settings you can choose the kind after each highlight, and have a change
+  of kind redo your last explanation; either, both or neither.
 - **Built for maths.** It sends a picture of the lines along with their text,
   so formulas that come out garbled when copied from a PDF are still read
   correctly. You can draw a box round an equation, a figure, or part of a

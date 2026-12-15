@@ -10,6 +10,8 @@ import { APP_NAME } from "./name.js";
 const AUTO_NAME = "margin.autoExplain";
 const READER_NAME = "margin.readerLevel";
 const MODE_NAME = "margin.mode";
+const CHOOSE_NAME = "margin.chooseMode";
+const REDO_NAME = "margin.redoOnModeChange";
 const keyName = (provider) => "margin.key." + provider.id;
 const modelName = (provider) => "margin.model." + provider.id;
 
@@ -63,6 +65,11 @@ export function currentMode() {
 export function setMode(id) {
   write(MODE_NAME, id);
 }
+// Highlights wait for a click on one of the kinds, instead of using "Explain as".
+export const chooseModeAfter = () => read(CHOOSE_NAME) === "1";
+// Changing "Explain as" asks the most recent explanation again in the new kind.
+// Independent of chooseModeAfter: either way, one highlight may be wanted in two kinds.
+export const redoOnModeChange = () => read(REDO_NAME) === "1";
 
 export function initSettings() {
   const $ = (id) => document.getElementById(id);
@@ -145,6 +152,8 @@ export function initSettings() {
   function open(focus) {
     showProvider();
     $("readerLevel").value = readerLevel();
+    $("chooseMode").checked = chooseModeAfter();
+    $("redoOnMode").checked = redoOnModeChange();
     $("testTiming").checked = testing.saved.timing();
     $("testPicture").checked = testing.saved.picture();
     $("testEarlier").checked = testing.saved.earlier();
@@ -171,6 +180,8 @@ export function initSettings() {
     input.type = e.target.checked ? "text" : "password";
   });
   $("autoExplain").addEventListener("change", (e) => write(autoName(chosenProvider()), e.target.checked ? "1" : "0"));
+  $("chooseMode").addEventListener("change", (e) => write(CHOOSE_NAME, e.target.checked ? "1" : null));
+  $("redoOnMode").addEventListener("change", (e) => write(REDO_NAME, e.target.checked ? "1" : null));
   $("signInBtn").addEventListener("click", async () => {
     try {
       await chosenProvider().signIn.start();
