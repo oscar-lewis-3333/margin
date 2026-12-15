@@ -40,7 +40,7 @@ function classify(status, error) {
   return new ProviderError("unknown", detail);
 }
 
-async function explain({ system, user, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
+async function explain({ system, user, turns, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
   const choice = deep ? (DEEP_MODELS.find((m) => m.id === deepVariant) || DEEP) : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   const result = await chatExplain({
     url: URL,
@@ -48,7 +48,7 @@ async function explain({ system, user, image, pageImage, key, signal, deep = fal
     // Caching is automatic at OpenAI for requests over about 1,024 tokens whose
     // beginning repeats; the request is ordered with the unchanging part first.
     body: { model: choice.model, reasoning_effort: choice.effort, max_completion_tokens: OUTPUT_TOKENS, stream_options: { include_usage: true } },
-    system, user, image, pageImage, systemRole: "developer", signal, onText, classify,
+    system, user, turns, image, pageImage, systemRole: "developer", signal, onText, classify,
   });
   return { ...result, thinking: choice.effort, thinkingRetry: false };
 }

@@ -12,6 +12,7 @@ const AFTER_CHARS = 2500;   // text after a drawn box: captions, and what a sket
 // scope: "auto" (normal), "page" (only the page being read) or "off" (nothing).
 // yTop: how far down the page the lines (or the drawn box) start, 0 to 1.
 // boxed: a drawn box, which is placed by position only.
+// mentions: more text whose cited results are wanted (the questions in a chat).
 // yBottom: where a drawn box ends, 0 to 1; the text below it on the page is
 // sent as `after`, since a figure's caption and discussion usually follow it.
 // Returns { earlier, pieces, after, cited, kind, long, found }:
@@ -23,7 +24,7 @@ const AFTER_CHARS = 2500;   // text after a drawn box: captions, and what a sket
 //           providers that cache can reuse the pages already sent
 //   found   how the lines were placed in the text: "text", "position", or
 //           "none" (then the whole page is sent, which includes text after them)
-export async function buildContext(doc, { page, linesText, yTop, yBottom, boxed = false, scope = "auto", budget = CONTEXT_BUDGET_CHARS }) {
+export async function buildContext(doc, { page, linesText, yTop, yBottom, boxed = false, mentions = "", scope = "auto", budget = CONTEXT_BUDGET_CHARS }) {
   const nothing = { earlier: "", pieces: [], after: "", cited: [], kind: "none", long: false, found: "none" };
   if (scope === "off" || !doc) return nothing;
   await doc.ensureThrough(page);
@@ -72,7 +73,7 @@ export async function buildContext(doc, { page, linesText, yTop, yBottom, boxed 
     earlier: pieces.join(""),
     pieces,
     after,
-    cited: doc.cited(linesText, own, Math.max(1200, Math.floor(budget / 2))),
+    cited: doc.cited(mentions ? linesText + "\n" + mentions : linesText, own, Math.max(1200, Math.floor(budget / 2))),
     kind,
     long: kind === "section" || kind === "nearby",
     found: place.how,

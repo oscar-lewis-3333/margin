@@ -59,18 +59,18 @@ export function createMock(mode) {
     requests: 0,
     inFlight: 0,
     mostAtOnce: 0,
-    async explain({ system, user, parts, stable, image, pageImage, signal, deep = false, variant, deepVariant, onText }) {
-      this.lastRequest = { system, user, deep, variant, deepVariant, parts, stable, image: image ? { mime: image.mime, bytes: Math.round(image.base64.length * 0.75) } : null, pageImage: !!pageImage };
+    async explain({ system, user, turns = [], parts, stable, image, pageImage, signal, deep = false, variant, deepVariant, onText }) {
+      this.lastRequest = { system, user, turns, deep, variant, deepVariant, parts, stable, image: image ? { mime: image.mime, bytes: Math.round(image.base64.length * 0.75) } : null, pageImage: !!pageImage };
       this.history.push(this.lastRequest);
       this.requests++;
       this.mostAtOnce = Math.max(this.mostAtOnce, ++this.inFlight);
       try {
-        return await this.reply({ system, user, image, pageImage, signal, deep, variant, deepVariant, onText });
+        return await this.reply({ system, user, turns, image, pageImage, signal, deep, variant, deepVariant, onText });
       } finally {
         this.inFlight--;
       }
     },
-    async reply({ system, user, image, pageImage, signal, deep, variant, deepVariant, onText }) {
+    async reply({ system, user, turns, image, pageImage, signal, deep, variant, deepVariant, onText }) {
       if (stuck && deep === true) await wait(3600000, signal); // never answers; only an abort ends it
       if (/Reply with the name only/.test(system)) { // a name for an unnamed note (nameRequest)
         await wait(200, signal);
@@ -104,6 +104,13 @@ export function createMock(mode) {
       if (latex) reply = "```latex\n% Sample conversion (no AI was used)\n\\[ \\int_0^1 x^2\\,dx = \\frac{1}{3} \\tag{3.1} \\]\n```\n";
       if (user.includes("<earlier-reply>")) reply = "Another, different sample answer. " + reply; // "Try again"
       reply = title + reply;
+      if (turns.length) { // a follow-up in a chat
+        const said = turns[turns.length - 2].text.replace(/[$`\s]+/g, " ").trim().slice(0, 50);
+        reply =
+          `Sample follow-up (no AI was used) to “${turns[turns.length - 1].text}”. ` +
+          `A real answer would carry on from “${said}…”, with maths such as $x^2 \\ge 0$.\n\n` +
+          `Sent along: ${turns.length} chat messages and ${earlier.length} characters of earlier text.`;
+      }
       // Arrive a few words at a time, as a real streamed reply does.
       const pieces = reply.match(/\S+\s*/g) || [];
       for (let i = 0; i < pieces.length; i += 3) {

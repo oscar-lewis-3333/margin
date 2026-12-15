@@ -49,13 +49,13 @@ function classify(status, error, res) {
   return new ProviderError("unknown", detail);
 }
 
-async function explain({ system, user, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
+async function explain({ system, user, turns, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
   const choice = deep ? (DEEP_MODELS.find((m) => m.id === deepVariant) || DEEP) : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   const result = await chatExplain({
     url: URL,
     headers: { Authorization: `Bearer ${key}` },
     body: { model: choice.model, max_completion_tokens: choice.output, ...choice.settings },
-    system, user, image: choice.image === false || deep ? null : image,
+    system, user, turns, image: choice.image === false || deep ? null : image,
     pageImage: choice.image === false || deep ? null : pageImage,
     signal, onText, classify,
   });

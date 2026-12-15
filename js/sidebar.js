@@ -1,6 +1,7 @@
 // The explanations panel on the right: open/close, resize, and the cards.
 import { renderReply } from "./math.js";
 import { copyText } from "./compare.js";
+import { createChatView } from "./chatview.js";
 
 const WIDTH_KEY = "margin.sidebarWidth";
 const OPEN_KEY = "margin.sidebarOpen";
@@ -129,11 +130,12 @@ export function createSidebar() {
   // kind of explanation asked so far, and the note's own actions.
   // kinds: [{ id, label }], in the order folds are listed.
   // onOpenKind(id): a kind's fold was opened by the reader. onOpen(): the note
-  // was opened. onRename(text): the reader typed a new name. onPicture(): the
+  // was opened. chat: { send(id, text), stop(id), clear(id, button) }, for the
+  // chat under each kind. onRename(text): the reader typed a new name. onPicture(): the
   // box's picture was clicked (to show it large).
   // when: the date shown on a saved note. order: where it sits in the list
   // (smaller first: its page, then how far down the page).
-  function addNote({ quote, title, page, when, kinds, onJump, onOpenKind, onOpen, onRename, onPicture, order = 0, open = false }) {
+  function addNote({ quote, title, page, when, kinds, onJump, onOpenKind, onOpen, onRename, onPicture, chat, order = 0, open = false }) {
     const el = document.createElement("article");
     el.className = "card note";
     // The head: a click anywhere opens or closes the note, except on the name,
@@ -245,7 +247,7 @@ export function createSidebar() {
       if (sections.has(id)) return sections.get(id);
       const kind = kinds.find((k) => k.id === id);
       if (!kind) return null;
-      const made = makeSection(kind, () => onOpenKind(id));
+      const made = makeSection(kind, () => onOpenKind(id), chat);
       sections.set(id, made);
       const later = kinds.slice(kinds.indexOf(kind) + 1).map((k) => sections.get(k.id)).find(Boolean);
       list.insertBefore(made.el, later ? later.el : null);
@@ -300,7 +302,7 @@ export function createSidebar() {
 
   // One kind of explanation inside a note: a fold whose body holds the answer.
   // state: "empty" (not asked), "busy", "done" or "failed", shown on the fold's title.
-  function makeSection(kind, onOpened) {
+  function makeSection(kind, onOpened, chat) {
     const el = document.createElement("details");
     el.className = "kind kind-empty";
     const summary = document.createElement("summary");
@@ -327,7 +329,16 @@ export function createSidebar() {
     const sent = document.createElement("div");
     sent.className = "card-sent";
     sent.hidden = true;
-    el.append(summary, body, status, timing, actions, sent, compare);
+    const talk = createChatView({
+      panel,
+      label: kind.label,
+      makeButton,
+      decorate: addCopyButtons,
+      onSend: (text) => chat.send(kind.id, text),
+      onStop: () => chat.stop(kind.id),
+      onClear: (button) => chat.clear(kind.id, button),
+    });
+    el.append(summary, body, status, timing, actions, sent, compare, talk.el);
 
     // Opening the fold asks the app for the answer, unless the app opened it itself.
     let quiet = false;
@@ -341,6 +352,7 @@ export function createSidebar() {
     const HINTS = { empty: "", busy: "thinking…", done: "", failed: "did not work" };
     return {
       el,
+      chat: talk,
       // Open without asking (the app is already asking, or showing an answer).
       open() {
         if (el.open) return;

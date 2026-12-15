@@ -5,7 +5,7 @@
 //   stream    events: content_block_delta with delta.type "text_delta";
 //             message_delta carries stop_reason; "error" events carry { error: { type, message } }
 //   thinking  always on for these models; depth is set with output_config.effort
-//   caching   cache_control on the last unchanging block; counts arrive in message_start usage
+//   caching   cache_control on the last unchanging block (and on the body for a chat); counts arrive in message_start usage
 //   refusals  arrive as stop_reason "refusal". For Opus and Sonnet the request
 //             opts into Anthropic's server-side fallback, which re-runs a
 //             declined request on another Claude model inside the same call.
@@ -46,7 +46,7 @@ function classify(status, error) {
   return new ProviderError("unknown", detail);
 }
 
-async function explain({ system, user, parts, stable = 0, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
+async function explain({ system, user, turns = [], parts, stable = 0, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
   const choice = deep ? (DEEP_MODELS.find((m) => m.id === deepVariant) || DEEP) : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   // The unchanging part first: whole earlier pages, each its own block, with a
   // cache mark on the last one. A later highlight further down the document
@@ -66,8 +66,11 @@ async function explain({ system, user, parts, stable = 0, image, pageImage, key,
     model: choice.model,
     max_tokens: MAX_TOKENS,
     output_config: { effort: choice.effort },
-    messages: [{ role: "user", content }],
+    messages: [{ role: "user", content }, ...turns.map(({ role, text }) => ({ role, content: text }))],
   };
+  // A chat repeats everything before its newest question, so that is cached too
+  // (this mark moves to the last block by itself).
+  if (turns.length) body.cache_control = { type: "ephemeral" };
   if (system) body.system = system;
   const headers = {
     "Content-Type": "application/json",

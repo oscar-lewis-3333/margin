@@ -35,6 +35,10 @@ _(A short screen recording will go here.)_
   models can be chosen near the top of Settings.
   Explanations can be written in any language you choose in Settings, while
   formulas and code stay as they are.
+- **Ask back.** Press "Ask a follow-up" under any explanation to talk it
+  through ("what do you mean by window?", "so is it just an average?"). The
+  model follows on from what it said, with the same lines and document in
+  view. Each explanation has its own chat, saved with its note.
 - **Notes you can come back to.** Each highlight or box becomes a note with a
   short name written by the model. Notes fold down to their names; open one
   and each kind of explanation is its own fold, asked the first time you open
@@ -84,7 +88,9 @@ Every provider is called directly from your browser.
 
 - **What is sent:** when you ask for an explanation, the lines you highlighted
   or boxed, a picture of them, text from earlier in the same document, and
-  your "Explain it for" description. The PDF file itself is never uploaded.
+  your "Explain it for" description. A follow-up question sends those again,
+  with the question, the explanation and that chat so far. The PDF file
+  itself is never uploaded.
 - **Who receives it:** only the provider you chose, directly from your browser.
   Margin has no server, and its authors receive nothing. All of the app's own
   files, including the PDF and maths libraries, come from the same place as
@@ -99,7 +105,7 @@ Every provider is called directly from your browser.
 - **Saved notes** are kept in your browser only and never sent anywhere.
   Clearing the browser's data deletes them, and some browsers (Safari among
   them) may delete them after some weeks without a visit. Use **Export notes**
-  to keep a copy.
+  to keep a copy (chats are not included in it).
 - **Paid keys:** set a monthly spending limit in the provider's account.
 
 ## Running it on your own computer

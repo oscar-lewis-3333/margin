@@ -45,12 +45,14 @@ function tidyProse(source) {
 // Fenced code (```python ... ```) is shown as written, in a <pre>, and maths
 // inside it is never rendered.
 // LaTeX (Convert to LaTeX) is shown rendered, with its source folded below.
-export function renderReply(target, text) {
+// seen: fold away a leading "I can see" paragraph. Off in a chat, where a
+// message may well begin "I can see why that is confusing".
+export function renderReply(target, text, { seen = true } = {}) {
   // A streaming reply is drawn again many times: folds keep their state.
   const opened = [...target.querySelectorAll("details")].map((d) => d.open);
   target.textContent = "";
   for (const part of splitCode(tidyReply(text))) {
-    if (part.code === undefined) { renderProse(target, part.prose); continue; }
+    if (part.code === undefined) { renderProse(target, part.prose, seen); continue; }
     const pre = document.createElement("pre");
     pre.className = "code-block";
     const code = document.createElement("code");
@@ -62,7 +64,7 @@ export function renderReply(target, text) {
     block.className = "latex-block";
     const preview = document.createElement("div");
     preview.className = "latex-preview";
-    renderProse(preview, latexPreview(part.code));
+    renderProse(preview, latexPreview(part.code), seen);
     const source = fold("LaTeX source", "latex-source");
     source.append(pre);
     block.append(preview, source);
@@ -112,7 +114,7 @@ export function splitCode(text) {
   }
 }
 
-function renderProse(target, text) {
+function renderProse(target, text, foldSeen) {
   for (const block of splitParagraphs(text)) {
     const p = document.createElement("p");
     p.dir = "auto"; // Urdu, Arabic and Hebrew answers read right to left
@@ -135,7 +137,7 @@ function renderProse(target, text) {
     if (from < block.length) p.append(plain(block.slice(from)));
     // What the model saw in a picture comes first, folded away: it is there to
     // check a misreading, not to read (see PICTURE in prompt.js).
-    const seen = !target.childElementCount && block.match(/^(I can see\b|Reading:)/);
+    const seen = foldSeen && !target.childElementCount && block.match(/^(I can see\b|Reading:)/);
     if (seen) {
       const d = fold(seen[1] === "Reading:" ? "Handwriting as read" : "What I can see", "seen");
       d.append(p);

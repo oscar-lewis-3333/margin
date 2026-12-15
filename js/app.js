@@ -4,7 +4,7 @@ import { createSidebar } from "./sidebar.js";
 import { createBoxSelect } from "./boxselect.js";
 import { createDocText } from "./doctext.js";
 import { buildContext } from "./context.js";
-import { buildRequest, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
+import { buildRequest, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
 import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
 import { runCompare, copyText } from "./compare.js";
@@ -121,12 +121,18 @@ document.addEventListener("pointerdown", (e) => {
 }, true);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !deleteTip.hidden) hideDeleteTip(); });
 
-// A pop-up (.tip) just below something on screen, its arrow pointing at it.
+// A pop-up (.tip) just below something on screen (above it when there is no
+// room below, as at the foot of a chat), its arrow pointing at it.
 function placeTip(tip, anchor) {
   const width = tip.offsetWidth;
   const centre = anchor.left + anchor.width / 2;
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, centre - width / 2));
-  tip.style.top = anchor.bottom + 10 + "px";
+  const height = tip.offsetHeight;
+  const below = anchor.bottom + 10;
+  const above = anchor.top - 10 - height;
+  const flip = below + height > window.innerHeight && above >= 8;
+  tip.classList.toggle("above", flip);
+  tip.style.top = (flip ? above : below) + "px";
   tip.style.left = left + "px";
   tip.style.setProperty("--arrow-x", centre - left + "px");
 }
@@ -186,6 +192,11 @@ function makeCard(entry, { when, open = false } = {}) {
     onOpen: () => nameNote(entry),
     onRename: (text) => renameNote(entry, text),
     onPicture: () => showPicture(entry),
+    chat: {
+      send: (mode, text) => askFollowUp(entry, mode, text),
+      stop: (mode) => stopJob(kindOf(entry, mode).chatJob),
+      clear: (mode, button) => clearChat(entry, mode, button),
+    },
     order: orderOf(selection),
     open,
   });
@@ -200,7 +211,7 @@ function restoreCard(saved) {
   makeCard(entry, { when: shortDate(note.updatedAt || note.createdAt) });
   if (note.thumb) entry.card.setThumb(note.thumb);
   for (const [mode, a] of Object.entries(note.answers)) {
-    Object.assign(kindOf(entry, mode), { answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", provider: a.provider, model: a.model, requestKey: a.requestKey });
+    Object.assign(kindOf(entry, mode), { answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", provider: a.provider, model: a.model, requestKey: a.requestKey, chat: a.chat || [] });
     showAnswer(entry, mode);
   }
   entry.card.setActions(noteActions(entry)); // the menu lists only kinds without a fold
@@ -219,6 +230,7 @@ function showAnswer(entry, mode) {
   section.setTiming("");
   section.setState("done");
   section.setActions(kindActions(entry, mode));
+  section.chat.show(k.chat);
 }
 
 // Delete one kind's explanation from a note (asked first, like a note). The
@@ -286,7 +298,8 @@ async function thumbOf(entry) {
 
 // Save (or update) a note once one of its kinds has an answer.
 // A note: { id, docId, docName, createdAt, updatedAt, selection, thumb, title,
-//   answers: { [kind]: { answer, deep, deepNote, provider, model, requestKey } } }.
+//   answers: { [kind]: { answer, deep, deepNote, provider, model, requestKey,
+//     chat?: [{ question, answer, provider, model }] } } }.
 let askedToKeep = false;
 async function persistNote(entry) {
   if (!doc.id) { storageProblem(); return; }
@@ -301,7 +314,9 @@ async function persistNote(entry) {
       };
   const answers = {};
   for (const [mode, k] of Object.entries(entry.kinds)) {
-    if (k.answer) answers[mode] = { answer: k.answer, deep: k.deep, deepNote: k.deepNote, provider: k.provider, model: k.model, requestKey: k.requestKey };
+    if (!k.answer) continue;
+    answers[mode] = { answer: k.answer, deep: k.deep, deepNote: k.deepNote, provider: k.provider, model: k.model, requestKey: k.requestKey };
+    if (k.chat.length) answers[mode].chat = k.chat;
   }
   Object.assign(note, { title: entry.title || "", answers, updatedAt: now });
   try {
@@ -735,7 +750,7 @@ const takePicture = (selection) =>
 
 // What a note knows about one kind of explanation.
 const kindOf = (entry, mode) =>
-  (entry.kinds[mode] ||= { answer: "", deep: false, deepNote: "", busy: false, lastSent: null });
+  (entry.kinds[mode] ||= { answer: "", deep: false, deepNote: "", busy: false, lastSent: null, chat: [], chatJob: null });
 
 // The reader opened a kind's fold: ask it, unless it has an answer or is on its way.
 function openKind(entry, mode) {
@@ -839,8 +854,11 @@ function dropJobs(entry = null, mode = null) {
 function kindActions(entry, mode) {
   const k = kindOf(entry, mode);
   const list = [];
-  if (k.answer) list.push({ label: "Try again", run: () => ask(entry, mode, false, { again: true }) });
-  if (!k.deep && k.answer) list.push({ label: "Think harder (slower)", run: () => ask(entry, mode, true) });
+  // A chat follows from this exact answer, so the answer is replaced only when there is no chat.
+  const replaceable = k.answer && !k.chat.length && !k.chatJob;
+  if (replaceable) list.push({ label: "Ask a follow-up", run: () => entry.card.section(mode).chat.open() });
+  if (replaceable) list.push({ label: "Try again", run: () => ask(entry, mode, false, { again: true }) });
+  if (!k.deep && replaceable) list.push({ label: "Think harder (slower)", run: () => ask(entry, mode, true) });
   if (k.answer) list.push({ label: "Delete explanation", run: (button) => deleteKind(entry, mode, button) });
   // The same check in another language, as a fold of its own beside this one.
   const others = kindLang(mode) && k.answer
@@ -864,13 +882,15 @@ const sentText = (sent) => [
   "",
   "=== Request ===",
   sent.user,
+  ...(sent.turns || []).flatMap((t) => ["", t.role === "user" ? "=== Reader ===" : "=== Model ===", t.text]),
   "",
   sent.image ? `=== Picture === ${sent.image}` : "=== No picture sent ===",
 ].join("\n");
 
 function showSent(entry, mode) {
-  const lastSent = kindOf(entry, mode).lastSent;
-  const area = entry.card.section(mode).sentArea();
+  showRequest(entry.card.section(mode).sentArea(), kindOf(entry, mode).lastSent);
+}
+function showRequest(area, lastSent) {
   if (!area.hidden) { area.hidden = true; return; }
   area.textContent = "";
   const bar = document.createElement("div");
@@ -897,7 +917,8 @@ function showSent(entry, mode) {
 // Everything that is sent for one answer: the picture, the earlier text, the request.
 // How much earlier text, and whether a picture goes, depend on the model in use.
 // title: also ask for a name for the note.
-async function prepare(entry, mode, { title = false, unhelpful = "" } = {}) {
+// chat: the questions of a chat about that kind's answer, the new one included.
+async function prepare(entry, mode, { title = false, unhelpful = "", chat = null } = {}) {
   const code = kindLang(mode);
   const language = answerLanguage();
   const { selection } = entry;
@@ -905,13 +926,14 @@ async function prepare(entry, mode, { title = false, unhelpful = "" } = {}) {
   if (!entry.image) entry.image = takePicture(selection); // a restored note takes it only when asked again
   const image = option.image === false ? null : await entry.image;
   const budgets = [testing.budget(), option.contextChars].filter(Boolean);
-  const converting = mode === "latex"; // a transcription needs no surrounding text
+  const converting = mode === "latex" && !chat; // a transcription needs no surrounding text
   const context = await buildContext(docText, {
     page: selection.firstPage,
     linesText: selection.text,
     yTop: selection.region ? selection.region.y : undefined,
     yBottom: selection.region ? selection.region.y + selection.region.h : undefined,
     boxed: selection.box,
+    mentions: chat?.join("\n"),
     scope: converting ? "off" : testing.contextScope(),
     budget: budgets.length ? Math.min(...budgets) : undefined,
   });
@@ -937,6 +959,7 @@ async function prepare(entry, mode, { title = false, unhelpful = "" } = {}) {
     title,
     unhelpful,
     language,
+    chat: !!chat,
   });
   const sent = [
     `${(system.length + user.length).toLocaleString("en")} characters sent`,
@@ -946,10 +969,11 @@ async function prepare(entry, mode, { title = false, unhelpful = "" } = {}) {
     ...(context.after ? [`${context.after.length.toLocaleString("en")} characters after the box`] : []),
     `lines placed by ${context.found === "none" ? "nothing (whole page sent)" : context.found}`,
     `mode ${mode}`,
+    ...(chat ? [`follow-up ${chat.length}`] : []),
     ...(title ? ["title asked for"] : []),
     ...(unhelpful ? ["try again (earlier answer sent)"] : []),
     ...(code ? [`code in ${code}`] : []),
-    ...(language && mode !== "latex" ? [`written in ${language}`] : []),
+    ...(language && (chat || mode !== "latex") ? [`written in ${language}`] : []),
   ];
   return { system, user, parts, stable, image, pageImage, context, sent, option };
 }
@@ -1022,6 +1046,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
   const previous = k.answer;
   const wantTitle = !entry.title && !deep; // the first answer also names the note
   section.open();
+  section.chat.hide(); // no questions about an answer while it is being replaced
 
   const restore = () => {
     section.setStatus(k.deep ? k.deepNote : "");
@@ -1259,6 +1284,168 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
     jobs.delete(job);
     release();
   }
+}
+
+// ---- follow-up questions ---------------------------------------------------
+// Each kind's answer can have a chat under it. A question is sent with the
+// same lines, picture and document text, then the answer and the chat so far.
+// An exchange is kept once its reply is complete; otherwise the question goes
+// back in the box.
+
+async function askFollowUp(entry, mode, question) {
+  const { card, selection } = entry;
+  const k = kindOf(entry, mode);
+  if (!k.answer || k.chatJob) return;
+  const section = card.section(mode);
+  const view = section.chat;
+  const provider = getProvider();
+  const key = loadKey();
+  const option = modelChoice();
+  const openSettings = { label: "Open Settings", run: () => settings.open() };
+  const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
+
+  view.start(question, jobs.size > 0);
+  if (provider.needsKey && !key) {
+    view.giveUp(`To ask follow-up questions, add your ${provider.free ? "free " : ""}${provider.name} key in Settings.`, { bad: true });
+    view.setActions([openSettings]);
+    return;
+  }
+  if (!selection.text && option.image === false) {
+    view.giveUp(
+      `The model in use (${option.label}) cannot read pictures, so it cannot answer questions about a boxed region with no text. ` +
+      "Choose a model that reads pictures, or another provider, in Settings.",
+      { bad: true },
+    );
+    view.setActions([switchProvider]);
+    return;
+  }
+
+  const ctrl = new AbortController();
+  const job = { ctrl, entry, mode, undo: () => {} };
+  const settle = () => {
+    if (k.chatJob !== job) return;
+    k.chatJob = null;
+    section.setActions(kindActions(entry, mode));
+  };
+  // On abort rather than in undo: a dropped job gets no undo, and a waiting one
+  // would otherwise look busy until its turn came.
+  ctrl.signal.addEventListener("abort", () => {
+    settle();
+    view.giveUp("Stopped. Your question is back in the box.");
+  });
+  k.chatJob = job;
+  jobs.add(job);
+  section.setActions(kindActions(entry, mode));
+  // The note can go (deleted, or all notes deleted) while the question waits.
+  const gone = () => ctrl.signal.aborted || !card.el.isConnected;
+  let lastSent = null;
+  const sentAction = () => (testing.showTiming() && lastSent
+    ? [{ label: "What was sent", run: () => showRequest(view.sentArea(), lastSent) }]
+    : []);
+
+  const release = await takeTurn();
+  try {
+    if (gone()) return;
+    active = job;
+    view.loading("Thinking");
+    const started = performance.now();
+    const questions = [...k.chat.map((x) => x.question), question];
+    const { system, user, parts, stable, image, pageImage, sent } = await prepare(entry, mode, { chat: questions });
+    if (gone()) return;
+    const { turns, trimmed } = chatTurns({ explanation: k.answer, chat: k.chat, question, budget: chatBudget(option.contextChars) });
+    lastSent = {
+      provider: provider.name,
+      model: option.label,
+      summary: sent.join(" · "),
+      system, user, turns,
+      image: image ? `${image.width}×${image.height} JPEG` + (pageImage ? `, and the whole page ${pageImage.width}×${pageImage.height}` : "") : "",
+    };
+    // The document is part of it: two scans can give the same words (none) and the same box.
+    const region = selection.box ? selection.region : null;
+    const requestKey = await textDigest(JSON.stringify({
+      provider: provider.id, model: option.id, system, user, turns, doc: doc.id, page: selection.firstPage, region,
+    })).catch(() => null);
+    const saved = requestKey ? await savedAnswer(requestKey).catch(() => null) : null;
+    if (gone()) return;
+
+    let streamed = "";
+    let firstAt = null;
+    const result = saved || await provider.explain({
+      system, user, turns, parts, stable, image, pageImage, key, variant: option.id, signal: ctrl.signal,
+      onText: (delta) => {
+        if (gone()) return;
+        streamed += delta;
+        if (!streamed.trim()) return;
+        firstAt ??= performance.now();
+        view.setText(streamed);
+      },
+    });
+    if (gone()) return;
+    const answer = tidyReply(result?.text).trim();
+    if (!answer) throw new Error("the provider returned no text");
+    const done = performance.now();
+
+    k.chat = [...k.chat, { question, answer, provider: provider.name, model: result.model }];
+    settle();
+    view.finish(answer, trimmed ? "This chat is long, so some of the older messages were shortened or left out of what was sent." : "");
+    if (testing.showTiming()) {
+      view.setTiming([
+        ...(saved ? [`From saved answers (first asked ${shortDate(saved.savedAt)}); nothing was sent`] : []),
+        `First words ${seconds((firstAt ?? done) - started)}`,
+        `full answer ${seconds(done - started)}`,
+        provider.name,
+        result.model ?? "model not reported",
+        ...(result.cache ? [result.cache] : []),
+        ...sent,
+      ].join(" · "));
+    }
+    view.setActions(sentAction());
+    if (requestKey && !saved) {
+      saveAnswer(requestKey, { text: result.text, model: result.model, thinking: result.thinking, provider: provider.id }).catch(() => {});
+    }
+    await persistNote(entry);
+  } catch (err) {
+    if (gone() || err?.name === "AbortError") return;
+    settle();
+    view.giveUp(friendlyMessage(err, provider.name), { detail: err?.detail, bad: true });
+    view.setActions([
+      ...(err?.kind === "key" ? [openSettings] : []),
+      ...(suggestsSwitch(err) ? [switchProvider] : []),
+      ...sentAction(),
+    ]);
+  } finally {
+    if (active === job) active = null;
+    jobs.delete(job);
+    release();
+  }
+}
+
+function clearChat(entry, mode, button) {
+  const label = kindLabel(mode);
+  confirmThen(button, `Are you sure you want to clear the chat about “${label}” in “${nameOf(entry)}”?`, "Clear chat", () => {
+    const k = entry.kinds[mode];
+    if (!k?.chat.length || k.chatJob) return;
+    const cleared = k.chat;
+    const answered = k.answer;
+    const show = () => {
+      const section = entry.card.section(mode);
+      section.chat.show(k.chat);
+      section.setActions(kindActions(entry, mode));
+      persistNote(entry);
+    };
+    k.chat = [];
+    show();
+    sidebar.open();
+    sidebar.notice(`Cleared the chat about “${label}” in “${nameOf(entry)}”.`, {
+      label: "Undo",
+      run: () => {
+        // Not into a deleted explanation, nor under one that has been replaced since.
+        if (!entry.card.el.isConnected || entry.kinds[mode] !== k || k.answer !== answered) return;
+        k.chat = [...cleared, ...k.chat];
+        show();
+      },
+    });
+  });
 }
 
 // Everything is wired up (tests wait for this).

@@ -73,14 +73,14 @@ async function classify(status, error, res, key, signal) {
   return new ProviderError("unknown", detail);
 }
 
-async function explain({ system, user, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
+async function explain({ system, user, turns, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
   const choice = deep ? (DEEP_MODELS.find((m) => m.id === deepVariant) || DEEP) : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   const effort = deep ? "high" : "low";
   const result = await chatExplain({
     url: URL,
     headers: headersFor(key),
     body: { model: choice.model, ...reasoning(effort) },
-    system, user, image, pageImage, signal, onText,
+    system, user, turns, image, pageImage, signal, onText,
     classify: (status, error, res) => classify(status, error, res, key, signal),
   });
   return { ...result, thinking: effort, thinkingRetry: false };

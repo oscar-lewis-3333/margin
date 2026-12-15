@@ -84,7 +84,7 @@ opening a pull request, please:
 | `js/doctext.js`, `js/context.js` | Reading the whole document; choosing the earlier text and cited results to send |
 | `js/prompt.js` | The instructions sent to the model, for each mode |
 | `js/math.js` | Finding and typesetting maths in answers |
-| `js/sidebar.js`, `js/welcome.js`, `js/settings.js` | The side panel, the start screen, Settings |
+| `js/sidebar.js`, `js/chatview.js`, `js/welcome.js`, `js/settings.js` | The side panel, the chat under an explanation, the start screen, Settings |
 | `js/store.js`, `js/notes.js` | Saved notes and answers (in the browser), markers, export |
 | `js/providers/` | One file per provider, plus shared helpers |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installing the app and opening it offline |
@@ -126,7 +126,8 @@ the top; `groq.js` and `openai.js` are short examples to copy.
    - `deepLabel`: the model "Think harder" uses by default, and `deepModels`:
      the choices for it in Settings, recommended first (`explain` gets the
      chosen one as `deepVariant`);
-   - `explain(...)`: sends the request, calls `onText` as text arrives, falls
+   - `explain(...)`: sends the request (with a chat's `turns` after the user
+     message, when given), calls `onText` as text arrives, falls
      back to a non-streamed request if the stream cannot be read, and returns
      `{ text, model, thinking, streamed }`;
    - `testKey(key, signal)`: the cheapest call that proves the key works.

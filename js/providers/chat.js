@@ -8,7 +8,7 @@ import { readStream, StreamUnreadable, send, errorBody } from "./sse.js";
 // classify(status, errorObject, response) -> ProviderError.
 // systemRole: "system", or "developer" where the provider prefers it.
 // Returns { text, model, streamed, fallbackReason }.
-export async function chatExplain({ url, headers, body, system, user, image, pageImage, systemRole = "system", signal, onText, classify }) {
+export async function chatExplain({ url, headers, body, system, user, turns = [], image, pageImage, systemRole = "system", signal, onText, classify }) {
   const pictures = [image, pageImage].filter(Boolean);
   const content = pictures.length
     ? [{ type: "text", text: user }, ...pictures.map((p) => ({ type: "image_url", image_url: { url: `data:${p.mime};base64,${p.base64}` } }))]
@@ -16,6 +16,7 @@ export async function chatExplain({ url, headers, body, system, user, image, pag
   const messages = [];
   if (system) messages.push({ role: systemRole, content: system });
   messages.push({ role: "user", content });
+  for (const { role, text } of turns) messages.push({ role, content: text });
   const info = { model: body.model, streamed: true, fallbackReason: "", cache: "" };
   // Providers report how much of the request they reused from an earlier one.
   const noteUsage = (usage) => {

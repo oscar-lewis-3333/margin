@@ -200,6 +200,82 @@ const LATEX_TASK =
   "read or converted, saying what. Otherwise write nothing else.";
 const LATEX_FORMAT = "Apart from the one fenced code block, reply in plain text with no Markdown.";
 
+// A chat about one explanation. The first user message is the one that
+// explanation answered, so only the instruction differs: here the reader's
+// question leads, and the length follows what they ask.
+const chatTask = (mode) =>
+  OPENING + `You have already replied to them ("${kindLabel(mode)}"), and they ` +
+  "are now talking with you to understand that reply better. Answer their " +
+  "latest message.\n\n" +
+  "- Carry on from what you said. When they ask what you meant, unpack your " +
+  "own words, picture or example. Do not start the explanation again.\n" +
+  "- First sentence: the direct answer to what they asked.\n" +
+  "- When they are still lost, find the smallest step they are missing and " +
+  "try a simpler case or a different picture, not a rewording.\n" +
+  "- When they put the idea in their own words, say whether it is right, and " +
+  "if not, exactly where it goes wrong. Never agree with something false. If " +
+  "something you said was wrong or misleading, say so and correct it.\n" +
+  '- Never mention "the passage", "the highlighted text", "the author" or ' +
+  "that anything was selected. Talk about the subject, not about the writing.\n" +
+  "- Prefer notation and concepts already introduced in the document, or more " +
+  "elementary ones. Define any other term in a few words.\n" +
+  "- Keep it conversational and short: usually two to five sentences. Go " +
+  "longer only when they ask for steps, a derivation, an example or code, " +
+  "and then use short paragraphs.\n" +
+  "- Never guess at symbols or words you cannot read in an image. If the " +
+  "document does not settle the question, say what you are assuming.\n" +
+  '\nPoor reply to "what do you mean by window?": "As explained, averaging ' +
+  'over a small window makes a function smoother."\n' +
+  'Good reply: "The window is just the stretch of inputs you average over: ' +
+  'at $x=3$ with width $1$, every value between $2.5$ and $3.5$."';
+const CHAT_FORMAT =
+  "Write maths in LaTeX: inline maths between single dollar signs, displayed " +
+  "maths between double dollar signs. Put any code, or LaTeX source they ask " +
+  "for, in a fenced block that names its language. Otherwise reply in plain " +
+  "text with no Markdown.";
+
+const CHAT_CHARS = 24000; // most of a conversation sent with a follow-up
+const CHAT_CHARS_LEAST = 1500;
+// Models given little room for earlier text (Groq's free plan) get little for the chat too.
+export const chatBudget = (contextChars = Infinity) =>
+  Math.max(CHAT_CHARS_LEAST, Math.min(CHAT_CHARS, Math.floor(contextChars * 0.75)));
+
+// Both ends of a message too long to send: replies often end on the point asked about.
+function clip(text, max) {
+  if (text.length <= max) return text;
+  const half = Math.floor((max - 3) / 2);
+  return text.slice(0, half) + " … " + text.slice(text.length - half);
+}
+
+// The messages after the first request: the explanation, as many of the latest
+// exchanges as fit in budget, then the new question (which is never cut).
+// The explanation and the latest exchange always go, shortened if need be.
+// chat: [{ question, answer }]. Returns { turns, trimmed }.
+export function chatTurns({ explanation, chat, question, budget }) {
+  const share = Math.floor(budget / 3);
+  const size = (pair) => pair.question.length + pair.answer.length;
+  const total = chat.reduce((sum, pair) => sum + size(pair), 0);
+  const first = clip(explanation, budget - Math.min(total, 2 * share));
+  let trimmed = first !== explanation;
+  let left = budget - first.length;
+  const kept = [];
+  for (let i = chat.length - 1; i >= 0; i--) {
+    let pair = chat[i];
+    if (size(pair) > left) {
+      trimmed = true;
+      if (kept.length) break;
+      pair = { question: clip(pair.question, share), answer: clip(pair.answer, share) };
+    }
+    kept.unshift(pair);
+    left -= size(pair);
+  }
+  const turns = [{ role: "assistant", text: first }];
+  for (const pair of kept) turns.push({ role: "user", text: pair.question }, { role: "assistant", text: pair.answer });
+  const gap = kept.length < chat.length ? "(Some older messages in this conversation are left out.)\n\n" : "";
+  turns.push({ role: "user", text: gap + question });
+  return { turns, trimmed };
+}
+
 // Asked for once per note (with its first answer): a name for the list of notes.
 const TITLE =
   'Before everything else, write one line that starts "Title: " followed by ' +
@@ -266,19 +342,20 @@ const CODE_FORMAT =
 // unhelpful: an earlier reply the reader asked to try again (it is shown to
 // the model so the new one is not just a rewording).
 // language: the language to write in ("" or English: no instruction).
+// chat: the instruction for follow-up questions about that kind's answer.
 // Returns { system, user, parts, stable }. parts joined together are exactly
 // `user`; the first `stable` of them are whole earlier pages, which stay the
 // same from one highlight to the next, so they come first and a provider
 // that caches can reuse them.
-export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "" }) {
+export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false }) {
   const picture = boxed && hasImage;
   const code = kindLang(mode); // "Test it in ..." kinds name their language
-  const system = (mode === "latex"
+  const system = (mode === "latex" && !chat
     ? LATEX_TASK + "\n\n" + LATEX_FORMAT
-    : (code ? codeTask(code) : TASKS[mode] || TASKS.intuition) +
-      (picture ? "\n\n" + PICTURE : "") +
+    : (chat ? chatTask(mode) : code ? codeTask(code) : TASKS[mode] || TASKS.intuition) +
+      (picture && !chat ? "\n\n" + PICTURE : "") +
       `\n\nThe reader is ${(reader || DEFAULT_READER).trim()}. Pitch the explanation at that level.` +
-      "\n\n" + (code ? CODE_FORMAT : FORMAT) +
+      "\n\n" + (chat ? CHAT_FORMAT : code ? CODE_FORMAT : FORMAT) +
       (language.trim() && !/^english$/i.test(language.trim()) ? "\n\n" + inLanguage(language.trim()) : "")) +
     (title ? "\n\n" + TITLE : "");
 

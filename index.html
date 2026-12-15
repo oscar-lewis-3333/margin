@@ -27,11 +27,12 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.15-38";
-    window.MARGIN_FINGERPRINT = "4fd1bb8d5af0437f";
+    window.MARGIN_VERSION = "2026.12.15-41";
+    window.MARGIN_FINGERPRINT = "56a6292ac50263af";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
+      "chatview.js",
       "compare.js",
       "context.js",
       "doctext.js",
@@ -181,8 +182,8 @@
           <p id="openError" class="error" role="alert" hidden></p>
 
           <p class="privacy-short">
-            What you highlight, a picture of it, and earlier text from the document are sent to the provider you
-            choose, and to no one else. Free services may use what you send to improve their models.
+            What you highlight, a picture of it, earlier text from the document, and any follow-up questions you ask
+            are sent to the provider you choose, and to no one else. Free services may use what you send to improve their models.
             Your notes stay in this browser.
             <button class="linklike" id="privacyOpen" type="button">Privacy details</button>
           </p>
@@ -342,6 +343,8 @@
         text from earlier in the same document (so the answer can use its definitions and results), and your
         "Explain it for" description. The PDF file itself is not uploaded, and nothing is sent until you
         highlight something (or press Explain, if you have turned automatic explanations off).</p>
+      <p>When you ask a follow-up question, the same things are sent again with your question, the explanation
+        it is about and that chat so far. They go to the provider chosen at that moment.</p>
       <h3>Who receives it</h3>
       <p>Only the provider you chose in Settings, directly from your browser. <span data-app-name></span> has no server of its own,
         its authors receive nothing, and all of its program files come from the same place as this page.</p>
@@ -354,12 +357,12 @@
         uses this browser on this computer could read them. Use Remove key in Settings to delete one, and delete the
         key in the provider's account if you think it has been seen.</p>
       <h3>Saved notes</h3>
-      <p>Each explanation is saved as a note, with the lines it explains, so that it comes back when you open
-        the same PDF again. Notes are kept in this browser only and are never sent anywhere. Answers are also
+      <p>Each explanation is saved as a note, with the lines it explains and any chat about it, so that it comes
+        back when you open the same PDF again. Notes are kept in this browser only and are never sent anywhere. Answers are also
         kept for a while, so that asking the identical question again costs nothing.</p>
       <p>Clearing this browser's data (its history, cookies and site data) deletes them. Some browsers, Safari
         among them, may also delete them on their own if <span data-app-name></span> is not opened for some weeks. Use
-        <b>Export notes</b> in the side panel to keep a copy.</p>
+        <b>Export notes</b> in the side panel to keep a copy (chats are not included in it).</p>
       <p class="row"><button class="btn" id="deleteSaved" type="button">Delete all saved notes and answers</button>
         <span id="deleteSavedStatus" class="hint" role="status"></span></p>
       <h3>Paid keys: set a spending limit</h3>

@@ -18,7 +18,10 @@
 //   deepFallbackAfterMs, deepFallbackLabel   (optional) if "Think harder" has
 //                     not started after this long, explain() is called again
 //                     with deep: "fallback"
-//   explain({ system, user, parts, stable, image, pageImage, key, signal, deep, variant, deepVariant, onText })
+//   explain({ system, user, turns, parts, stable, image, pageImage, key, signal, deep, variant, deepVariant, onText })
+//                     turns (optional): a chat's messages after `user`,
+//                     [{ role: "assistant" | "user", text }], alternating and
+//                     ending with the question to answer; pictures stay with `user`
 //                     pageImage (optional): the whole page, sent after image
 //                     -> { text, model, thinking, streamed, thinkingRetry, fallbackReason, cache }
 //                     parts joined are `user`; the first `stable` parts are

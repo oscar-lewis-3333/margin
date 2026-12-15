@@ -79,13 +79,16 @@ function textOf(chunk, state) {
     .join("");
 }
 
-async function explain({ system, user, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
+async function explain({ system, user, turns = [], image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
   const choice = deep === "fallback" ? DEEP_FALLBACK : deep ? (DEEP_MODELS.find((m) => m.id === deepVariant) || DEEP) : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   const { model, thinkingLevel } = choice;
   const parts = [{ text: user }];
   for (const picture of [image, pageImage].filter(Boolean)) parts.push({ inlineData: { mimeType: picture.mime, data: picture.base64 } });
   const body = {
-    contents: [{ role: "user", parts }],
+    contents: [
+      { role: "user", parts },
+      ...turns.map(({ role, text }) => ({ role: role === "assistant" ? "model" : "user", parts: [{ text }] })),
+    ],
     generationConfig: { thinkingConfig: { thinkingLevel } },
   };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
