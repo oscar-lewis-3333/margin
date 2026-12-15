@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.15-12";
-    window.MARGIN_FINGERPRINT = "cb42f91c5043d5b1";
+    window.MARGIN_VERSION = "2026.12.15-15";
+    window.MARGIN_FINGERPRINT = "5724ce85312ffd24";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -116,6 +116,14 @@
     </div>
 
     <span id="toolbarError" class="error" role="alert" hidden></span>
+    <div id="deleteTip" class="tip" role="dialog" aria-label="Delete this note?" hidden>
+      <p><strong>Delete this note?</strong> You can undo it from the side panel straight afterwards.</p>
+      <label class="check"><input id="deleteTipNever" type="checkbox"> Don't ask me again</label>
+      <div class="row">
+        <button class="btn small danger" id="deleteTipYes" type="button">Delete note</button>
+        <button class="btn small" id="deleteTipNo" type="button">Cancel</button>
+      </div>
+    </div>
     <div id="scanTip" class="tip" role="status" hidden>
       <p><strong>This PDF has little or no text to highlight.</strong> It may be a scan or handwritten notes. Draw a box around anything you want explained instead.</p>
       <div class="row">
@@ -247,6 +255,9 @@
       <label class="check"><input id="chooseMode" type="checkbox">
         Choose the kind of explanation after each highlight</label>
       <p class="hint">Each highlight or box waits in the panel with a button for each kind (Intuition, Test it in Python, and so on). The kind in "Explain as" is the highlighted button.</p>
+      <label class="check"><input id="confirmDelete" type="checkbox" checked>
+        Ask before deleting a note from its marker</label>
+      <p class="hint">The red circle under a note's pen on the page deletes it. Deleted notes can be brought back with Undo in the side panel.</p>
       <label class="check"><input id="redoOnMode" type="checkbox">
         Changing "Explain as" redoes my last explanation</label>
       <p class="hint">Your most recent explanation is asked again in the new kind and replaced, so you can see the same lines another way without highlighting again. A note in the panel lets you undo it.</p>

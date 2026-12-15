@@ -5,7 +5,9 @@ import { APP_NAME } from "./name.js";
 // Markers live inside PDF.js's page elements, which it empties when it
 // redraws a page (zooming, or scrolling far away and back), so they are put
 // back each time a page is drawn (placeOn).
-export function createMarkers(container, { onOpen }) {
+// Each marker is a pen (opens the note's card) with a small red circle under
+// it that appears on hover or focus (deletes the note).
+export function createMarkers(container, { onOpen, onDelete }) {
   let notes = []; // [{ id, anchor: { page, marks }, label }]
 
   const topOf = (note) => Math.max(0, Math.min(...note.anchor.marks.map((m) => m.y)));
@@ -13,7 +15,7 @@ export function createMarkers(container, { onOpen }) {
   function placeOn(pageEl) {
     if (!pageEl) return;
     const page = Number(pageEl.dataset.pageNumber);
-    for (const old of pageEl.querySelectorAll(".note-marker")) old.remove();
+    for (const old of pageEl.querySelectorAll(".note-mark")) old.remove();
     const here = notes.filter((n) => n.anchor?.page === page && n.anchor.marks?.length).sort((a, b) => topOf(a) - topOf(b));
     let lastTop = -1;
     let shift = 0;
@@ -21,18 +23,29 @@ export function createMarkers(container, { onOpen }) {
       const top = topOf(note);
       shift = top - lastTop < 0.025 ? shift + 1 : 0; // markers at the same height sit side by side
       lastTop = top;
+      const mark = document.createElement("span");
+      mark.className = "note-mark";
+      mark.dataset.note = note.id;
+      mark.style.top = `calc(${(top * 100).toFixed(3)}% - 2px)`;
+      mark.style.right = `${4 + shift * 24}px`;
+      mark.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); });
       const marker = document.createElement("button");
       marker.type = "button";
       marker.className = "note-marker";
-      marker.dataset.note = note.id;
-      marker.style.top = `calc(${(top * 100).toFixed(3)}% - 2px)`;
-      marker.style.right = `${4 + shift * 24}px`;
       marker.title = "Show the explanation of: " + note.label;
       marker.setAttribute("aria-label", "Show the explanation of: " + note.label);
       marker.textContent = "✎";
-      marker.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); });
-      marker.addEventListener("click", (e) => { e.stopPropagation(); onOpen(note.id); });
-      pageEl.append(marker);
+      // pointerdown is cancelled above (no text selection), so focus is given
+      // here: on a touch screen, the first tap also brings up the cross.
+      marker.addEventListener("click", (e) => { e.stopPropagation(); marker.focus(); onOpen(note.id); });
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "note-marker-delete";
+      remove.title = "Delete this note";
+      remove.setAttribute("aria-label", "Delete the note on: " + note.label);
+      remove.addEventListener("click", (e) => { e.stopPropagation(); onDelete(note.id, remove); });
+      mark.append(marker, remove);
+      pageEl.append(mark);
     }
   }
   const pageEl = (n) => container.querySelector(`.page[data-page-number="${n}"]`);

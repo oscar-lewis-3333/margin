@@ -19,7 +19,7 @@ import {
 import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
 import {
   initSettings, loadKey, modelChoice, isAutoExplain, readerLevel, currentMode, setMode,
-  chooseModeAfter, redoOnModeChange,
+  chooseModeAfter, redoOnModeChange, confirmDelete, setConfirmDelete,
 } from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -51,7 +51,58 @@ const viewer = createViewer(container, {
 
 let doc = { id: null, name: "" }; // the open document
 const entries = new Map();          // note id -> the card's entry
-const markers = createMarkers(container, { onOpen: (id) => entries.get(id)?.card.reveal() });
+const markers = createMarkers(container, {
+  onOpen: (id) => entries.get(id)?.card.reveal(),
+  onDelete: (id, button) => {
+    const entry = entries.get(id);
+    if (!entry) return;
+    if (confirmDelete()) askBeforeDeleting(entry, button);
+    else deleteFromMarker(entry);
+  },
+});
+function deleteFromMarker(entry) {
+  sidebar.open(); // so the "Note deleted" notice and its Undo can be seen
+  removeNote(entry);
+}
+
+// Deleting from a marker asks first, unless turned off (here or in Settings).
+const deleteTip = $("deleteTip");
+let deleteTarget = null; // { entry, button }
+function askBeforeDeleting(entry, button) {
+  deleteTarget = { entry, button };
+  $("deleteTipNever").checked = false;
+  deleteTip.hidden = false;
+  placeTip(deleteTip, button.getBoundingClientRect());
+  $("deleteTipNo").focus();
+}
+function hideDeleteTip() {
+  deleteTip.hidden = true;
+  deleteTarget = null;
+}
+$("deleteTipNo").addEventListener("click", hideDeleteTip);
+$("deleteTipYes").addEventListener("click", () => {
+  const target = deleteTarget;
+  hideDeleteTip();
+  if (!target) return;
+  if ($("deleteTipNever").checked) setConfirmDelete(false);
+  deleteFromMarker(target.entry);
+});
+// The marker moves with the page, so the question goes away rather than float off.
+container.addEventListener("scroll", () => { if (!deleteTip.hidden) hideDeleteTip(); });
+document.addEventListener("pointerdown", (e) => {
+  if (!deleteTip.hidden && !deleteTip.contains(e.target)) hideDeleteTip();
+}, true);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !deleteTip.hidden) hideDeleteTip(); });
+
+// A pop-up (.tip) just below something on screen, its arrow pointing at it.
+function placeTip(tip, anchor) {
+  const width = tip.offsetWidth;
+  const centre = anchor.left + anchor.width / 2;
+  const left = Math.max(8, Math.min(window.innerWidth - width - 8, centre - width / 2));
+  tip.style.top = anchor.bottom + 10 + "px";
+  tip.style.left = left + "px";
+  tip.style.setProperty("--arrow-x", centre - left + "px");
+}
 
 const shortDate = (ms) => {
   const d = new Date(ms);
@@ -259,14 +310,7 @@ function startReading() {
 // ---- tip for scans: a small pop-up pointing at "Draw a box" ----
 const scanTip = $("scanTip");
 function placeScanTip() {
-  if (scanTip.hidden) return;
-  const button = $("boxToggle").getBoundingClientRect();
-  const width = scanTip.offsetWidth;
-  const centre = button.left + button.width / 2;
-  const left = Math.max(8, Math.min(window.innerWidth - width - 8, centre - width / 2));
-  scanTip.style.top = button.bottom + 10 + "px";
-  scanTip.style.left = left + "px";
-  scanTip.style.setProperty("--arrow-x", centre - left + "px"); // the arrow points at the button
+  if (!scanTip.hidden) placeTip(scanTip, $("boxToggle").getBoundingClientRect());
 }
 function showScanTip() {
   scanTip.hidden = false;
@@ -397,7 +441,7 @@ document.addEventListener("pointerdown", (e) => {
   pointerDown = true;
   // A new drag on the PDF is a new highlight, even of the same lines (for
   // example after changing "Explain as"). Clicks elsewhere are not.
-  if (viewerEl.contains(e.target) && !e.target.closest(".note-marker")) lastKey = null;
+  if (viewerEl.contains(e.target) && !e.target.closest(".note-mark")) lastKey = null;
 }, true);
 for (const type of ["pointerup", "pointercancel"]) {
   document.addEventListener(type, () => { pointerDown = false; scheduleSettle(); }, true);

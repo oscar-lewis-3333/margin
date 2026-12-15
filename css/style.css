@@ -31,6 +31,7 @@
   --marker-ink: #ffffff;
   --marker-ring: #ffffff;
   --marker-shadow: rgba(0, 0, 0, 0.35);
+  --marker-delete: #c62828;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -109,7 +110,10 @@ body { display: flex; flex-direction: column; }
   box-shadow: 0 6px 20px var(--shadow);
 }
 .tip[hidden] { display: none; }
+.btn.danger { background: var(--danger); border-color: var(--danger); color: var(--panel); }
+.btn.danger:hover { filter: brightness(0.92); }
 .tip p { margin: 0 0 10px; }
+.tip label.check { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; }
 .tip .row { display: flex; gap: 8px; }
 .tip::before { /* the arrow */
   content: "";
@@ -575,9 +579,9 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
 }
 
 /* saved notes: markers in the page margin, export, highlighted card */
+.note-mark { position: absolute; z-index: 5; }
 .note-marker {
-  position: absolute;
-  z-index: 5;
+  display: block;
   width: 22px;
   height: 22px;
   padding: 0;
@@ -593,6 +597,27 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
 .note-marker:hover { transform: scale(1.12); }
 .note-marker:focus-visible { outline: 3px solid var(--marker-bg); outline-offset: 2px; }
 @media (pointer: coarse) { .note-marker { width: 30px; height: 30px; line-height: 30px; font-size: 15px; } }
+/* Touches the pen's lower edge, so the pointer can move onto it without the
+   hover ending. */
+.note-marker-delete {
+  position: absolute;
+  top: calc(100% - 2px);
+  left: 50%;
+  margin-left: -7px;
+  display: none;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  background: var(--marker-delete);
+  border: 1.5px solid var(--marker-ring);
+  border-radius: 50%;
+  box-shadow: 0 1px 2px var(--marker-shadow);
+  cursor: pointer;
+}
+.note-mark:hover .note-marker-delete, .note-mark:focus-within .note-marker-delete { display: block; }
+.note-marker-delete:hover { transform: scale(1.15); }
+.note-marker-delete:focus-visible { outline: 2px solid var(--marker-delete); outline-offset: 2px; }
+@media (pointer: coarse) { .note-marker-delete { width: 22px; height: 22px; margin-left: -11px; } }
 .sidebar-head .btn.small { margin-right: 4px; }
 #exportNotes[hidden], #noticeAction[hidden] { display: none; }
 .notice .btn.small { align-self: center; flex: none; }
