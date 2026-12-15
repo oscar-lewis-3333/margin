@@ -17,7 +17,7 @@ Ratings are 1 (poor) to 5 (excellent).
 - Document:
 - Page:
 - How it was chosen: highlighted text / drawn box
-- Mode: Intuition / Define the terms / Why is this step true
+- Mode: Intuition / Define the terms / Why is this step true / Test it in Python
 - Reader level (from Settings):
 - First words of the lines:
 - Cites an earlier numbered result? Which:

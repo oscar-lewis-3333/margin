@@ -324,6 +324,23 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .card-body .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; }
 .card-body details { margin-bottom: 8px; color: var(--muted); font-size: 13px; }
 .card-message { color: var(--danger); }
+/* Python code in a "Test it in Python" answer */
+.card-body .code-wrap { position: relative; margin: 0 0 8px; }
+.card-body pre.code-block {
+  margin: 0 0 8px;
+  padding: 34px 10px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-x: auto;
+  font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre;
+  overflow-wrap: normal;
+  tab-size: 4;
+  cursor: text;
+}
+.card-body .code-wrap pre.code-block { margin: 0; }
+.card-body .code-copy { position: absolute; top: 4px; right: 4px; height: 24px; font-size: 12.5px; }
 .card-status, .card-timing {
   margin: 0;
   padding: 0 12px 8px;

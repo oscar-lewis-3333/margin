@@ -1,5 +1,6 @@
 // The explanations panel on the right: open/close, resize, and the cards.
 import { renderReply } from "./math.js";
+import { copyText } from "./compare.js";
 
 const WIDTH_KEY = "margin.sidebarWidth";
 const OPEN_KEY = "margin.sidebarOpen";
@@ -20,6 +21,22 @@ function makeButton(label, run, primary = false) {
   b.textContent = label;
   b.addEventListener("click", (e) => { e.stopPropagation(); run(); });
   return b;
+}
+
+// Each code block in an answer gets its own Copy button.
+function addCopyButtons(body) {
+  for (const pre of body.querySelectorAll("pre.code-block")) {
+    const code = pre.querySelector("code").textContent;
+    const b = makeButton("Copy code", async () => {
+      b.textContent = (await copyText(code + "\n")) ? "Copied" : "Could not copy";
+      setTimeout(() => { b.textContent = "Copy code"; }, 2000);
+    });
+    b.classList.add("code-copy");
+    const wrap = document.createElement("div"); // holds the button still while the code scrolls sideways
+    wrap.className = "code-wrap";
+    pre.replaceWith(wrap);
+    wrap.append(pre, b);
+  }
 }
 
 export function createSidebar() {
@@ -144,7 +161,7 @@ export function createSidebar() {
     // Clicking anywhere on the card (except its buttons, or while selecting
     // text in it) scrolls the PDF to the passage.
     el.addEventListener("click", (e) => {
-      if (e.target.closest(".card-actions, .card-compare, .card-sent, a, details")) return;
+      if (e.target.closest(".card-actions, .card-compare, .card-sent, .code-wrap, a, details")) return;
       const sel = document.getSelection();
       if (!sel.isCollapsed && el.contains(sel.anchorNode)) return;
       onJump();
@@ -164,7 +181,7 @@ export function createSidebar() {
         if (frame) return;
         frame = requestAnimationFrame(() => {
           frame = 0;
-          if (latest !== null) renderReply(body, latest);
+          if (latest !== null) { renderReply(body, latest); addCopyButtons(body); }
         });
       },
       // A plain-English message in place of an answer, with technical text tucked away.

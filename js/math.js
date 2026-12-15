@@ -25,7 +25,10 @@ const MATHS = new RegExp([
 // belong to the symbol ("$n$th", "$k$s").
 const ENDING = /^(?:th|st|nd|rd|s)(?![A-Za-z])/;
 export function tidyReply(text) {
-  const source = String(text ?? "");
+  // Code is left exactly as the model wrote it.
+  return splitCode(String(text ?? "")).map((part) => (part.code === undefined ? tidyProse(part.prose) : part.raw)).join("");
+}
+function tidyProse(source) {
   return source.replace(MATHS, (maths, at) => {
     const inline = !maths.startsWith("$$") && !maths.startsWith("\\[");
     if (!inline) return maths;
@@ -39,9 +42,47 @@ export function tidyReply(text) {
 
 // The reply is inserted as text, never as HTML, so nothing in it can run as
 // code. Maths (see MATHS above) is handed to KaTeX.
+// Fenced code (```python ... ```) is shown as written, in a <pre>, and maths
+// inside it is never rendered.
 export function renderReply(target, text) {
   target.textContent = "";
-  for (const block of splitParagraphs(tidyReply(text))) {
+  for (const part of splitCode(tidyReply(text))) {
+    if (part.code === undefined) { renderProse(target, part.prose); continue; }
+    const pre = document.createElement("pre");
+    pre.className = "code-block";
+    const code = document.createElement("code");
+    if (part.lang) code.dataset.lang = part.lang;
+    code.textContent = part.code;
+    pre.append(code);
+    target.append(pre);
+  }
+}
+
+// Splits a reply into prose and fenced code blocks, in order. A block whose
+// closing fence has not arrived yet (still streaming) runs to the end.
+// Each part: { prose } or { code, lang, raw }, where raw is the original text.
+export function splitCode(text) {
+  const parts = [];
+  let rest = text;
+  for (;;) {
+    const open = rest.search(/(^|\n)```/);
+    if (open < 0) { parts.push({ prose: rest }); return parts; }
+    const fenceAt = rest[open] === "\n" ? open + 1 : open;
+    parts.push({ prose: rest.slice(0, fenceAt) });
+    const after = rest.slice(fenceAt + 3);
+    const nl = after.indexOf("\n");
+    if (nl < 0) { parts.push({ code: "", lang: after.trim(), raw: rest.slice(fenceAt) }); return parts; }
+    const body = after.slice(nl + 1);
+    const close = body.match(/(^|\n)```[^\S\n]*(?=\n|$)/);
+    const code = close ? body.slice(0, close.index) : body;
+    const end = close ? close.index + close[0].length : body.length;
+    parts.push({ code: code.replace(/\n$/, ""), lang: after.slice(0, nl).trim(), raw: rest.slice(fenceAt, fenceAt + 3 + nl + 1 + end) });
+    rest = body.slice(end);
+  }
+}
+
+function renderProse(target, text) {
+  for (const block of splitParagraphs(text)) {
     const p = document.createElement("p");
     let from = 0;
     const plain = (part) => part.replace(/\\\$/g, "$"); // \$ outside maths is a plain $

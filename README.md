@@ -24,8 +24,10 @@ _(A short screen recording will go here.)_
 - **Explanations that teach.** Each one starts from the crux of the idea and
   builds intuition outward from it, at the level you describe ("a first-year
   physics student", "a working statistician"). It does not describe the text
-  back to you. Three kinds: *Intuition*, *Define the terms*, and *Why is this
-  step true*. A "Think harder" button asks a stronger model when you want more.
+  back to you. Four kinds: *Intuition*, *Define the terms*, *Why is this
+  step true*, and *Test it in Python*, which gives a short program (standard
+  library and NumPy) that checks a formula or result with concrete numbers.
+  A "Think harder" button asks a stronger model when you want more.
 - **Built for maths.** It sends a picture of the lines along with their text,
   so formulas that come out garbled when copied from a PDF are still read
   correctly. You can draw a box round an equation, a figure, or part of a

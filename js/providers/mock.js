@@ -18,6 +18,20 @@ function wait(ms, signal) {
     });
   });
 }
+// Shown in "Test it in Python" mode, so the code block can be tried without a key.
+const SAMPLE_CODE = [
+  "```python",
+  "import numpy as np",
+  "",
+  "# Try many random pairs and look for one that breaks |a+b| <= |a|+|b|.",
+  "rng = np.random.default_rng(0)",
+  "a, b = rng.normal(size=(2, 10000))",
+  "held = np.all(np.abs(a + b) <= np.abs(a) + np.abs(b) + 1e-12)",
+  "print(\"10000 random pairs, inequality held every time:\", held)",
+  "```",
+  "",
+  "",
+].join("\n");
 const between = (text, tag) => (text.match(new RegExp(`<${tag}>\\n([\\s\\S]*?)\\n</${tag}>`)) || [])[1] || "";
 
 export function createMock(mode) {
@@ -66,6 +80,7 @@ export function createMock(mode) {
         (start ? `A real answer would teach ${task}, starting from “${start}”, ` : `A real answer would teach ${task} from the picture, `) +
         "with maths such as $|a+b| \\le |a| + |b|$ shown inline.\n\n" +
         "$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$\n\n" +
+        (/Python program/.test(system) ? SAMPLE_CODE : "") +
         `Sent along: ${earlier.length} characters of earlier text; ` +
         (results.length ? `results stated in full: ${results.join(", ")}; ` : "no numbered results; ") +
         (image ? "a picture of the lines." : "no picture.");

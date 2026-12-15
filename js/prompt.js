@@ -4,6 +4,7 @@ export const MODES = [
   { id: "intuition", label: "Intuition" },
   { id: "define", label: "Define the terms" },
   { id: "why", label: "Why is this step true" },
+  { id: "python", label: "Test it in Python" },
 ];
 export const DEFAULT_READER = "a university student who has taken first courses in calculus and linear algebra";
 
@@ -67,12 +68,46 @@ const TASKS = {
     '\nPoor opening: "This step is true because the author applies Lemma 2."\n' +
     'Good opening: "The limit can move inside the integral because every term ' +
     'stays below one fixed function whose integral is finite."',
+  // Not prose, so it has its own length and format rules instead of NOTATION.
+  python:
+    OPENING + "Teach them to check the claim in those lines with a short " +
+    "Python program they can run and watch it hold.\n\n" +
+    VOICE +
+    "- First sentence: the claim being checked, said plainly, and how the " +
+    "program checks it (for example: tries many random values and compares " +
+    "both sides).\n" +
+    "- Then one Python program in a single fenced block that starts with " +
+    "```python and ends with ```. Test the specific formula or result in the " +
+    "lines with concrete numbers, not a general rule. Use only the standard " +
+    "library and NumPy. At most 25 lines, a few short comments, no functions " +
+    "that are not needed. Compare floating-point results with a tolerance. " +
+    "Print what was compared and whether it held.\n" +
+    "- Choose the check that fits: random trials for an identity or " +
+    "inequality, growing partial sums or shrinking step sizes for a limit or " +
+    "series, a small worked example for a construction or algorithm, a search " +
+    "for a counterexample when the claim says one cannot exist.\n" +
+    "- After the block, one sentence on what the output shows, and that " +
+    "passing trials support the claim but do not prove it.\n" +
+    "- If nothing in the lines can be checked by computing (prose with no " +
+    "claim, or a bare definition), say so in one sentence and check the " +
+    "nearest thing that can be, such as a concrete example of the definition. " +
+    "If even that makes no sense, give no code.\n" +
+    "- Use only notation and concepts already introduced in the document, or " +
+    "more elementary ones.\n" +
+    '\nPoor opening: "This code tests the highlighted inequality."\n' +
+    'Good opening: "The triangle inequality says $|a+b| \\le |a|+|b|$; the ' +
+    'program tries thousands of random pairs and looks for one that breaks it."',
 };
 
 // Only fixes the output format so the reply can be displayed.
 const FORMAT =
   "Write maths in LaTeX. Put inline maths between single dollar signs and " +
   "displayed maths between double dollar signs. Otherwise reply in plain text " +
+  "with no Markdown.";
+const CODE_FORMAT =
+  "Outside the code block, write maths in LaTeX: inline maths between single " +
+  "dollar signs, displayed maths between double dollar signs. Never put LaTeX " +
+  "inside the code. Apart from the one fenced code block, reply in plain text " +
   "with no Markdown.";
 
 // lines: the text being explained ("" when only an image is available).
@@ -86,7 +121,7 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
   const system =
     (TASKS[mode] || TASKS.intuition) +
     `\n\nThe reader is ${(reader || DEFAULT_READER).trim()}. Pitch the explanation at that level.` +
-    "\n\n" + FORMAT;
+    "\n\n" + (mode === "python" ? CODE_FORMAT : FORMAT);
 
   const parts = [];
   let user = "";
