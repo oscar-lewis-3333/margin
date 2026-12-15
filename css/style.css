@@ -570,7 +570,23 @@ input, textarea, select { accent-color: var(--accent); }
 .version { margin: 12px 0 0; font-size: 12px; }
 
 /* panel tools, notes, card pictures */
-.sidebar-tools { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 14px; }
+.sidebar-tools { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; font-size: 14px; }
+.tools-row { display: flex; align-items: center; gap: 8px; }
+.tools-row label { flex: none; min-width: 5.2em; color: var(--muted); }
+.tools-row label + select, .tools-row label + input { flex: 1; }
+.tools-row label[for="panelCode"] { min-width: 0; }
+.sidebar-tools input {
+  min-width: 0;
+  width: 100%;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
 .sidebar-tools select {
   flex: 1;
   min-width: 0;
@@ -684,7 +700,7 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
   .btn { min-height: 40px; }
   .btn.icon { min-width: 40px; }
   .btn.small { min-height: 36px; }
-  .sidebar-tools select, dialog select { min-height: 40px; }
+  .sidebar-tools select, .sidebar-tools input, dialog select { min-height: 40px; }
   input[type="checkbox"] { width: 20px; height: 20px; }
 }
 
@@ -764,3 +780,33 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
 
 /* Maths stays left to right inside an Urdu or Arabic answer. */
 .katex { direction: ltr; unicode-bidi: isolate; }
+
+/* Settings: headed sections, and the two languages side by side. */
+.settings-section {
+  margin: 20px 0 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+dialog h2 + .settings-section { margin-top: 4px; padding-top: 0; border-top: 0; }
+.settings-section + label { margin-top: 0; }
+.settings-section + label.check { margin-top: 0; }
+.settings-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.settings-pair input { width: 100%; box-sizing: border-box; }
+@media (max-width: 480px) { .settings-pair { grid-template-columns: 1fr; } }
+/* Settings spacing: a hint sits right under what it explains, and nothing
+   empty (the key status, the provider summary) leaves a blank line. */
+#settingsForm p { margin: 0; }
+#settingsForm .hint { margin-top: 4px; line-height: 1.4; }
+#settingsForm .hint:empty, #settingsForm .status:empty { display: none; }
+#settingsForm .status { min-height: 0; margin-top: 8px; }
+#settingsForm label.check { margin-top: 12px; margin-bottom: 0; }
+#settingsForm .settings-section + label.check { margin-top: 0; }
+#settingsForm .row { margin-top: 10px; }
+#settingsForm .dialog-foot { margin-top: 18px; }
+#settingsForm .version { margin-top: 10px; }
+#answerLanguage { font: inherit; font-size: 14px; } /* a language name, not a key */

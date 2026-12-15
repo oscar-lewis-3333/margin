@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.15-32";
-    window.MARGIN_FINGERPRINT = "76401182b8324552";
+    window.MARGIN_VERSION = "2026.12.15-35";
+    window.MARGIN_FINGERPRINT = "603c3744d6150577";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -205,9 +205,26 @@
         <button class="btn icon plain" id="sidebarClose" type="button" aria-label="Hide the explanations panel">×</button>
       </div>
       <div class="sidebar-tools">
-        <label for="modeSelect">Explain as</label>
-        <select id="modeSelect"></select>
+        <div class="tools-row">
+          <label for="modeSelect">Explain as</label>
+          <select id="modeSelect"></select>
+        </div>
+        <div class="tools-row">
+          <label for="panelLanguage">Write in</label>
+          <input id="panelLanguage" type="text" list="languageList" autocomplete="off" placeholder="English"
+                 title="The language explanations are written in. Type any language.">
+          <label for="panelCode">Code</label>
+          <select id="panelCode" title="The language for “Test it in …”"></select>
+        </div>
       </div>
+      <datalist id="languageList">
+        <option value="English"></option><option value="Spanish"></option><option value="French"></option>
+        <option value="German"></option><option value="Italian"></option><option value="Portuguese"></option>
+        <option value="Chinese (Simplified)"></option><option value="Japanese"></option><option value="Korean"></option>
+        <option value="Hindi"></option><option value="Urdu"></option><option value="Arabic"></option>
+        <option value="Russian"></option><option value="Turkish"></option><option value="Polish"></option>
+        <option value="Dutch"></option>
+      </datalist>
       <div id="notice" class="notice" role="status" hidden>
         <p></p>
         <button class="btn small" id="noticeAction" type="button" hidden></button>
@@ -227,6 +244,8 @@
   <dialog id="settingsDialog" aria-labelledby="settingsTitle">
     <form method="dialog" id="settingsForm">
       <h2 id="settingsTitle">Settings</h2>
+
+      <h3 class="settings-section">Provider and key</h3>
       <label for="providerSelect">Where explanations come from</label>
       <select id="providerSelect"></select>
       <p id="providerSummary" class="hint"></p>
@@ -249,33 +268,36 @@
         <button class="btn" id="removeKey" type="button">Remove key</button>
       </div>
       <p id="settingsStatus" class="status" role="status"></p>
-      <label class="check"><input id="autoExplain" type="checkbox" checked>
-        Explain automatically when I highlight text</label>
-      <p class="hint">When this is off, a highlight waits in the panel until you press Explain. <span id="autoNote"></span></p>
-      <label class="check"><input id="chooseMode" type="checkbox">
-        Choose the kind of explanation after each highlight</label>
-      <p class="hint">Each highlight or box waits in the panel with a button for each kind (Intuition, Test it in Python, and so on). The kind in "Explain as" is the highlighted button.</p>
-      <label class="check"><input id="pictureOverPdf" type="checkbox" checked>
-        Show enlarged box pictures over the PDF</label>
-      <p class="hint">When this is off, they are shown in the middle of the whole window.</p>
-      <label class="check"><input id="confirmDelete" type="checkbox" checked>
-        Ask before deleting a note</label>
-      <p class="hint">The red circle under a note's pen on the page deletes it. Deleted notes can be brought back with Undo in the side panel.</p>
+
+      <h3 class="settings-section">Explanations</h3>
       <label for="readerLevel">Explain it for</label>
       <textarea id="readerLevel" rows="2" autocomplete="off"></textarea>
       <p class="hint">Describe the reader in your own words, for example "a first-year physics student" or "a working statistician".</p>
-      <label for="answerLanguage">Write explanations in</label>
-      <input id="answerLanguage" type="text" list="languageList" autocomplete="off" placeholder="English">
-      <datalist id="languageList">
-        <option value="English"></option><option value="Spanish"></option><option value="French"></option>
-        <option value="German"></option><option value="Italian"></option><option value="Portuguese"></option>
-        <option value="Chinese (Simplified)"></option><option value="Japanese"></option><option value="Korean"></option>
-        <option value="Hindi"></option><option value="Arabic"></option><option value="Urdu"></option><option value="Russian"></option>
-        <option value="Turkish"></option><option value="Polish"></option><option value="Dutch"></option>
-      </datalist>
-      <p class="hint">Any language: type it in. Formulas, code and LaTeX conversions stay as they are.</p>
-      <label for="codeLanguage">Code for “Test it in …”</label>
-      <select id="codeLanguage"></select>
+      <div class="settings-pair">
+        <div>
+          <label for="answerLanguage">Write explanations in</label>
+          <input id="answerLanguage" type="text" list="languageList" autocomplete="off" placeholder="English">
+        </div>
+        <div>
+          <label for="codeLanguage">Code for “Test it in …”</label>
+          <select id="codeLanguage"></select>
+        </div>
+      </div>
+      <p class="hint">Any language: type it in. Formulas, code and LaTeX conversions stay as they are. Both can also be changed at the top of the explanations panel.</p>
+
+      <h3 class="settings-section">While reading</h3>
+      <label class="check"><input id="autoExplain" type="checkbox" checked>
+        Explain automatically when I highlight text</label>
+      <p class="hint">When off, a highlight waits in the panel until you press Explain. <span id="autoNote"></span></p>
+      <label class="check"><input id="chooseMode" type="checkbox">
+        Choose the kind of explanation after each highlight</label>
+      <p class="hint">Each highlight waits with a button for each kind; the one in "Explain as" is highlighted.</p>
+      <label class="check"><input id="pictureOverPdf" type="checkbox" checked>
+        Show enlarged box pictures over the PDF</label>
+      <p class="hint">When off, they are centred in the whole window.</p>
+      <label class="check"><input id="confirmDelete" type="checkbox" checked>
+        Ask before deleting a note</label>
+      <p class="hint">Deleted notes can be brought back with Undo in the side panel.</p>
 
       <details id="advanced" class="advanced">
         <summary>Advanced</summary>

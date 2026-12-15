@@ -170,8 +170,7 @@ export function initSettings({ onLanguage = () => {} } = {}) {
     $("chooseMode").checked = chooseModeAfter();
     $("confirmDelete").checked = confirmDelete();
     $("pictureOverPdf").checked = pictureOverPdf();
-    $("answerLanguage").value = answerLanguage();
-    $("codeLanguage").value = codeLanguageChoice();
+    showLanguages();
     $("testTiming").checked = testing.saved.timing();
     $("testPicture").checked = testing.saved.picture();
     $("testEarlier").checked = testing.saved.earlier();
@@ -200,16 +199,39 @@ export function initSettings({ onLanguage = () => {} } = {}) {
   $("autoExplain").addEventListener("change", (e) => write(autoName(chosenProvider()), e.target.checked ? "1" : "0"));
   $("chooseMode").addEventListener("change", (e) => write(CHOOSE_NAME, e.target.checked ? "1" : null));
   $("confirmDelete").addEventListener("change", (e) => setConfirmDelete(e.target.checked));
-  for (const l of CODE_LANGUAGES) $("codeLanguage").add(new Option(l.label, l.id));
-  $("codeLanguage").addEventListener("change", (e) => {
-    write(CODE_LANGUAGE_NAME, e.target.value === CODE_LANGUAGES[0].id ? null : e.target.value);
-    onLanguage();
-  });
-  $("answerLanguage").addEventListener("change", (e) => {
-    const value = e.target.value.replace(/\s+/g, " ").trim();
-    write(ANSWER_LANGUAGE_NAME, value && !/^english$/i.test(value) ? value : null);
-    e.target.value = answerLanguage();
-  });
+  // Both languages can be changed in Settings and at the top of the panel;
+  // the two places are kept in step.
+  const codeBoxes = [$("codeLanguage"), $("panelCode")];
+  const languageBoxes = [$("answerLanguage"), $("panelLanguage")];
+  const showLanguages = () => {
+    for (const box of codeBoxes) box.value = codeLanguageChoice();
+    for (const box of languageBoxes) box.value = answerLanguage() || "English";
+  };
+  for (const box of codeBoxes) {
+    for (const l of CODE_LANGUAGES) box.add(new Option(l.label, l.id));
+    box.addEventListener("change", (e) => {
+      write(CODE_LANGUAGE_NAME, e.target.value === CODE_LANGUAGES[0].id ? null : e.target.value);
+      showLanguages();
+      onLanguage();
+    });
+  }
+  for (const box of languageBoxes) {
+    box.addEventListener("change", (e) => {
+      const value = e.target.value.replace(/\s+/g, " ").trim();
+      if (!value) { showLanguages(); return; } // only cleared on focus: no change
+      write(ANSWER_LANGUAGE_NAME, value && !/^english$/i.test(value) ? value : null);
+      showLanguages();
+    });
+    // Cleared while in use, so the suggestions list every language, not only
+    // the ones matching what is shown; left empty, it shows the choice again.
+    box.addEventListener("focus", (e) => { e.target.value = ""; });
+    box.addEventListener("blur", (e) => { if (!e.target.value.trim()) showLanguages(); });
+    // A pick from the suggestions counts at once, without leaving the box.
+    box.addEventListener("input", (e) => {
+      if (e.inputType === "insertReplacementText" || !e.inputType) e.target.dispatchEvent(new Event("change"));
+    });
+  }
+  showLanguages();
   $("pictureOverPdf").addEventListener("change", (e) => write(PICTURE_OVER_PDF_NAME, e.target.checked ? null : "0"));
   $("signInBtn").addEventListener("click", async () => {
     try {
