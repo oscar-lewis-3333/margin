@@ -32,6 +32,9 @@
   --marker-ring: #ffffff;
   --marker-shadow: rgba(0, 0, 0, 0.35);
   --marker-delete: #c62828;
+  /* The enlarged box picture: a dark cover in both modes, as for a photo viewer. */
+  --picture-backdrop: rgba(0, 0, 0, 0.7);
+  --picture-shadow: rgba(0, 0, 0, 0.5);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -592,6 +595,23 @@ input, textarea, select { accent-color: var(--accent); }
 }
 .notice[hidden] { display: none; }
 .notice p { margin: 0; flex: 1; }
+.card-thumb-button { display: block; margin: 8px 12px 0; padding: 0; background: none; border: none; cursor: zoom-in; }
+.card-thumb-button[hidden] { display: none; }
+.card-thumb-button .card-thumb { margin-bottom: 0; }
+/* The enlarged picture: the dialog is just the picture, on the darkened page */
+/* Sized to the picture (not the 460px of other dialogs), so it stays centred */
+.picture-dialog { width: fit-content; padding: 0; background: transparent; border: none; box-shadow: none; overflow: visible; max-width: 92vw; max-height: 92vh; }
+.picture-dialog::backdrop { background: var(--picture-backdrop); }
+.picture-dialog img { display: block; max-width: 92vw; max-height: calc(92vh - 44px); background: #ffffff; /* PDF paper */ border-radius: 6px; box-shadow: 0 8px 30px var(--picture-shadow); }
+.picture-frame { overflow: hidden; border-radius: 6px; box-shadow: 0 8px 30px var(--picture-shadow); cursor: zoom-in; touch-action: none; }
+.picture-frame.zoomed { cursor: grab; }
+.picture-frame.zoomed:active { cursor: grabbing; }
+.picture-frame img { transform-origin: 0 0; box-shadow: none; border-radius: 0; user-select: none; -webkit-user-select: none; }
+.picture-bar { display: flex; justify-content: center; gap: 6px; margin-top: 8px; }
+.picture-bar #pictureFit { min-width: 56px; font-variant-numeric: tabular-nums; }
+/* Centred over the PDF (placed by app.js) and sized to fit inside it */
+.picture-dialog.over-pdf { position: fixed; inset: auto; margin: 0; transform: translate(-50%, -50%); max-width: calc(var(--area-w) * 0.92); max-height: calc(var(--area-h) * 0.92); }
+.picture-dialog.over-pdf img { max-width: calc(var(--area-w) * 0.92); max-height: calc(var(--area-h) * 0.92 - 44px); }
 .card-thumb {
   display: block;
   max-width: 100%;

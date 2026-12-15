@@ -14,6 +14,7 @@ const CHOOSE_NAME = "margin.chooseMode";
 // A new name (it was margin.confirmDelete), so asking is on again for everyone
 // after the question became a clearer pop-up with its own switch.
 const CONFIRM_DELETE_NAME = "margin.askBeforeDelete";
+const PICTURE_OVER_PDF_NAME = "margin.pictureOverPdf";
 const keyName = (provider) => "margin.key." + provider.id;
 const modelName = (provider) => "margin.model." + provider.id;
 
@@ -72,6 +73,8 @@ export const chooseModeAfter = () => read(CHOOSE_NAME) === "1";
 // Deleting a note (from its marker or its Delete button) asks first, unless turned off.
 export const confirmDelete = () => read(CONFIRM_DELETE_NAME) !== "0";
 export const setConfirmDelete = (on) => write(CONFIRM_DELETE_NAME, on ? null : "0");
+// An enlarged box picture is centred over the PDF (on unless turned off), not the whole window.
+export const pictureOverPdf = () => read(PICTURE_OVER_PDF_NAME) !== "0";
 
 export function initSettings() {
   const $ = (id) => document.getElementById(id);
@@ -156,6 +159,7 @@ export function initSettings() {
     $("readerLevel").value = readerLevel();
     $("chooseMode").checked = chooseModeAfter();
     $("confirmDelete").checked = confirmDelete();
+    $("pictureOverPdf").checked = pictureOverPdf();
     $("testTiming").checked = testing.saved.timing();
     $("testPicture").checked = testing.saved.picture();
     $("testEarlier").checked = testing.saved.earlier();
@@ -184,6 +188,7 @@ export function initSettings() {
   $("autoExplain").addEventListener("change", (e) => write(autoName(chosenProvider()), e.target.checked ? "1" : "0"));
   $("chooseMode").addEventListener("change", (e) => write(CHOOSE_NAME, e.target.checked ? "1" : null));
   $("confirmDelete").addEventListener("change", (e) => setConfirmDelete(e.target.checked));
+  $("pictureOverPdf").addEventListener("change", (e) => write(PICTURE_OVER_PDF_NAME, e.target.checked ? null : "0"));
   $("signInBtn").addEventListener("click", async () => {
     try {
       await chosenProvider().signIn.start();

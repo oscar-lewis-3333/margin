@@ -129,10 +129,11 @@ export function createSidebar() {
   // kind of explanation asked so far, and the note's own actions.
   // kinds: [{ id, label }], in the order folds are listed.
   // onOpenKind(id): a kind's fold was opened by the reader. onOpen(): the note
-  // was opened. onRename(text): the reader typed a new name.
+  // was opened. onRename(text): the reader typed a new name. onPicture(): the
+  // box's picture was clicked (to show it large).
   // when: the date shown on a saved note. order: where it sits in the list
   // (smaller first: its page, then how far down the page).
-  function addNote({ quote, title, page, when, kinds, onJump, onOpenKind, onOpen, onRename, order = 0, open = false }) {
+  function addNote({ quote, title, page, when, kinds, onJump, onOpenKind, onOpen, onRename, onPicture, order = 0, open = false }) {
     const el = document.createElement("article");
     el.className = "card note";
     // The head: a click anywhere opens or closes the note, except on the name,
@@ -154,10 +155,18 @@ export function createSidebar() {
 
     const inner = document.createElement("div");
     inner.className = "note-inner";
+    // A drawn box's picture: its own button, which shows it large.
+    const picture = document.createElement("button");
+    picture.type = "button";
+    picture.className = "card-thumb-button";
+    picture.title = "Show the picture larger";
+    picture.hidden = true;
     const thumb = document.createElement("img");
     thumb.className = "card-thumb";
-    thumb.alt = "The boxed region";
-    thumb.hidden = true;
+    thumb.alt = "The boxed region (click to enlarge)";
+    thumb.draggable = false;
+    picture.append(thumb);
+    picture.addEventListener("click", () => onPicture?.());
     const jump = document.createElement("button");
     jump.type = "button";
     jump.className = "card-quote";
@@ -165,13 +174,13 @@ export function createSidebar() {
     const q = document.createElement("span");
     q.className = "card-quote-text";
     q.textContent = "“" + quote + "”";
-    jump.append(thumb, q);
+    jump.append(q);
     jump.addEventListener("click", () => onJump());
     const list = document.createElement("div");
     list.className = "note-kinds";
     const noteActions = document.createElement("div");
     noteActions.className = "card-actions note-actions";
-    inner.append(jump, list, noteActions);
+    inner.append(picture, jump, list, noteActions);
     el.append(head, inner);
 
     const label = () => ["Page " + page, when].filter(Boolean).join(" · ");
@@ -266,7 +275,7 @@ export function createSidebar() {
       // A small picture of a boxed region, shown with the quote.
       setThumb(dataUrl) {
         thumb.src = dataUrl;
-        thumb.hidden = false;
+        picture.hidden = false;
       },
       setActions(items = []) { fillActions(noteActions, items); },
       // Open the note, bring it into view and mark it briefly (from a marker on the page).

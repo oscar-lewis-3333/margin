@@ -19,7 +19,7 @@ import {
 import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
 import {
   initSettings, loadKey, modelChoice, isAutoExplain, readerLevel, currentMode, setMode,
-  chooseModeAfter, confirmDelete, setConfirmDelete,
+  chooseModeAfter, confirmDelete, setConfirmDelete, pictureOverPdf,
 } from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -161,6 +161,7 @@ function makeCard(entry, { when, open = false } = {}) {
     onOpenKind: (mode) => openKind(entry, mode),
     onOpen: () => nameNote(entry),
     onRename: (text) => renameNote(entry, text),
+    onPicture: () => showPicture(entry),
     order: orderOf(selection),
     open,
   });
@@ -349,6 +350,113 @@ deleteBtn.addEventListener("click", async () => {
 });
 $("privacyDialog").addEventListener("close", () => { disarm(); $("deleteSavedStatus").textContent = ""; });
 
+// A drawn box's picture, large, over a darkened page. The note keeps a small
+// copy; the sharper one taken for the model is shown when there is one
+// (for a saved note it is taken again, from the page).
+const pictureDialog = $("pictureDialog");
+async function showPicture(entry) {
+  const large = $("pictureLarge");
+  large.src = entry.note?.thumb || "";
+  pictureDialog.showModal();
+  placePicture();
+  zoom.reset();
+  if (!entry.image) entry.image = takePicture(entry.selection);
+  const img = await entry.image;
+  if (img && pictureDialog.open) large.src = img.dataUrl;
+}
+$("pictureClose").addEventListener("click", () => pictureDialog.close());
+// Over the PDF: centred on the PDF's area (left of the panel) and no wider
+// than it. Otherwise the browser centres it in the window.
+function placePicture() {
+  const over = pictureOverPdf();
+  pictureDialog.classList.toggle("over-pdf", over);
+  if (!over) { pictureDialog.style.cssText = ""; return; }
+  const area = container.getBoundingClientRect();
+  pictureDialog.style.left = area.left + area.width / 2 + "px";
+  pictureDialog.style.top = area.top + area.height / 2 + "px";
+  pictureDialog.style.setProperty("--area-w", area.width + "px");
+  pictureDialog.style.setProperty("--area-h", area.height + "px");
+}
+window.addEventListener("resize", () => { if (pictureDialog.open) { placePicture(); zoom.reset(); } });
+
+// Zooming the enlarged picture: the wheel (or a trackpad pinch) zooms about
+// the pointer, dragging moves a zoomed picture, a double-click zooms in or
+// back out, two fingers pinch. The picture always fills its frame.
+const zoom = (() => {
+  const frame = $("pictureFrame");
+  const img = $("pictureLarge");
+  const MAX = 8;
+  let s = 1, x = 0, y = 0; // scale, and the picture's offset in the frame
+  function apply() {
+    const w = frame.clientWidth, h = frame.clientHeight;
+    x = Math.min(0, Math.max(w - w * s, x));
+    y = Math.min(0, Math.max(h - h * s, y));
+    img.style.transform = `translate(${x}px, ${y}px) scale(${s})`;
+    $("pictureFit").textContent = Math.round(s * 100) + "%";
+    frame.classList.toggle("zoomed", s > 1);
+  }
+  // Zoom to `to`, keeping the point (px, py) of the frame where it is.
+  function zoomTo(to, px = frame.clientWidth / 2, py = frame.clientHeight / 2) {
+    const next = Math.min(MAX, Math.max(1, to));
+    x = px - (px - x) * (next / s);
+    y = py - (py - y) * (next / s);
+    s = next;
+    apply();
+  }
+  const at = (e) => { const r = frame.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+
+  frame.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    zoomTo(s * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), ...at(e));
+  }, { passive: false });
+  frame.addEventListener("dblclick", (e) => zoomTo(s > 1 ? 1 : 2.5, ...at(e)));
+
+  // Pointers: one drags, two pinch.
+  const down = new Map();
+  let pinch = null;
+  frame.addEventListener("pointerdown", (e) => {
+    frame.setPointerCapture(e.pointerId);
+    down.set(e.pointerId, at(e));
+    if (down.size === 2) {
+      const [a, b] = [...down.values()];
+      pinch = { dist: Math.hypot(a[0] - b[0], a[1] - b[1]), s };
+    }
+  });
+  frame.addEventListener("pointermove", (e) => {
+    if (!down.has(e.pointerId)) return;
+    const [px, py] = at(e);
+    const [ox, oy] = down.get(e.pointerId);
+    down.set(e.pointerId, [px, py]);
+    if (pinch && down.size === 2) {
+      const [a, b] = [...down.values()];
+      zoomTo(pinch.s * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.dist, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+    } else if (down.size === 1 && s > 1) {
+      x += px - ox;
+      y += py - oy;
+      apply();
+    }
+  });
+  const lift = (e) => { down.delete(e.pointerId); if (down.size < 2) pinch = null; };
+  frame.addEventListener("pointerup", lift);
+  frame.addEventListener("pointercancel", lift);
+
+  $("pictureIn").addEventListener("click", () => zoomTo(s * 1.5));
+  $("pictureOut").addEventListener("click", () => zoomTo(s / 1.5));
+  $("pictureFit").addEventListener("click", () => zoomTo(1));
+  pictureDialog.addEventListener("keydown", (e) => {
+    if (e.key === "+" || e.key === "=") zoomTo(s * 1.5);
+    else if (e.key === "-" || e.key === "_") zoomTo(s / 1.5);
+    else if (e.key === "0") zoomTo(1);
+    else return;
+    e.preventDefault();
+  });
+  const reset = () => { s = 1; x = 0; y = 0; apply(); };
+  img.addEventListener("load", reset); // the sharper copy arrives at another size
+  return { reset };
+})();
+// A click on the darkened background (outside the picture) closes it.
+pictureDialog.addEventListener("click", (e) => { if (e.target === pictureDialog) pictureDialog.close(); });
+
 // ---- opening a PDF -------------------------------------------------------
 
 async function openFile(file) {
@@ -427,9 +535,13 @@ initWelcome({ openFile, openSettings: (focus) => settings.open(focus) });
 // A file chosen while the app was still loading is opened now.
 if ($("fileInput").files[0]) openFile($("fileInput").files[0]);
 
-// Drag and drop anywhere on the page.
+// Drag and drop anywhere on the page. Only files from outside count: a picture
+// or text dragged within the page (which browsers also offer as a file) is ignored.
 let dragDepth = 0;
-const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
+let draggingHere = false;
+document.addEventListener("dragstart", () => { draggingHere = true; });
+document.addEventListener("dragend", () => { draggingHere = false; });
+const hasFiles = (e) => !draggingHere && Array.from(e.dataTransfer?.types || []).includes("Files");
 window.addEventListener("dragenter", (e) => {
   if (!hasFiles(e)) return;
   dragDepth++;

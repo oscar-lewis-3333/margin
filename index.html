@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.15-23";
-    window.MARGIN_FINGERPRINT = "758076ea670812c2";
+    window.MARGIN_VERSION = "2026.12.15-30";
+    window.MARGIN_FINGERPRINT = "3c05a8597c1ebe40";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -255,6 +255,9 @@
       <label class="check"><input id="chooseMode" type="checkbox">
         Choose the kind of explanation after each highlight</label>
       <p class="hint">Each highlight or box waits in the panel with a button for each kind (Intuition, Test it in Python, and so on). The kind in "Explain as" is the highlighted button.</p>
+      <label class="check"><input id="pictureOverPdf" type="checkbox" checked>
+        Show enlarged box pictures over the PDF</label>
+      <p class="hint">When this is off, they are shown in the middle of the whole window.</p>
       <label class="check"><input id="confirmDelete" type="checkbox" checked>
         Ask before deleting a note</label>
       <p class="hint">The red circle under a note's pen on the page deletes it. Deleted notes can be brought back with Undo in the side panel.</p>
@@ -285,6 +288,17 @@
     </form>
   </dialog>
 
+  <dialog id="pictureDialog" class="picture-dialog" aria-label="The boxed region, enlarged">
+    <div class="picture-frame" id="pictureFrame">
+      <img id="pictureLarge" alt="The boxed region, enlarged" draggable="false">
+    </div>
+    <div class="picture-bar">
+      <button class="btn small" id="pictureOut" type="button" aria-label="Zoom out">−</button>
+      <button class="btn small" id="pictureFit" type="button" title="Back to the whole picture">100%</button>
+      <button class="btn small" id="pictureIn" type="button" aria-label="Zoom in">+</button>
+      <button class="btn small" id="pictureClose" type="button">Close</button>
+    </div>
+  </dialog>
   <dialog id="privacyDialog" aria-labelledby="privacyTitle">
     <form method="dialog">
       <h2 id="privacyTitle">Privacy</h2>
