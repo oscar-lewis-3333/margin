@@ -1193,10 +1193,12 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
     const explainOnce = (level, signal) =>
       provider.explain({ system, user, parts, stable, image, pageImage, key, deep: level, variant: option.id, deepVariant: deepModel.id, signal, onText });
 
-    // The identity of this exact request. A picture is part of it only for a
-    // drawn box; with highlighted text the picture just shows the same lines.
+    // The identity of this exact request. The picture is not in it: with
+    // highlighted text it just shows the same lines. A drawn box is known by
+    // document, page and position instead, since two scans can send the same
+    // words (none) for the same position.
     const region = selection.box && selection.region
-      ? [selection.firstPage, ...["x", "y", "w", "h"].map((n) => Math.round(selection.region[n] * 1000))]
+      ? [doc.id, selection.firstPage, ...["x", "y", "w", "h"].map((n) => Math.round(selection.region[n] * 1000))]
       : null;
     const requestKey = await textDigest(JSON.stringify({
       // The recommended "Think harder" model keeps the key it always had, so saved answers still match.
