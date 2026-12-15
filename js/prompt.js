@@ -221,11 +221,13 @@ const CODE_FORMAT =
 // after: text just below a drawn box on its page.
 // hasPageImage: a second picture, of the whole page with the box outlined, is sent.
 // title: ask for a name for the note on the first line (see splitTitle).
+// unhelpful: an earlier reply the reader asked to try again (it is shown to
+// the model so the new one is not just a rewording).
 // Returns { system, user, parts, stable }. parts joined together are exactly
 // `user`; the first `stable` of them are whole earlier pages, which stay the
 // same from one highlight to the next, so they come first and a provider
 // that caches can reuse them.
-export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false }) {
+export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "" }) {
   const picture = boxed && hasImage;
   const system = (mode === "latex"
     ? LATEX_TASK + "\n\n" + LATEX_FORMAT
@@ -273,6 +275,14 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
   }
   if (after.trim()) {
     user += "\n\nText just after the box on the same page:\n<after>\n" + after.trim() + "\n</after>";
+  }
+  if (unhelpful.trim()) {
+    user +=
+      "\n\nThe reader was not satisfied with this earlier reply to the same lines:\n" +
+      "<earlier-reply>\n" + unhelpful.trim() + "\n</earlier-reply>\n" +
+      "Write a better one. For an explanation, take a different approach: another " +
+      "starting point, picture or example, not a rewording. For code or a conversion, " +
+      "check it carefully and correct any mistakes. Follow all the rules above.";
   }
   const stable = parts.length;
   parts.push(user);

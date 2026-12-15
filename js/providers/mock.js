@@ -98,6 +98,7 @@ export function createMock(mode) {
       // A name for the note, when one is asked for (see TITLE in prompt.js).
       const title = /starts "Title: "/.test(system) ? `Title: Sample note ${this.requests}\n\n` : "";
       if (latex) reply = "```latex\n% Sample conversion (no AI was used)\n\\[ \\int_0^1 x^2\\,dx = \\frac{1}{3} \\tag{3.1} \\]\n```\n";
+      if (user.includes("<earlier-reply>")) reply = "Another, different sample answer. " + reply; // "Try again"
       reply = title + reply;
       // Arrive a few words at a time, as a real streamed reply does.
       const pieces = reply.match(/\S+\s*/g) || [];

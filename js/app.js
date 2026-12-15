@@ -61,20 +61,23 @@ const markers = createMarkers(container, {
 });
 // button: what the question points at (the marker's red circle, or the note's Delete button).
 function confirmThenDelete(entry, button) {
-  if (confirmDelete()) askBeforeDeleting(entry, button);
-  else deleteNow(entry);
+  confirmThen(button, `Are you sure you want to delete “${nameOf(entry)}”?`, "Delete note", () => deleteNow(entry));
 }
+const nameOf = (entry) => entry.title || shorten(quoteOf(entry.selection), 60);
 function deleteNow(entry) {
   sidebar.open(); // so the "Deleted" notice and its Undo can be seen
   removeNote(entry);
 }
 
-// Deleting asks first, unless turned off (with the switch in the question, or in Settings).
+// Deleting (a note, or one explanation in it) asks first, unless turned off
+// with the switch in the question or in Settings. Every deletion can be undone.
 const deleteTip = $("deleteTip");
-let deleteTarget = null; // { entry, button }
-function askBeforeDeleting(entry, button) {
-  deleteTarget = { entry, button };
-  $("deleteTipName").textContent = `Are you sure you want to delete “${entry.title || shorten(quoteOf(entry.selection), 60)}”?`;
+let deleteTarget = null; // what to run on "Delete"
+function confirmThen(button, question, yesLabel, run) {
+  if (!confirmDelete()) { run(); return; }
+  deleteTarget = run;
+  $("deleteTipName").textContent = question;
+  $("deleteTipYes").textContent = yesLabel;
   $("deleteTipAsk").checked = true;
   deleteTip.hidden = false;
   placeTip(deleteTip, button.getBoundingClientRect());
@@ -88,10 +91,9 @@ $("deleteTipNo").addEventListener("click", hideDeleteTip);
 // The switch takes effect at once, whichever button is pressed.
 $("deleteTipAsk").addEventListener("change", (e) => setConfirmDelete(e.target.checked));
 $("deleteTipYes").addEventListener("click", () => {
-  const target = deleteTarget;
+  const run = deleteTarget;
   hideDeleteTip();
-  if (!target) return;
-  deleteNow(target.entry);
+  run?.();
 });
 // The marker moves with the page, so the question goes away rather than float off.
 container.addEventListener("scroll", () => { if (!deleteTip.hidden) hideDeleteTip(); });
@@ -141,7 +143,13 @@ function migrate(note) {
 }
 
 // The card for a note: new (open, nothing asked yet) or saved (closed, with its answers).
-function makeCard(entry, { when, atEnd = false, open = false } = {}) {
+// Where a note sits in the list: its page, then how far down the page it starts.
+function orderOf(selection) {
+  const tops = (selection.anchor?.marks || []).map((m) => m.y).filter((y) => y >= 0 && y < 1);
+  return selection.firstPage + (tops.length ? Math.min(...tops) : 0) * 0.999;
+}
+
+function makeCard(entry, { when, open = false } = {}) {
   const { selection } = entry;
   const card = sidebar.addNote({
     quote: quoteOf(selection),
@@ -153,7 +161,7 @@ function makeCard(entry, { when, atEnd = false, open = false } = {}) {
     onOpenKind: (mode) => openKind(entry, mode),
     onOpen: () => nameNote(entry),
     onRename: (text) => renameNote(entry, text),
-    atEnd,
+    order: orderOf(selection),
     open,
   });
   entry.card = card;
@@ -161,24 +169,63 @@ function makeCard(entry, { when, atEnd = false, open = false } = {}) {
   return card;
 }
 
-function restoreCard(saved, { atEnd = true } = {}) {
+function restoreCard(saved) {
   const note = migrate(saved);
   const entry = { selection: note.selection, note, title: note.title, kinds: {}, card: null, image: null }; // the picture is taken again only if needed
-  makeCard(entry, { when: shortDate(note.updatedAt || note.createdAt), atEnd });
+  makeCard(entry, { when: shortDate(note.updatedAt || note.createdAt) });
   if (note.thumb) entry.card.setThumb(note.thumb);
   for (const [mode, a] of Object.entries(note.answers)) {
-    const k = kindOf(entry, mode);
-    Object.assign(k, { answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", provider: a.provider, model: a.model, requestKey: a.requestKey });
-    const section = entry.card.section(mode);
-    if (!section) continue;
-    section.setText(k.answer);
-    section.setStatus(k.deepNote);
-    section.setState("done");
-    section.setActions(kindActions(entry, mode));
+    Object.assign(kindOf(entry, mode), { answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", provider: a.provider, model: a.model, requestKey: a.requestKey });
+    showAnswer(entry, mode);
   }
   entry.card.setActions(noteActions(entry)); // the menu lists only kinds without a fold
   entries.set(note.id, entry);
   return entry;
+}
+
+// Fill a kind's fold with the answer it has.
+function showAnswer(entry, mode) {
+  const k = kindOf(entry, mode);
+  const section = entry.card.section(mode);
+  if (!section) return;
+  section.setText(k.answer);
+  section.setStatus(k.deepNote);
+  section.setTiming("");
+  section.setState("done");
+  section.setActions(kindActions(entry, mode));
+}
+
+// Delete one kind's explanation from a note (asked first, like a note). The
+// note's only explanation takes the note with it.
+function deleteKind(entry, mode, button) {
+  const label = MODES.find((m) => m.id === mode)?.label || mode;
+  const others = Object.entries(entry.kinds).some(([m, k]) => m !== mode && k.answer);
+  if (!others) {
+    confirmThen(button, `Are you sure you want to delete “${nameOf(entry)}”? “${label}” is its only explanation.`, "Delete note", () => deleteNow(entry));
+    return;
+  }
+  confirmThen(button, `Are you sure you want to delete the “${label}” explanation in “${nameOf(entry)}”?`, "Delete explanation", () => {
+    const kept = entry.kinds[mode];
+    removeKind(entry, mode);
+    sidebar.notice(`Deleted the “${label}” explanation in “${nameOf(entry)}”.`, {
+      label: "Undo",
+      run: () => {
+        if (!entry.card.el.isConnected) return;
+        entry.kinds[mode] = kept;
+        showAnswer(entry, mode);
+        entry.card.setActions(noteActions(entry));
+        if (entry.note) persistNote(entry);
+      },
+    });
+  });
+}
+// Take a kind's fold out of a note (also for a kind that failed: nothing to lose).
+function removeKind(entry, mode) {
+  dropJobs(entry, mode);
+  delete entry.kinds[mode];
+  entry.card.removeSection(mode);
+  entry.card.setActions(noteActions(entry)); // it is offered in the menu again
+  if (entry.note) persistNote(entry);
 }
 
 // Resolves with how many notes the document has (0 if they cannot be read).
@@ -260,7 +307,7 @@ async function removeNote(entry) {
     run: async () => {
       await removed; // the deletion finishes before the note is put back
       try { await saveNote(note); } catch { storageProblem(); }
-      restoreCard(note, { atEnd: false });
+      restoreCard(note);
       markers.add(markerOf(note));
       refreshExport();
     },
@@ -642,9 +689,10 @@ function stopJob(job) {
   job.undo();
 }
 // A note removed, or another PDF opened: its requests are dropped, quietly.
-function dropJobs(entry = null) {
+function dropJobs(entry = null, mode = null) {
   for (const job of jobs) {
     if (entry && job.entry !== entry) continue;
+    if (mode && job.mode !== mode) continue;
     job.stopped = true;
     job.ctrl.abort();
   }
@@ -654,7 +702,9 @@ function dropJobs(entry = null) {
 function kindActions(entry, mode) {
   const k = kindOf(entry, mode);
   const list = [];
+  if (k.answer) list.push({ label: "Try again", run: () => ask(entry, mode, false, { again: true }) });
   if (!k.deep && k.answer) list.push({ label: "Think harder (slower)", run: () => ask(entry, mode, true) });
+  if (k.answer) list.push({ label: "Delete explanation", run: (button) => deleteKind(entry, mode, button) });
   if (testing.showTiming()) {
     list.push({ label: "Compare models", run: () => compare(entry, mode) });
     if (k.lastSent) list.push({ label: "What was sent", run: () => showSent(entry, mode) });
@@ -705,7 +755,7 @@ function showSent(entry, mode) {
 // Everything that is sent for one answer: the picture, the earlier text, the request.
 // How much earlier text, and whether a picture goes, depend on the model in use.
 // title: also ask for a name for the note.
-async function prepare(entry, mode, { title = false } = {}) {
+async function prepare(entry, mode, { title = false, unhelpful = "" } = {}) {
   const { selection } = entry;
   const option = modelChoice();
   if (!entry.image) entry.image = takePicture(selection); // a restored note takes it only when asked again
@@ -741,6 +791,7 @@ async function prepare(entry, mode, { title = false } = {}) {
     after: context.after,
     hasPageImage: !!pageImage,
     title,
+    unhelpful,
   });
   const sent = [
     `${(system.length + user.length).toLocaleString("en")} characters sent`,
@@ -751,6 +802,7 @@ async function prepare(entry, mode, { title = false } = {}) {
     `lines placed by ${context.found === "none" ? "nothing (whole page sent)" : context.found}`,
     `mode ${mode}`,
     ...(title ? ["title asked for"] : []),
+    ...(unhelpful ? ["try again (earlier answer sent)"] : []),
   ];
   return { system, user, parts, stable, image, pageImage, context, sent, option };
 }
@@ -810,7 +862,8 @@ const hasAnswer = (entry) => Object.values(entry.kinds).some((k) => k.answer);
 
 // One kind of explanation for a note. deep = false: the fast model.
 // deep = true: "Think harder" on a kind that already has an answer.
-async function ask(entry, mode, deep = false) {
+// again: "Try again", which shows the model the answer it is replacing.
+async function ask(entry, mode, deep = false, { again = false } = {}) {
   const { card, selection } = entry;
   const fresh = !card.hasSection(mode);
   const section = card.section(mode); // made now, the first time this kind is asked
@@ -830,7 +883,9 @@ async function ask(entry, mode, deep = false) {
   };
   const openSettings = { label: "Open Settings", run: () => settings.open() };
   const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
-  const retry = { label: "Try again", primary: true, run: () => ask(entry, mode, deep) };
+  const retry = { label: "Try again", primary: true, run: () => ask(entry, mode, deep, { again }) };
+  // A kind that failed in a note that has (or had) other answers can be taken out.
+  const removable = () => (entry.note || hasAnswer(entry) ? [{ label: "Remove", run: () => removeKind(entry, mode) }] : []);
   const failed = (message, detail, actions) => {
     if (previous) {
       section.setText(previous);
@@ -839,6 +894,7 @@ async function ask(entry, mode, deep = false) {
     } else {
       section.setMessage(message, detail);
       section.setState("failed");
+      actions = [...actions, ...removable()];
     }
     section.setActions(actions);
   };
@@ -862,7 +918,7 @@ async function ask(entry, mode, deep = false) {
   k.busy = true;
   // Stopped: this kind goes back to what it had, or says it stopped.
   const job = {
-    ctrl, entry,
+    ctrl, entry, mode,
     undo: () => {
       k.busy = false;
       if (previous) restore();
@@ -903,7 +959,7 @@ async function ask(entry, mode, deep = false) {
     active = job;
     if (waiting && !deep) section.loading("Thinking");
     started = performance.now(); // timings leave out the wait
-    const { system, user, parts, stable, image, pageImage, context, sent } = await prepare(entry, mode, { title: wantTitle });
+    const { system, user, parts, stable, image, pageImage, context, sent } = await prepare(entry, mode, { title: wantTitle, unhelpful: again ? previous : "" });
     if (ctrl.signal.aborted) return;
     k.lastSent = {
       provider: provider.name,

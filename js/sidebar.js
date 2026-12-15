@@ -130,8 +130,9 @@ export function createSidebar() {
   // kinds: [{ id, label }], in the order folds are listed.
   // onOpenKind(id): a kind's fold was opened by the reader. onOpen(): the note
   // was opened. onRename(text): the reader typed a new name.
-  // when: the date shown on a saved note. atEnd: add below the others (restoring).
-  function addNote({ quote, title, page, when, kinds, onJump, onOpenKind, onOpen, onRename, atEnd = false, open = false }) {
+  // when: the date shown on a saved note. order: where it sits in the list
+  // (smaller first: its page, then how far down the page).
+  function addNote({ quote, title, page, when, kinds, onJump, onOpenKind, onOpen, onRename, order = 0, open = false }) {
     const el = document.createElement("article");
     el.className = "card note";
     // The head: a click anywhere opens or closes the note, except on the name,
@@ -243,17 +244,21 @@ export function createSidebar() {
     setOpen(open);
     head.addEventListener("click", () => setOpen(inner.hidden));
 
-    if (atEnd) cards.append(el);
-    else {
-      cards.prepend(el);
-      panel.scrollTop = 0;
-    }
+    // In page order; a note at the same place goes after the ones already there.
+    el.dataset.order = String(order);
+    const next = [...cards.children].find((c) => Number(c.dataset.order) > order);
+    cards.insertBefore(el, next || null);
+    if (open) el.scrollIntoView({ block: "nearest" });
     refreshEmpty();
 
     return {
       el,
       section,
       hasSection: (id) => sections.has(id),
+      removeSection(id) {
+        sections.get(id)?.el.remove();
+        sections.delete(id);
+      },
       setOpen,
       isOpen: () => !inner.hidden,
       setTitle(text) { title = text; showName(); },
