@@ -46,6 +46,34 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
   next.className = "chat-buttons chat-next";
   el.append(log, problem, box, row, next, timing, sent);
 
+  // Any reply can be minimised, and everything after it with it, so the
+  // reader can stop at the hint that was enough and work on alone. The
+  // minimised part becomes one line, in the reply's own place: its label,
+  // and a + where the – was.
+  const items = [];     // the exchanges in the log: { exchange, caption }
+  let foldFrom = null;  // index of the first minimised exchange
+  const bar = document.createElement("div");
+  bar.className = "chat-fold";
+  const barLabel = document.createElement("p");
+  barLabel.className = "chat-caption";
+  const barButton = makeButton("+", () => fold(null));
+  barButton.classList.add("icon", "plain", "chat-minimise");
+  bar.append(barButton, barLabel);
+  function fold(from) {
+    foldFrom = from;
+    items.forEach((x, i) => { x.exchange.hidden = foldFrom !== null && i >= foldFrom; });
+    if (foldFrom === null) { bar.remove(); return; }
+    const hidden = items.slice(foldFrom);
+    const first = hidden[0].caption;
+    barLabel.textContent = first
+      ? `${first}${hidden.length > 1 ? " onwards" : ""}`
+      : `${hidden.length} ${hidden.length > 1 ? "replies" : "reply"}`;
+    barButton.title = `Show ${barLabel.textContent.toLowerCase()} again`;
+    barButton.setAttribute("aria-label", barButton.title);
+    log.insertBefore(bar, items[foldFrom].exchange);
+    barButton.focus({ preventScroll: true });
+  }
+
   let count = 0;      // exchanges finished
   let current = null; // the exchange being answered: { question, exchange, reply }
   let latest = "";
@@ -53,6 +81,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
 
   function refresh() {
     log.hidden = !count && !current;
+    el.classList.toggle("chat-busy", !!current); // no minimising while a reply arrives
     sendButton.hidden = !!current;
     sendButton.disabled = !box.value.trim();
     stopButton.hidden = !current;
@@ -94,16 +123,33 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     renderReply(body, text, { seen: false });
     decorate(body);
   }
-  function addExchange(question) {
+  // caption: what the reply is, shown above it ("Hint 3"), or "".
+  function addExchange(question, caption = "") {
     const exchange = document.createElement("div");
     exchange.className = "chat-exchange";
     const asked = message("you", "You asked:");
     const reply = message("reply", "Reply:");
     asked.body.dir = "auto";
     asked.body.textContent = question; // as typed: a question is not a model's reply to be tidied
+    const tag = document.createElement("p");
+    tag.className = "chat-caption";
+    const item = { exchange, caption: "" };
+    const setCaption = (text) => {
+      item.caption = text || "";
+      tag.textContent = item.caption;
+      tag.hidden = !item.caption;
+    };
+    setCaption(caption);
+    reply.item.insertBefore(tag, reply.body);
+    const minimise = makeButton("–", () => fold(items.indexOf(item)));
+    minimise.classList.add("icon", "plain", "chat-minimise");
+    minimise.title = "Minimise this reply and everything after it";
+    minimise.setAttribute("aria-label", minimise.title);
+    reply.item.prepend(minimise);
     exchange.append(asked.item, reply.item);
     log.append(exchange);
-    return { question, exchange, reply: reply.body };
+    items.push(item);
+    return { question, exchange, reply: reply.body, item, setCaption };
   }
 
   // While a reply grows the panel follows it, but no further than the point
@@ -148,8 +194,10 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     show(chat) {
       stopDrawing();
       current = null;
+      items.length = 0;
+      foldFrom = null;
       log.textContent = "";
-      for (const { question, answer } of chat) draw(addExchange(question).reply, answer);
+      for (const { question, answer, caption } of chat) draw(addExchange(question, caption).reply, answer);
       count = chat.length;
       if (count) el.hidden = false;
       problem.textContent = "";
@@ -165,6 +213,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       extra.textContent = "";
       box.value = "";
       fit();
+      fold(null); // a reply on its way is seen, with all before it
       current = addExchange(question);
       current.reply.setAttribute("aria-busy", "true");
       this.loading(waiting ? "Waiting for the request before it to finish" : "Thinking");
@@ -190,9 +239,11 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
         follow();
       });
     },
-    finish(answer, note = "") {
+    // caption: what the reply turned out to be ("Hint 4"), known only now.
+    finish(answer, note = "", caption = "") {
       if (!current) return;
       stopDrawing();
+      if (caption) current.setCaption(caption);
       draw(current.reply, answer);
       current.reply.removeAttribute("aria-busy");
       count++;
@@ -208,6 +259,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       stopDrawing();
       box.value = [current.question, box.value.trim()].filter(Boolean).join("\n").slice(0, MAX_QUESTION);
       current.exchange.remove();
+      items.splice(items.indexOf(current.item), 1);
       current = null;
       problem.textContent = text;
       problem.classList.toggle("bad", bad);

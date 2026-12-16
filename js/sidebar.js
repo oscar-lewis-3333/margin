@@ -145,7 +145,8 @@ export function createSidebar() {
   // box's picture was clicked (to show it large).
   // when: the date shown on a saved note. order: where it sits in the list
   // (smaller first: its page, then how far down the page).
-  function addNote({ quote, title, page, lastPage = page, when, kinds, onJump, onOpenKind, onOpen, onRename, onPicture, chat, order = 0, open = false }) {
+  // onClose(button): the × in the corner (the app asks first, for a saved note).
+  function addNote({ quote, title, page, lastPage = page, when, kinds, onJump, onOpenKind, onOpen, onRename, onPicture, onClose, chat, order = 0, open = false }) {
     const el = document.createElement("article");
     el.className = "card note";
     // The head: a click anywhere opens or closes the note, except on the name,
@@ -164,7 +165,11 @@ export function createSidebar() {
     name.title = "Rename this note";
     const meta = document.createElement("span");
     meta.className = "card-page";
-    head.append(toggle, name, meta);
+    const close = makeButton("×", (button) => onClose?.(button));
+    close.classList.add("icon", "plain", "note-close");
+    close.setAttribute("aria-label", "Delete this note");
+    close.title = "Delete this note";
+    head.append(toggle, name, meta, close);
 
     const inner = document.createElement("div");
     inner.className = "note-inner";

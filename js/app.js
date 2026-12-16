@@ -205,6 +205,8 @@ function makeCard(entry, { when, open = false } = {}) {
     onOpen: () => nameNote(entry),
     onRename: (text) => renameNote(entry, text),
     onPicture: () => showPicture(entry),
+    // Asked first for a saved note; one with no answer yet just goes.
+    onClose: (button) => (entry.note ? confirmThenDelete(entry, button) : discardNote(entry)),
     chat: {
       send: (mode, text) => askFollowUp(entry, mode, text),
       stop: (mode) => stopJob(kindOf(entry, mode).chatJob),
@@ -372,7 +374,7 @@ async function persistNote(entry) {
   entry.note = note;
   entries.set(note.id, entry);
   entry.card.setWhen(shortDate(now));
-  if (first) entry.card.setActions(noteActions(entry)); // "Remove" becomes "Delete note"
+  if (first) entry.card.setActions(noteActions(entry)); // the kinds menu, without the one now answered
   markers.add(markerOf(note));
   refreshExport();
 }
@@ -920,8 +922,8 @@ function openKind(entry, mode) {
   if (!k.answer && !k.busy) ask(entry, mode);
 }
 
-// The note's own row: a menu of the kinds not asked yet, and Delete (or, for
-// an unsaved note with no answer yet, Remove).
+// The note's own row: a menu of the kinds not asked yet. Deleting is the ×
+// in the note's corner.
 function noteActions(entry) {
   return [
     {
@@ -929,9 +931,6 @@ function noteActions(entry) {
       choices: kindsNow().filter((m) => !entry.card?.hasSection(m.id)),
       onChoose: (mode) => ask(entry, mode),
     },
-    entry.note
-      ? { label: "Delete note", run: (button) => confirmThenDelete(entry, button) }
-      : { label: "Remove", run: () => discardNote(entry) },
   ];
 }
 function discardNote(entry) {
@@ -1734,11 +1733,12 @@ async function askFollowUp(entry, mode, question, { next = false } = {}) {
     if (nextRung) k.rung = Math.max(k.rung || 1, rung + 1); // counted only once the hint has arrived
     const done = performance.now();
 
-    k.chat = [...k.chat, { question, answer, provider: provider.name, model: result.model }];
+    const caption = nextRung ? `Hint ${k.rung}` : ""; // shown above it, and kept, so the reader can find their place
+    k.chat = [...k.chat, { question, answer, ...(caption && { caption }), provider: provider.name, model: result.model }];
     settle();
     section.setStatus(statusOf(k));
     inviteAnswer(entry, mode);
-    view.finish(answer, trimmed ? "This chat is long, so some of the older messages were shortened or left out of what was sent." : "");
+    view.finish(answer, trimmed ? "This chat is long, so some of the older messages were shortened or left out of what was sent." : "", caption);
     if (testing.showTiming()) {
       view.setTiming([
         ...(saved ? [`From saved answers (first asked ${shortDate(saved.savedAt)}); nothing was sent`] : []),
@@ -1777,7 +1777,7 @@ async function askFollowUp(entry, mode, question, { next = false } = {}) {
 function showSolution(entry, mode) {
   const k = kindOf(entry, mode);
   if (!k.solution || solutionShown(k) || k.chatJob) return;
-  k.chat = [...k.chat, { question: "Show me the full solution.", answer: k.solution, revealed: true, provider: k.provider, model: k.model }];
+  k.chat = [...k.chat, { question: "Show me the full solution.", answer: k.solution, revealed: true, caption: "Full solution", provider: k.provider, model: k.model }];
   const section = entry.card.section(mode);
   section.chat.show(k.chat);
   section.setStatus(statusOf(k));

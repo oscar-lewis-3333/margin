@@ -511,7 +511,11 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
   border: none;
   border-radius: 8px;
   cursor: pointer;
+  position: relative;
+  padding-right: 40px; /* clear of the × */
 }
+.note-close { position: absolute; top: 4px; right: 4px; height: 32px; color: var(--muted); }
+.note-close:hover { color: var(--ink); }
 .note-head:hover { background: var(--hover); }
 .note.open .note-head { border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0; }
 .note-chevron::before, .kind > summary::before {
@@ -886,6 +890,14 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
 .chat-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .chat-extra { display: contents; }
 .chat-next[hidden] { display: none; }
+.chat-exchange[hidden] { display: none; }
+.chat-reply { position: relative; padding-right: 28px; } /* clear of its – */
+.chat-minimise { position: absolute; top: 0; right: 0; width: 26px; height: 24px; font-size: 16px; color: var(--muted); }
+.chat-minimise:hover { color: var(--ink); }
+.chat-busy .chat-minimise { display: none; }
+.chat-caption { margin: 0 0 2px; padding: 0 12px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.chat-caption[hidden] { display: none; }
+.chat-fold { position: relative; min-height: 24px; margin-bottom: 10px; padding: 4px 28px 0 0; }
 .chat .card-timing { padding: 8px 0 0; }
 .chat .card-sent { margin-top: 8px; }
 /* iOS zooms the whole page into a field with smaller letters */
