@@ -414,9 +414,14 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
   border-radius: 8px;
   margin-bottom: 10px;
 }
-.pending { padding: 10px 12px; border-color: var(--accent); }
+.pending { position: relative; padding: 10px 12px; border-color: var(--accent); }
+.pending-close { position: absolute; top: 4px; right: 4px; height: 32px; }
+/* Choosing a kind: the one pointed at (or reached with Tab) is the one picked out. */
+.pending-choices .btn:hover, .pending-choices .btn:focus-visible {
+  background: var(--accent); border-color: var(--accent); color: var(--accent-ink);
+}
 .pending[hidden] { display: none; }
-.pending .card-quote-text { margin: 0 0 8px; }
+.pending .card-quote-text { margin: 0 0 8px; padding-right: 28px; } /* clear of the × */
 .pending-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .card { cursor: pointer; }
 .card:hover { border-color: var(--line-strong); }

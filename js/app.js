@@ -858,17 +858,30 @@ function handle(selection) {
   const words = selection.text ? selection.text.split(" ").length : 0;
   if (chooseModeAfter()) {
     sidebar.open();
-    const preferred = firstMode();
+    // No choice stands out: the one under the pointer does (see .pending-choices).
     sidebar.setPending(quoteOf(selection), kindsNow().map((m) => ({
-      label: m.label, primary: m.id === preferred, run: () => startNote(selection, m.id),
-    })));
+      label: m.label, run: () => startNote(selection, m.id),
+    })), dismissPending, { choices: true });
   } else if (isAutoExplain() && (selection.box || words >= MIN_WORDS)) {
     startNote(selection);
   } else {
     sidebar.open();
-    sidebar.setPending(quoteOf(selection), () => startNote(selection));
+    sidebar.setPending(quoteOf(selection), () => startNote(selection), dismissPending);
   }
 }
+
+// A highlight or box the reader does not want: the panel's offer goes, and
+// so does the highlight, so it is not offered again.
+function dismissPending() {
+  sidebar.clearPending();
+  lastKey = null;
+  if (readSelection()) document.getSelection().removeAllRanges();
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || $("pending").hidden || document.querySelector("dialog[open]")) return;
+  if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  dismissPending();
+});
 
 const quoteOf = (selection) =>
   selection.text ? shorten(selection.text, QUOTE_CHARS)

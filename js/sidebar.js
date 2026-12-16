@@ -110,16 +110,21 @@ export function createSidebar() {
 
   // ---- a waiting selection (manual mode, a very short highlight, or a choice of kind) ----
   // choices: a function (one "Explain" button) or [{ label, run, primary }].
-  function setPending(quote, choices) {
+  // onDismiss: the reader closed it (×, or Escape in app.js), e.g. a box drawn by mistake.
+  // choices: a list of kinds to choose from, none standing out until pointed at.
+  function setPending(quote, choices, onDismiss, { choices: picking = false } = {}) {
     pending.textContent = "";
+    const close = makeButton("×", () => onDismiss?.());
+    close.classList.add("icon", "plain", "pending-close");
+    close.setAttribute("aria-label", "Dismiss this highlight");
     const q = document.createElement("p");
     q.className = "card-quote-text";
     q.textContent = "“" + quote + "”";
     const list = typeof choices === "function" ? [{ label: "Explain", run: choices, primary: true }] : choices;
     const row = document.createElement("div");
-    row.className = "pending-actions";
+    row.className = "pending-actions" + (picking ? " pending-choices" : "");
     for (const { label, run, primary } of list) row.append(makeButton(label, run, primary));
-    pending.append(q, row);
+    pending.append(close, q, row);
     pending.hidden = false;
     refreshEmpty();
   }
