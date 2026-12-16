@@ -2,6 +2,8 @@
 import { createViewer, pageInnerBox } from "./viewer.js";
 import { createSidebar } from "./sidebar.js";
 import { createBoxSelect } from "./boxselect.js";
+import { createThumbs } from "./thumbs.js";
+import { readPages, waitingForLimit, labelled, CannotRead } from "./reading.js";
 import { createDocText } from "./doctext.js";
 import { buildContext } from "./context.js";
 import { buildRequest, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
@@ -32,6 +34,8 @@ const viewerEl = $("viewer");
 const SETTLE_MS = 500; // how long a selection must stay unchanged
 const MIN_WORDS = 3;   // shorter highlights wait for a click on "Explain"
 const QUOTE_CHARS = 140;
+const SUMMARY_CONTEXT_CHARS = 3000; // a summary needs earlier text only for who and what is meant
+const NAME_FROM_CHARS = 3000; // a box can hold a whole document; a name needs only its start
 const SPARSE_PAGE_CHARS = 400; // a page with less selectable text than this is treated as a scan or handwriting
 
 const settings = initSettings({ onLanguage: () => refreshLabels() });
@@ -58,7 +62,10 @@ $("mockBadge").hidden = !isMock;
 
 const viewer = createViewer(container, {
   onScale: (scale) => { $("zoomLevel").textContent = Math.round(scale * 100) + "%"; },
-  onPage: (n, total) => { $("pageInfo").textContent = `Page ${n} of ${total}`; },
+  onPage: (n, total) => {
+    $("pageInfo").textContent = `Page ${n} of ${total}`;
+    thumbs.setCurrent(n);
+  },
   onPageDrawn: (n) => markers.placeOn(n),
 });
 
@@ -188,9 +195,10 @@ function makeCard(entry, { when, open = false } = {}) {
     quote: quoteOf(selection),
     title: entry.title,
     page: selection.firstPage,
+    lastPage: selection.parts?.length > 1 ? selection.lastPage : undefined,
     when,
     kinds: ALL_KINDS,
-    onJump: () => viewer.showPassage(selection.anchor),
+    onJump: () => viewer.showPassage(selection.anchor, selection.box ? selection.parts : []),
     onOpenKind: (mode) => openKind(entry, mode),
     onOpen: () => nameNote(entry),
     onRename: (text) => renameNote(entry, text),
@@ -301,6 +309,8 @@ async function thumbOf(entry) {
 }
 
 // Save (or update) a note once one of its kinds has an answer.
+// selection.parts: [{ page, region, text }], what it covers on each of several pages.
+// selection.partial: some of its pages had been unloaded, so words are missing.
 // A note: { id, docId, docName, createdAt, updatedAt, selection, thumb, title,
 //   answers: { [kind]: { answer, deep, deepNote, provider, model, requestKey,
 //     chat?: [{ question, answer, provider, model }] } } }.
@@ -309,12 +319,12 @@ async function persistNote(entry) {
   if (forgotten(entry)) return;
   if (!doc.id) { storageProblem(); return; }
   const now = Date.now();
-  const { text, firstPage, lastPage, anchor, region, box } = entry.selection;
+  const { text, firstPage, lastPage, anchor, region, box, partial, parts } = entry.selection;
   const note = entry.note
     ? { ...entry.note }
     : {
         id: newId(), docId: doc.id, docName: doc.name, createdAt: now,
-        selection: { text, firstPage, lastPage, anchor, region, box },
+        selection: { text, firstPage, lastPage, anchor, region, box, ...(partial && { partial }), ...(parts && { parts }) },
         thumb: await thumbOf(entry),
       };
   const answers = {};
@@ -538,6 +548,7 @@ async function openFile(file) {
     const bytes = await file.arrayBuffer();
     const id = await fileDigest(bytes).catch(() => null); // before PDF.js takes the bytes
     await viewer.open(bytes);
+    thumbs.reset();
     dropJobs(); // answers for the old document are not wanted
     sidebar.clearPending();
     sidebar.notice("");
@@ -644,10 +655,48 @@ modeSelect.addEventListener("change", () => setMode(kindLang(modeSelect.value) ?
 
 const boxSelect = createBoxSelect(container, {
   onChange: (on) => $("boxToggle").setAttribute("aria-pressed", String(on)),
-  onBox: ({ page, region, text }) => {
-    lastKey = null;
-    handle({ text, firstPage: page, lastPage: page, anchor: { page, marks: [region] }, region, box: true });
-  },
+  onBox,
+});
+async function onBox({ parts, text }) {
+  lastKey = null;
+  const mine = doc;
+  const began = era;
+  let found = [{ ...parts[0], text }];
+  if (text === null) {
+    try {
+      found = [];
+      for (const part of parts) {
+        found.push({ ...part, text: await viewer.textIn(part.page, part.region) });
+        if (doc !== mine || began !== era) return;
+      }
+      // A box that only strays into a neighbour's empty margin is not on that page.
+      for (const end of [0, -1]) {
+        while (found.length > 1) {
+          const part = found.at(end);
+          if (part.text || !(await viewer.isBlank(part.page, part.region))) break;
+          found.splice(end, 1);
+        }
+      }
+    } catch {
+      if (doc === mine) sidebar.notice("The pages in that box couldn't be read. Try drawing it again.");
+      return;
+    }
+    if (doc !== mine || began !== era) return;
+  }
+  const { page, region } = found[0];
+  handle({
+    text: found.map((part) => part.text).filter(Boolean).join(" "),
+    firstPage: page,
+    lastPage: found[found.length - 1].page,
+    anchor: { page, marks: [region] },
+    region,
+    box: true,
+    ...(found.length > 1 && { parts: found }),
+  });
+}
+const thumbs = createThumbs({
+  pane: $("viewerPane"), panel: $("thumbs"), tab: $("thumbsTab"), viewer,
+  canHover: () => !boxSelect.isActive(),
 });
 $("boxToggle").addEventListener("click", () => { hideScanTip(); boxSelect.setActive(!boxSelect.isActive()); });
 
@@ -672,6 +721,13 @@ function readSelection() {
   if (!rects.length || !startPage) return null;
   const first = Number(startPage.dataset.pageNumber);
   const last = Number(endPage.dataset.pageNumber);
+  // PDF.js keeps about ten pages drawn. The words of the others are missing from
+  // the selection, though it still starts and ends on their pages.
+  let partial = false;
+  for (let n = Math.min(first, last); n <= Math.max(first, last); n++) {
+    const layer = viewerEl.querySelector(`.page[data-page-number="${n}"] .textLayer`);
+    if (!layer || layer.hidden) partial = true;
+  }
   // Where the passage sits on its page, as fractions of the page size, so it
   // can be found again at any zoom level.
   const box = pageInnerBox(startPage);
@@ -694,7 +750,37 @@ function readSelection() {
     anchor: { page: first, marks },
     region: onPage.length ? { x: left, y: top, w: right - left, h: bottom - top } : null,
     box: false,
+    ...(partial && { partial }),
+    ...(!partial && first !== last && { parts: partsOfRange(range, Math.min(first, last), Math.max(first, last)) }),
   };
+}
+
+// A selection across pages, page by page, for a Summary's pictures. The range's
+// own rectangles will not do: they include whole pages, as boxes of elements inside it.
+function partsOfRange(range, first, last) {
+  const parts = [];
+  for (let page = first; page <= last; page++) {
+    const pageEl = viewerEl.querySelector(`.page[data-page-number="${page}"]`);
+    const layer = pageEl?.querySelector(".textLayer");
+    if (!layer || !range.intersectsNode(layer)) continue;
+    const own = document.createRange();
+    own.selectNodeContents(layer);
+    if (range.compareBoundaryPoints(Range.START_TO_START, own) > 0) own.setStart(range.startContainer, range.startOffset);
+    if (range.compareBoundaryPoints(Range.END_TO_END, own) < 0) own.setEnd(range.endContainer, range.endOffset);
+    const words = own.cloneContents();
+    for (const br of words.querySelectorAll("br")) br.replaceWith(" ");
+    const text = words.textContent.replace(/\s+/g, " ").trim();
+    if (!text) continue; // it only reached into the gap before this page
+    const box = pageInnerBox(pageEl);
+    const rects = [...own.getClientRects()].filter((r) => r.width > 1 && r.height > 1 && r.width * r.height < 0.9 * box.width * box.height);
+    if (!rects.length) continue;
+    const x = Math.max(0, (Math.min(...rects.map((r) => r.left)) - box.left) / box.width);
+    const y = Math.max(0, (Math.min(...rects.map((r) => r.top)) - box.top) / box.height);
+    const right = Math.min(1, (Math.max(...rects.map((r) => r.right)) - box.left) / box.width);
+    const bottom = Math.min(1, (Math.max(...rects.map((r) => r.bottom)) - box.top) / box.height);
+    if (right > x && bottom > y) parts.push({ page, text, region: { x, y, w: right - x, h: bottom - y } });
+  }
+  return parts;
 }
 
 const shorten = (text, max) => (text.length > max ? text.slice(0, max).trimEnd() + "…" : text);
@@ -755,7 +841,9 @@ function handle(selection) {
 }
 
 const quoteOf = (selection) =>
-  selection.text ? shorten(selection.text, QUOTE_CHARS) : `Boxed region on page ${selection.firstPage}`;
+  selection.text ? shorten(selection.text, QUOTE_CHARS)
+  : selection.parts?.length > 1 ? `Boxed region on pages ${selection.firstPage} to ${selection.lastPage}`
+  : `Boxed region on page ${selection.firstPage}`;
 
 // A new note for a highlight or box, open, with the chosen kind being asked.
 // Other notes close, so the panel shows the new one and a list of names.
@@ -773,7 +861,9 @@ function startNote(selection, mode = firstMode()) {
 
 // The picture sent with a highlight (always for a drawn box).
 const takePicture = (selection) =>
-  selection.region && (selection.box || testing.sendPicture())
+  selection.box && selection.parts?.length > 1
+    ? viewer.captureStack(selection.parts).catch(() => null) // for the note; each page is sent on its own
+  : selection.region && (selection.box || testing.sendPicture())
     ? viewer.captureRegion(selection.anchor.page, selection.region).catch(() => null)
     : Promise.resolve(null);
 
@@ -822,7 +912,7 @@ async function nameNote(entry) {
   if (provider.needsKey && !key) return;
   entry.naming = true;
   const answer = Object.values(entry.kinds).find((k) => k.answer).answer;
-  const { system, user } = nameRequest(entry.selection.text || "", answer, answerLanguage());
+  const { system, user } = nameRequest((entry.selection.text || "").slice(0, NAME_FROM_CHARS), answer, answerLanguage());
   const ctrl = new AbortController();
   const job = { ctrl, entry, undo: () => {} };
   jobs.add(job);
@@ -947,41 +1037,52 @@ function showRequest(area, lastSent) {
 // How much earlier text, and whether a picture goes, depend on the model in use.
 // title: also ask for a name for the note.
 // chat: the questions of a chat about that kind's answer, the new one included.
-async function prepare(entry, mode, { title = false, unhelpful = "", chat = null } = {}) {
+async function prepare(entry, mode, { title = false, unhelpful = "", chat = null, deep = false, signal, onProgress = () => {} } = {}) {
   const code = kindLang(mode);
   const language = answerLanguage();
   const { selection } = entry;
   const option = modelChoice();
   if (!entry.image) entry.image = takePicture(selection); // a restored note takes it only when asked again
-  const image = option.image === false ? null : await entry.image;
-  const budgets = [testing.budget(), option.contextChars].filter(Boolean);
+  const summarising = mode === "summary" && !chat;
+  // Several pages: a box, or a highlight being summarised, has a picture of each.
+  const spread = selection.parts?.length > 1 && (selection.box || mode === "summary");
+  // A summary never goes by a picture of only the first of its pages.
+  const firstOnly = mode === "summary" && !selection.box && selection.lastPage > selection.firstPage && selection.parts?.length !== 1;
+  const image = option.image === false || spread || firstOnly ? null : await entry.image;
   const converting = mode === "latex" && !chat; // a transcription needs no surrounding text
+  const read = spread ? await readSpread(entry, { option, deep, oneGo: converting, signal, onProgress }) : { images: [] };
+  const budgets = [testing.budget(), option.contextChars, summarising && SUMMARY_CONTEXT_CHARS].filter(Boolean);
   const context = await buildContext(docText, {
     page: selection.firstPage,
     linesText: selection.text,
     yTop: selection.region ? selection.region.y : undefined,
-    yBottom: selection.region ? selection.region.y + selection.region.h : undefined,
+    yBottom: selection.region && !spread ? selection.region.y + selection.region.h : undefined,
     boxed: selection.box,
     mentions: chat?.join("\n"),
     scope: converting ? "off" : testing.contextScope(),
     budget: budgets.length ? Math.min(...budgets) : undefined,
   });
+  // Not the text below a box: a summary would take it in as said.
+  if (summarising) Object.assign(context, { after: "", long: false });
   // A box on a page with little selectable text (handwritten notes, a scan):
   // the surroundings are only in the picture, so the whole page goes too.
   const page = selection.firstPage;
   const sparse = docText && docText.pageEnd(page) - docText.pageStart(page) < SPARSE_PAGE_CHARS;
   let pageImage = null;
-  if (selection.box && image && sparse && !converting && testing.contextScope() === "auto") {
+  if (selection.box && !spread && image && sparse && !converting && !summarising && testing.contextScope() === "auto") {
     entry.pageImage ||= viewer.capturePage(page, selection.region).catch(() => null);
     pageImage = await entry.pageImage;
   }
   const { system, user, parts, stable } = buildRequest({
     mode,
     reader: readerLevel(),
-    lines: selection.text,
+    lines: spread && selection.box ? labelled(selection.parts) : selection.text,
     pieces: context.pieces,
     cited: context.cited,
-    hasImage: !!image,
+    hasImage: !!image || read.images.length > 0,
+    pages: spread ? selection.parts.length : 1,
+    pictured: read.images.map((picture) => picture.page),
+    notes: read.notes,
     boxed: !!selection.box,
     after: context.after,
     hasPageImage: !!pageImage,
@@ -994,6 +1095,8 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     `${(system.length + user.length).toLocaleString("en")} characters sent`,
     `context ${context.kind} (${context.earlier.length.toLocaleString("en")} characters, ${context.cited.length} cited results)`,
     image ? `image ${image.width}×${image.height}, ${Math.round(image.base64.length * 0.75 / 1024)} kB` : "no image",
+    ...(read.images.length ? [`${read.images.length} page pictures`] : []),
+    ...(read.notes ? [`read in parts first (${read.requests} more requests)`] : []),
     ...(pageImage ? [`page image ${pageImage.width}×${pageImage.height}`] : []),
     ...(context.after ? [`${context.after.length.toLocaleString("en")} characters after the box`] : []),
     `lines placed by ${context.found === "none" ? "nothing (whole page sent)" : context.found}`,
@@ -1004,8 +1107,44 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     ...(code ? [`code in ${code}`] : []),
     ...(language && (chat || mode !== "latex") ? [`written in ${language}`] : []),
   ];
-  return { system, user, parts, stable, image, pageImage, context, sent, option };
+  return { system, user, parts, stable, image, pageImage, images: read.images, notes: read.notes, context, sent, option };
 }
+
+// The pages of a long box or summary, ready to send, or notes on them.
+function readSpread(entry, { option, deep, oneGo, signal, onProgress }) {
+  const provider = getProvider();
+  const { selection } = entry;
+  const docId = doc.id;
+  return readPages({
+    parts: selection.parts,
+    viewer, provider, option, oneGo, signal, onProgress,
+    apiKey: loadKey(),
+    canSee: option.image !== false && (selection.box || testing.sendPicture()),
+    notesOnly: deep && provider.deepImage === false,
+    pagesPerRequest: testing.pagesPerRequest(),
+    // Saved like answers, so a retry, another kind or a chat does not read them again.
+    cache: {
+      key: (request) => textDigest(JSON.stringify({ reading: docId, provider: provider.id, model: option.id, ...request })).catch(() => null),
+      get: (key) => savedAnswer(key).catch(() => null),
+      put: (key, result) => {
+        if (signal.aborted || forgotten(entry)) return null;
+        return saveAnswer(key, { text: result.text, model: result.model, provider: provider.id }).catch(() => {});
+      },
+    },
+  });
+}
+
+const picturesSent = ({ image, pageImage, images }) =>
+  images.length
+    ? `${images.length} JPEGs, pages ${images.map((picture) => picture.page).join(", ")}`
+    : image ? `${image.width}×${image.height} JPEG` + (pageImage ? `, and the whole page ${pageImage.width}×${pageImage.height}` : "") : "";
+
+// What tells two boxes apart when their words are the same (or none).
+const boxPlace = (selection) => {
+  const round = (region) => ["x", "y", "w", "h"].map((n) => Math.round(region[n] * 1000));
+  if (selection.parts?.length > 1) return [doc.id, ...selection.parts.map((part) => [part.page, ...round(part.region)])];
+  return [doc.id, selection.firstPage, ...round(selection.region)];
+};
 
 // Development: the same question to every model option, one after another.
 async function compare(entry, mode) {
@@ -1025,7 +1164,16 @@ async function compare(entry, mode) {
   try {
     if (ctrl.signal.aborted) return;
     active = job;
-    const { system, user, parts, stable, image, pageImage, sent, option } = await prepare(entry, mode);
+    let prepared;
+    try {
+      prepared = await prepare(entry, mode, { signal: ctrl.signal, onProgress: (text) => { area.hidden = false; area.textContent = text; } });
+    } catch (err) {
+      if (ctrl.signal.aborted) return;
+      area.hidden = false;
+      area.textContent = err instanceof CannotRead ? err.message : friendlyMessage(err, provider.name);
+      return;
+    }
+    const { system, user, parts, stable, image, pageImage, images, sent, option } = prepared;
     if (ctrl.signal.aborted) return;
     // Only models this key can use are run; the rest are listed as skipped.
     let models = provider.models.map((m) => ({ ...m, usable: true }));
@@ -1037,10 +1185,10 @@ async function compare(entry, mode) {
       area, provider, key,
       options: models.filter((m) => m.usable),
       skipped: models.filter((m) => !m.usable),
-      request: { system, user, parts, stable, image, pageImage },
+      request: { system, user, parts, stable, image, pageImage, images },
       footer: ["", "=== What was sent (same for every model) ===", sentText({
         provider: provider.name, model: "each of the above", summary: sent.join(" · "), system, user,
-        image: image ? `${image.width}×${image.height} JPEG` : "",
+        image: picturesSent({ image, images }),
       })],
       header: [
         `${APP_NAME} model comparison · app ${window.MARGIN_VERSION} · ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`,
@@ -1101,6 +1249,13 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
     section.setActions(actions);
   };
 
+  if (mode === "summary" && selection.partial) {
+    failed(
+      "This highlight is too long to summarise in one go: some of its pages were no longer loaded, so their words are missing. " +
+      "Highlight up to about eight pages at a time, or press Draw a box and drag over them, which works for any number of pages.", "", [],
+    );
+    return;
+  }
   if (provider.needsKey && !key) {
     failed(`To get explanations, add your ${provider.free ? "free " : ""}${provider.name} key in Settings.`, "",
       [{ ...openSettings, primary: true }, { ...retry, primary: false }]);
@@ -1137,6 +1292,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
   let firstAt = null;
   let streamed = "";
   let ticker = null;
+  let reading = ""; // what is being read first, for a box over many pages
   let setAsking = () => {};
   if (deep) {
     // Show the wait in seconds, with a way out.
@@ -1144,6 +1300,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
     let asking = deepModel.model;
     const tick = () => {
       if (firstAt !== null) return;
+      if (reading) { section.setStatus(reading, true); return; }
       const waited = Math.round((performance.now() - started) / 1000);
       section.setStatus(`Thinking harder with ${asking}: ${waited} s so far. This is slower and can take a minute or more`, true);
     };
@@ -1162,14 +1319,32 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
     active = job;
     if (waiting && !deep) section.loading("Thinking");
     started = performance.now(); // timings leave out the wait
-    const { system, user, parts, stable, image, pageImage, context, sent } = await prepare(entry, mode, { title: wantTitle, unhelpful: again ? previous : "" });
+    const onProgress = (text) => {
+      if (ctrl.signal.aborted) return;
+      reading = text;
+      if (deep) section.setStatus(text, true);
+      else {
+        section.loading(text);
+        section.setActions([{ label: "Stop", run: () => stopJob(job) }]);
+      }
+    };
+    const { system, user, parts, stable, image, pageImage, images, notes, context, sent } =
+      await prepare(entry, mode, { title: wantTitle, unhelpful: again ? previous : "", deep, signal: ctrl.signal, onProgress });
     if (ctrl.signal.aborted) return;
+    if (reading) {
+      reading = "";
+      started = performance.now();
+      if (!deep) {
+        section.loading("Thinking");
+        section.setActions([]);
+      }
+    }
     k.lastSent = {
       provider: provider.name,
       model: deep ? deepModel.label : option.label,
       summary: sent.join(" · "),
       system, user,
-      image: image ? `${image.width}×${image.height} JPEG` + (pageImage ? `, and the whole page ${pageImage.width}×${pageImage.height}` : "") : "",
+      image: picturesSent({ image, pageImage, images }),
     };
     if (context.long && !longNoteShown) {
       longNoteShown = true;
@@ -1190,16 +1365,17 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
       }
       section.setText(body); // the first words replace "Thinking" or the old answer
     };
-    const explainOnce = (level, signal) =>
-      provider.explain({ system, user, parts, stable, image, pageImage, key, deep: level, variant: option.id, deepVariant: deepModel.id, signal, onText });
+    const send = (level, signal) =>
+      provider.explain({ system, user, parts, stable, image, pageImage, images, key, deep: level, variant: option.id, deepVariant: deepModel.id, signal, onText });
 
+    const explainOnce = (level, signal) => (notes
+      ? waitingForLimit(() => send(level, signal), signal, () => onProgress(`${provider.name}'s limit for this minute is reached. Waiting, then answering from the pages read`))
+      : send(level, signal));
     // The identity of this exact request. The picture is not in it: with
     // highlighted text it just shows the same lines. A drawn box is known by
     // document, page and position instead, since two scans can send the same
     // words (none) for the same position.
-    const region = selection.box && selection.region
-      ? [doc.id, selection.firstPage, ...["x", "y", "w", "h"].map((n) => Math.round(selection.region[n] * 1000))]
-      : null;
+    const region = selection.box && selection.region ? boxPlace(selection) : null;
     const requestKey = await textDigest(JSON.stringify({
       // The recommended "Think harder" model keeps the key it always had, so saved answers still match.
       provider: provider.id, model: deep ? (deepModel.id === (provider.deepModels || [])[0]?.id ? "think-harder" : "think-harder:" + deepModel.id) : option.id, system, user, region,
@@ -1308,7 +1484,8 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
     if (err?.kind === "key") actions.push(openSettings);
     if (suggestsSwitch(err)) actions.push(switchProvider);
     if (testing.showTiming() && k.lastSent) actions.push({ label: "What was sent", run: () => showSent(entry, mode) });
-    failed(friendlyMessage(err, provider.name), err?.detail || "", actions);
+    if (err instanceof CannotRead) failed(err.message, "", [...actions, switchProvider]);
+    else failed(friendlyMessage(err, provider.name), err?.detail || "", actions);
   } finally {
     clearInterval(ticker);
     if (active === job) active = null;
@@ -1381,7 +1558,8 @@ async function askFollowUp(entry, mode, question) {
     view.loading("Thinking");
     const started = performance.now();
     const questions = [...k.chat.map((x) => x.question), question];
-    const { system, user, parts, stable, image, pageImage, sent } = await prepare(entry, mode, { chat: questions });
+    const { system, user, parts, stable, image, pageImage, images, sent } =
+      await prepare(entry, mode, { chat: questions, signal: ctrl.signal, onProgress: (text) => { if (!gone()) view.loading(text); } });
     if (gone()) return;
     const { turns, trimmed } = chatTurns({ explanation: k.answer, chat: k.chat, question, budget: chatBudget(option.contextChars) });
     lastSent = {
@@ -1389,10 +1567,10 @@ async function askFollowUp(entry, mode, question) {
       model: option.label,
       summary: sent.join(" · "),
       system, user, turns,
-      image: image ? `${image.width}×${image.height} JPEG` + (pageImage ? `, and the whole page ${pageImage.width}×${pageImage.height}` : "") : "",
+      image: picturesSent({ image, pageImage, images }),
     };
     // The document is part of it: two scans can give the same words (none) and the same box.
-    const region = selection.box ? selection.region : null;
+    const region = !selection.box ? null : selection.parts?.length > 1 ? boxPlace(selection) : selection.region;
     const requestKey = await textDigest(JSON.stringify({
       provider: provider.id, model: option.id, system, user, turns, doc: doc.id, page: selection.firstPage, region,
     })).catch(() => null);
@@ -1402,7 +1580,7 @@ async function askFollowUp(entry, mode, question) {
     let streamed = "";
     let firstAt = null;
     const result = saved || await provider.explain({
-      system, user, turns, parts, stable, image, pageImage, key, variant: option.id, signal: ctrl.signal,
+      system, user, turns, parts, stable, image, pageImage, images, key, variant: option.id, signal: ctrl.signal,
       onText: (delta) => {
         if (gone()) return;
         streamed += delta;
@@ -1438,7 +1616,7 @@ async function askFollowUp(entry, mode, question) {
   } catch (err) {
     if (gone() || err?.name === "AbortError") return;
     settle();
-    view.giveUp(friendlyMessage(err, provider.name), { detail: err?.detail, bad: true });
+    view.giveUp(err instanceof CannotRead ? err.message : friendlyMessage(err, provider.name), { detail: err?.detail, bad: true });
     view.setActions([
       ...(err?.kind === "key" ? [openSettings] : []),
       ...(suggestsSwitch(err) ? [switchProvider] : []),

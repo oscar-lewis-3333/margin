@@ -47,6 +47,7 @@ export function createMock(mode) {
     keyHelp: "Practice mode needs no key.",
     summary: "Practice mode: sample answers, no key, nothing sent anywhere.",
     models: gemini.models,
+    reads: gemini.reads,
     deepLabel: "practice-deep",
     deepModels: [
       { id: "deep", label: "practice-deep (falls back if slow)", model: "practice-deep", fallback: true },
@@ -59,18 +60,18 @@ export function createMock(mode) {
     requests: 0,
     inFlight: 0,
     mostAtOnce: 0,
-    async explain({ system, user, turns = [], parts, stable, image, pageImage, signal, deep = false, variant, deepVariant, onText }) {
-      this.lastRequest = { system, user, turns, deep, variant, deepVariant, parts, stable, image: image ? { mime: image.mime, bytes: Math.round(image.base64.length * 0.75) } : null, pageImage: !!pageImage };
+    async explain({ system, user, turns = [], parts, stable, image, pageImage, images = [], signal, deep = false, variant, deepVariant, onText }) {
+      this.lastRequest = { system, user, turns, deep, variant, deepVariant, parts, stable, image: image ? { mime: image.mime, bytes: Math.round(image.base64.length * 0.75) } : null, pageImage: !!pageImage, images: images.map((i) => ({ page: i.page, bytes: Math.round(i.base64.length * 0.75), width: i.width, height: i.height })) };
       this.history.push(this.lastRequest);
       this.requests++;
       this.mostAtOnce = Math.max(this.mostAtOnce, ++this.inFlight);
       try {
-        return await this.reply({ system, user, turns, image, pageImage, signal, deep, variant, deepVariant, onText });
+        return await this.reply({ system, user, turns, image, pageImage, images, signal, deep, variant, deepVariant, onText });
       } finally {
         this.inFlight--;
       }
     },
-    async reply({ system, user, turns, image, pageImage, signal, deep, variant, deepVariant, onText }) {
+    async reply({ system, user, turns, image, pageImage, images = [], signal, deep, variant, deepVariant, onText }) {
       if (stuck && deep === true) await wait(3600000, signal); // never answers; only an abort ends it
       if (/Reply with the name only/.test(system)) { // a name for an unnamed note (nameRequest)
         await wait(200, signal);
@@ -79,6 +80,9 @@ export function createMock(mode) {
       }
       await wait(deep ? 2500 : slow ? 4000 : 300, signal);
       if (failure) throw new ProviderError(failure, `mock failure: ${failure}`);
+      if (/^You are making notes on part/.test(system)) { // pages read in parts
+        return { text: `Sample notes (no AI was used). ${user.split("\n")[0]} ${images.length} pictures.`, model: "practice-fast", thinking: "MINIMAL", streamed: true, thinkingRetry: false };
+      }
       const lines = between(user, "lines");
       const earlier = between(user, "earlier");
       const results = between(user, "results").split("\n\n").filter(Boolean).map((r) => r.split(" (page")[0]);
@@ -101,6 +105,11 @@ export function createMock(mode) {
         (pageImage ? "; a picture of the whole page." : ".");
       // A name for the note, when one is asked for (see TITLE in prompt.js).
       const title = /starts "Title: "/.test(system) ? `Title: Sample note ${this.requests}\n\n` : "";
+      if (/shortened version of what the writer says/.test(system)) {
+        reply =
+          `Sample summary (no AI was used) of ${start ? `${lines.split(/\s+/).filter(Boolean).length} words, starting “${start}”` : "the pictures"}. ` +
+          `A real answer would give the main point here, with amounts such as \\$5 million left as written and maths such as $|a+b| \\le |a| + |b|$ typeset; sent along: ${earlier.length} characters of earlier text and ${images.length ? `${images.length} pictures` : image ? "a picture" : "no picture"}.`;
+      }
       if (latex) reply = "```latex\n% Sample conversion (no AI was used)\n\\[ \\int_0^1 x^2\\,dx = \\frac{1}{3} \\tag{3.1} \\]\n```\n";
       if (user.includes("<earlier-reply>")) reply = "Another, different sample answer. " + reply; // "Try again"
       reply = title + reply;

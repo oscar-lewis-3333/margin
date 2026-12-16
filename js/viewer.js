@@ -9,9 +9,11 @@ const { EventBus, PDFViewer, PDFLinkService } = await import("pdfjs-viewer");
 const PDFJS_BASE = new URL("../", import.meta.resolve("pdfjs")).href;
 pdfjsLib.GlobalWorkerOptions.workerSrc = import.meta.resolve("pdfjs-worker");
 
-const MIN_SCALE = 0.25;
+const MIN_SCALE = 0.1; // small enough to see many pages, to box them
 const MAX_SCALE = 5;
 const ZOOM_STEP = 1.15;
+const STACKED = 4;            // pages shown in the picture of a box across pages
+const BLANK_CHECK_SIDE = 400; // pixels: enough to see a line of pencil
 
 // The printed area of a page element on screen. PDF.js draws a border around
 // each page, so positions are measured from inside it.
@@ -56,6 +58,40 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
       }
     }, 120);
   }).observe(container);
+
+  // Ctrl+wheel (and a trackpad pinch, which arrives as the same thing) zooms the
+  // PDF about the pointer. Left to the browser it zooms the whole app, and
+  // "fit width" then undoes that for the pages.
+  let wheelBy = 1; // what is asked and not yet applied
+  let wheelAt = null;
+  let wheelFrame = 0;
+  function onWheel(e) {
+    if (!e.ctrlKey || !doc) return;
+    e.preventDefault();
+    const pixels = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 800 : 1);
+    wheelBy *= Math.min(ZOOM_STEP, Math.max(1 / ZOOM_STEP, Math.exp(-pixels * 0.01)));
+    wheelAt = [e.clientX, e.clientY];
+    wheelFrame ||= requestAnimationFrame(zoomByWheel);
+  }
+  function zoomByWheel() {
+    wheelFrame = 0;
+    const now = pdfViewer.currentScale;
+    const wanted = Math.min(MAX_SCALE, Math.max(MIN_SCALE, now * wheelBy));
+    const next = Math.round(wanted * 100) / 100; // PDF.js rounds to this
+    if (Math.abs(next - now) < 0.005) {
+      if (wanted === MIN_SCALE || wanted === MAX_SCALE) wheelBy = 1;
+      return; // too small a movement so far: it adds to the next one
+    }
+    wheelBy = 1;
+    const box = container.getBoundingClientRect();
+    pdfViewer.updateScale({
+      scaleFactor: next / now,
+      drawingDelay: 300,
+      // PDF.js measures from offsetLeft/Top, which are not window positions here.
+      origin: [wheelAt[0] - box.left + container.offsetLeft, wheelAt[1] - box.top + container.offsetTop],
+    });
+  }
+  container.parentElement.addEventListener("wheel", onWheel, { passive: false });
 
   // data: ArrayBuffer of the PDF file. Throws an Error with a plain-English message.
   async function open(data) {
@@ -131,7 +167,8 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
   // A picture of part of a page, drawn fresh from the PDF so it is sharp at
   // any zoom. region: { x, y, w, h } as fractions of the page.
   // Returns { dataUrl, mime, base64, width, height }.
-  async function captureRegion(pageNumber, region, maxSide = 1400) {
+  // maxBase64: the most it may take up in a request.
+  async function captureRegion(pageNumber, region, maxSide = 1400, maxBase64 = Infinity) {
     const page = await doc.getPage(pageNumber);
     const base = page.getViewport({ scale: 1 });
     // A little white space round the region: 6 points sideways, 4 up and down.
@@ -156,14 +193,21 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
       offsetY: -y0 * base.height * scale,
     });
     await page.render({ canvasContext: ctx, viewport }).promise;
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
-    return {
+    let dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+    for (const quality of [0.75, 0.6, 0.45, 0.3]) {
+      if (dataUrl.length <= maxBase64) break;
+      dataUrl = canvas.toDataURL("image/jpeg", quality);
+    }
+    const picture = {
       dataUrl,
       mime: "image/jpeg",
       base64: dataUrl.slice(dataUrl.indexOf(",") + 1),
       width: canvas.width,
       height: canvas.height,
     };
+    canvas.width = canvas.height = 0; // a long box draws one for every page
+    page.cleanup();
+    return picture;
   }
 
   // The whole page, small, with the region outlined in red: sent with a drawn
@@ -188,15 +232,117 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
     return { dataUrl, mime: "image/jpeg", base64: dataUrl.slice(dataUrl.indexOf(",") + 1), width: canvas.width, height: canvas.height };
   }
 
+  // A whole page drawn small, for the thumbnails.
+  // Returns { promise (the canvas, or null if cancelled first), cancel }.
+  function drawPage(pageNumber, maxWidth, maxHeight) {
+    let render = null;
+    let cancelled = false;
+    const promise = (async () => {
+      const page = await doc.getPage(pageNumber);
+      if (cancelled) return null;
+      const base = page.getViewport({ scale: 1 });
+      const fit = Math.min(maxWidth / base.width, maxHeight / base.height);
+      const sharp = Math.min(2, window.devicePixelRatio || 1);
+      const viewport = page.getViewport({ scale: fit * sharp });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(viewport.width));
+      canvas.height = Math.max(1, Math.round(viewport.height));
+      canvas.style.width = base.width * fit + "px";
+      canvas.style.height = base.height * fit + "px";
+      render = page.render({ canvasContext: canvas.getContext("2d", { alpha: false }), viewport, background: "#ffffff" });
+      try {
+        await render.promise;
+      } catch (err) {
+        canvas.width = canvas.height = 0;
+        throw err;
+      } finally {
+        page.cleanup(); // a long PDF would otherwise keep every page's drawing data
+      }
+      return canvas;
+    })();
+    return { promise, cancel: () => { cancelled = true; render?.cancel(); } };
+  }
+
+  // The first few parts of a box across pages, for its note: two one under the
+  // other, more side by side (a column of pages is too thin to see).
+  async function captureStack(parts) {
+    const shown = [];
+    for (const part of parts.slice(0, STACKED)) {
+      const image = new Image();
+      image.src = (await captureRegion(part.page, part.region, 700)).dataUrl;
+      await image.decode();
+      shown.push(image);
+    }
+    const gap = 8;
+    const row = shown.length > 2;
+    const widths = shown.map((i) => i.naturalWidth);
+    const heights = shown.map((i) => i.naturalHeight);
+    const total = (sizes) => sizes.reduce((sum, n) => sum + n + gap, -gap);
+    const canvas = document.createElement("canvas");
+    canvas.width = row ? total(widths) : Math.max(...widths);
+    canvas.height = row ? Math.max(...heights) : total(heights);
+    const ctx = canvas.getContext("2d", { alpha: false });
+    ctx.fillStyle = "#999999"; // the gap between two pages, in the picture
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    let at = 0;
+    for (const image of shown) {
+      ctx.drawImage(image, row ? at : 0, row ? 0 : at);
+      at += (row ? image.naturalWidth : image.naturalHeight) + gap;
+    }
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+    return { dataUrl, mime: "image/jpeg", base64: dataUrl.slice(dataUrl.indexOf(",") + 1), width: canvas.width, height: canvas.height };
+  }
+
+  // The text inside a region of any page, drawn or not. An item counts by its centre.
+  async function textIn(pageNumber, region) {
+    const page = await doc.getPage(pageNumber);
+    const view = page.getViewport({ scale: 1 });
+    const { items } = await page.getTextContent();
+    let text = "";
+    for (const item of items) {
+      if (!item.transform) continue;
+      const [a, b, c, d, e, f] = item.transform;
+      const along = (item.width || 0) / 2 / (Math.hypot(a, b) || 1);
+      const up = 0.35; // of the letter height, from the baseline to the middle
+      const [x, y] = view.convertToViewportPoint(e + a * along + c * up, f + b * along + d * up);
+      const fx = x / view.width;
+      const fy = y / view.height;
+      if (fx < region.x || fx > region.x + region.w || fy < region.y || fy > region.y + region.h) continue;
+      text += item.str + (item.hasEOL ? " " : "");
+    }
+    return text.replace(/\s+/g, " ").trim();
+  }
+
+  // Nothing is drawn there. Faint pencil and grey scans count as something.
+  async function isBlank(pageNumber, region) {
+    const page = await doc.getPage(pageNumber);
+    const base = page.getViewport({ scale: 1 });
+    const scale = BLANK_CHECK_SIDE / Math.max(base.width * region.w, base.height * region.h);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.floor(base.width * region.w * scale));
+    canvas.height = Math.max(1, Math.floor(base.height * region.h * scale));
+    const ctx = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
+    const viewport = page.getViewport({ scale, offsetX: -region.x * base.width * scale, offsetY: -region.y * base.height * scale });
+    await page.render({ canvasContext: ctx, viewport, background: "#ffffff" }).promise;
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    let inked = 0;
+    for (let i = 0; i < data.length && inked < 4; i += 4) {
+      if (Math.min(data[i], data[i + 1], data[i + 2]) < 235) inked++;
+    }
+    canvas.width = canvas.height = 0;
+    return inked < 4;
+  }
+
   function zoomBy(factor) {
     if (!doc) return;
     const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, pdfViewer.currentScale * factor));
     pdfViewer.currentScaleValue = String(Math.round(next * 100) / 100);
   }
 
+  // parts: the rest of a box across pages, flashed with it.
   // Scroll to a passage and flash it. anchor: { page, marks: [{x, y, w, h}] }
   // with positions as fractions of the page, so it works at any zoom.
-  function showPassage(anchor) {
+  function showPassage(anchor, parts = []) {
     const pageEl = container.querySelector(`.page[data-page-number="${anchor.page}"]`);
     if (!pageEl || !anchor.marks.length) return;
     const pageBox = pageInnerBox(pageEl);
@@ -208,12 +354,17 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
       behavior: still ? "auto" : "smooth",
     });
     for (const old of container.querySelectorAll(".passage-flash")) old.remove();
-    for (const m of anchor.marks) {
+    const flashes = anchor.marks.map((m) => [pageEl, m]);
+    for (const part of parts) {
+      const el = container.querySelector(`.page[data-page-number="${part.page}"]`);
+      if (el && part.page !== anchor.page) flashes.push([el, part.region]);
+    }
+    for (const [el, m] of flashes) {
       const mark = document.createElement("div");
       mark.className = "passage-flash";
       mark.style.cssText =
         `left:${m.x * 100}%;top:${m.y * 100}%;width:${m.w * 100}%;height:${m.h * 100}%`;
-      pageEl.append(mark);
+      el.append(mark);
       setTimeout(() => mark.remove(), 2200);
     }
   }
@@ -223,6 +374,12 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
     getPageLines,
     captureRegion,
     capturePage,
+    captureStack,
+    textIn,
+    isBlank,
+    drawPage,
+    goToPage: (n) => { if (doc) pdfViewer.currentPageNumber = n; },
+    focus: () => container.focus({ preventScroll: true }),
     pageCount: () => (doc ? doc.numPages : 0),
     showPassage,
     zoomIn: () => zoomBy(ZOOM_STEP),

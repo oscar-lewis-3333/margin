@@ -29,6 +29,8 @@ _(A short screen recording will go here.)_
   checks a formula or result with concrete numbers (or in MATLAB, Julia, R,
   Mathematica, C++ or Java, chosen in Settings; one note can test the same
   result in several languages).
+  *Summary* shortens what a writer says, for an email, article, essay or
+  page of maths: a page becomes two or three sentences, with the key formula.
   *Convert to LaTeX* gives copyable LaTeX source for printed or handwritten
   maths.
   A "Think harder" button asks a stronger model when you want more. Both
@@ -43,6 +45,12 @@ _(A short screen recording will go here.)_
   short name written by the model. Notes fold down to their names; open one
   and each kind of explanation is its own fold, asked the first time you open
   it and kept afterwards.
+- **Find your page.** Rest the pointer at the left edge of the PDF (or press
+  the small tab there) for thumbnails of every page, and click one to go to it.
+- **Whole documents, handwritten too.** Draw a box across as many pages as
+  you like: zoom out with Ctrl and the mouse wheel, or drag on to the top or
+  bottom edge and the PDF scrolls. A box too long for one request is read in
+  parts, which takes one request for each part.
 - **Built for maths.** It sends a picture of the lines along with their text,
   so formulas that come out garbled when copied from a PDF are still read
   correctly. You can draw a box round an equation, a figure, or part of a
@@ -87,10 +95,10 @@ Every provider is called directly from your browser.
 ## Privacy
 
 - **What is sent:** when you ask for an explanation, the lines you highlighted
-  or boxed, a picture of them, text from earlier in the same document, and
-  your "Explain it for" description. A follow-up question sends those again,
-  with the question, the explanation and that chat so far. The PDF file
-  itself is never uploaded.
+  or boxed, a picture of them (of each page, for a box or Summary over
+  several), text from earlier in the same document, and your "Explain it for"
+  description. A follow-up question sends those again, with the question, the
+  explanation and that chat so far. The PDF file itself is never uploaded.
 - **Who receives it:** only the provider you chose, directly from your browser.
   Margin has no server, and its authors receive nothing. All of the app's own
   files, including the PDF and maths libraries, come from the same place as
@@ -129,6 +137,10 @@ JavaScript, with [PDF.js](https://mozilla.github.io/pdf.js/) and
 
 - An early version: tested in Chrome and Safari on a Mac, in light and dark
   mode. Other browsers should work but have been tried less.
+- A drag that starts in the margin, or ends off the page, may select nothing:
+  drag from the first word to the last. Highlights of more than about eight
+  pages can lose words from the pages furthest from where they end; Summary
+  says so rather than summarise part of one. Draw a box has no such limit.
 - Scanned PDFs have no text to highlight; use Draw a box.
 - Notes belong to one browser and to the exact file; they do not sync, and an
   edited copy of a PDF starts with no notes.

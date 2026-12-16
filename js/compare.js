@@ -99,6 +99,7 @@ export async function runCompare({ area, provider, key, options, skipped = [], r
           const result = await provider.explain({
             ...request, image: option.image === false ? null : request.image,
             pageImage: option.image === false ? null : request.pageImage,
+            images: option.image === false ? [] : request.images,
             key, signal, variant: option.id,
             onText: (delta) => {
               if (firstAt === null) firstAt = performance.now();

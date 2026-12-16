@@ -9,6 +9,9 @@ import { readStream, StreamUnreadable, send, errorBody } from "./sse.js";
 
 const BASE = "https://generativelanguage.googleapis.com/v1beta/models/";
 const BLOCKED = ["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"];
+// Inline pictures (image-understanding page, checked 2026-12-15): the whole
+// request stays under 20 MB. Kept well below that and the free tokens a minute.
+const READS = { pictures: 40, bytes: 17e6, chars: 120000 };
 const CONTEXT_CHARS = 80000; // about 20,000 tokens of earlier text
 
 // Ordinary explanations. Chosen from the owner's real-key comparison
@@ -79,11 +82,11 @@ function textOf(chunk, state) {
     .join("");
 }
 
-async function explain({ system, user, turns = [], image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
+async function explain({ system, user, turns = [], image, pageImage, images = [], key, signal, deep = false, variant, deepVariant, onText }) {
   const choice = deep === "fallback" ? DEEP_FALLBACK : deep ? (DEEP_MODELS.find((m) => m.id === deepVariant) || DEEP) : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   const { model, thinkingLevel } = choice;
   const parts = [{ text: user }];
-  for (const picture of [image, pageImage].filter(Boolean)) parts.push({ inlineData: { mimeType: picture.mime, data: picture.base64 } });
+  for (const picture of [image, pageImage, ...images].filter(Boolean)) parts.push({ inlineData: { mimeType: picture.mime, data: picture.base64 } });
   const body = {
     contents: [
       { role: "user", parts },
@@ -129,6 +132,7 @@ export const gemini = {
     image: true,
     contextChars: CONTEXT_CHARS,
   })),
+  reads: READS,
   deepLabel: DEEP.model,
   deepModels: DEEP_MODELS.map(({ id, label, model, fallback }) => ({ id, label, model, fallback: !!fallback })),
   deepFallbackLabel: DEEP_FALLBACK.model,

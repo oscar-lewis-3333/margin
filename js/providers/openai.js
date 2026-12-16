@@ -11,6 +11,9 @@ import { chatExplain, detailOf } from "./chat.js";
 
 const URL = "https://api.openai.com/v1/chat/completions";
 const OUTPUT_TOKENS = 16000; // room for reasoning as well as the answer
+// Vision guide, checked 2026-12-15: 1,500 pictures and 512 MB a request. Far
+// less is used, to keep the browser's memory and the cost of a request sensible.
+const READS = { pictures: 40, bytes: 30e6, chars: 120000 };
 const CONTEXT_CHARS = 80000;
 
 const MODELS = [
@@ -40,7 +43,7 @@ function classify(status, error) {
   return new ProviderError("unknown", detail);
 }
 
-async function explain({ system, user, turns, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
+async function explain({ system, user, turns, image, pageImage, images, key, signal, deep = false, variant, deepVariant, onText }) {
   const choice = deep ? (DEEP_MODELS.find((m) => m.id === deepVariant) || DEEP) : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   const result = await chatExplain({
     url: URL,
@@ -48,7 +51,7 @@ async function explain({ system, user, turns, image, pageImage, key, signal, dee
     // Caching is automatic at OpenAI for requests over about 1,024 tokens whose
     // beginning repeats; the request is ordered with the unchanging part first.
     body: { model: choice.model, reasoning_effort: choice.effort, max_completion_tokens: OUTPUT_TOKENS, stream_options: { include_usage: true } },
-    system, user, turns, image, pageImage, systemRole: "developer", signal, onText, classify,
+    system, user, turns, image, pageImage, images, systemRole: "developer", signal, onText, classify,
   });
   return { ...result, thinking: choice.effort, thinkingRetry: false };
 }
@@ -63,6 +66,7 @@ export const openai = {
   summary: "Your own OpenAI account. Reads pictures. The default is its fastest, cheapest model.",
   keyHelp: "Paid: your OpenAI account needs credit. OpenAI says it does not train on what is sent this way.",
   models: MODELS.map(({ id, label }) => ({ id, label, image: true, contextChars: CONTEXT_CHARS })),
+  reads: READS,
   deepLabel: DEEP.model,
   deepModels: DEEP_MODELS.map(({ id, label, model, fallback }) => ({ id, label, model, fallback: !!fallback })),
   explain,

@@ -18,6 +18,9 @@ const URL = "https://openrouter.ai/api/v1/chat/completions";
 const KEY_URL = "https://openrouter.ai/api/v1/key";
 const AUTH_URL = "https://openrouter.ai/auth";
 const EXCHANGE_URL = "https://openrouter.ai/api/v1/auth/keys";
+// Image-inputs page, checked 2026-12-15: the number of pictures allowed varies
+// by model and is not published as one figure, so few go in each request.
+const READS = { pictures: 8, bytes: 17e6, chars: 80000 };
 const CONTEXT_CHARS = 80000;
 
 const MODELS = [
@@ -73,14 +76,14 @@ async function classify(status, error, res, key, signal) {
   return new ProviderError("unknown", detail);
 }
 
-async function explain({ system, user, turns, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
+async function explain({ system, user, turns, image, pageImage, images, key, signal, deep = false, variant, deepVariant, onText }) {
   const choice = deep ? (DEEP_MODELS.find((m) => m.id === deepVariant) || DEEP) : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   const effort = deep ? "high" : "low";
   const result = await chatExplain({
     url: URL,
     headers: headersFor(key),
     body: { model: choice.model, ...reasoning(effort) },
-    system, user, turns, image, pageImage, signal, onText,
+    system, user, turns, image, pageImage, images, signal, onText,
     classify: (status, error, res) => classify(status, error, res, key, signal),
   });
   return { ...result, thinking: effort, thinkingRetry: false };
@@ -146,6 +149,7 @@ export const openrouter = {
   keyHelp: "Paid models need credit. Free models may keep or learn from what you send.",
   autoNote: "Off by default for OpenRouter, so that each highlight does not spend a request: its free models allow about 50 a day.",
   models: MODELS.map(({ id, label, paid }) => ({ id, label, paid, image: true, contextChars: CONTEXT_CHARS })),
+  reads: READS,
   deepLabel: DEEP.model,
   deepModels: DEEP_MODELS.map(({ id, label, model, fallback }) => ({ id, label, model, fallback: !!fallback })),
   signIn,

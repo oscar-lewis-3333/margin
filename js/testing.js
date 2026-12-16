@@ -1,6 +1,7 @@
 // Development settings, set in the "Testing" section of Settings and
 // remembered in this browser. The address switches (?timing=1, ?try=, ?deepwait=,
-// ?image=off, ?context=off|page, ?budget=N) still work and win over the
+// ?image=off, ?context=off|page, ?budget=N, ?pages=N: pictures in one
+// request when several pages are read) still work and win over the
 // saved settings; they exist for the automated tests.
 const params = new URLSearchParams(location.search);
 const NAMES = {
@@ -33,5 +34,6 @@ export const testing = {
   sendPicture: () => (params.get("image") === "off" ? false : saved("picture") !== "0"),
   contextScope: () =>
     ({ off: "off", page: "page" })[params.get("context")] || (saved("earlier") === "0" ? "off" : "auto"),
+  pagesPerRequest: () => Math.floor(Number(params.get("pages"))) || undefined,
   budget: () => Number(params.get("budget")) || undefined,
 };

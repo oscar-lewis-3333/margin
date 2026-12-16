@@ -81,6 +81,8 @@ opening a pull request, please:
 | `css/style.css` | All styles. Every colour is in the light and dark blocks at the top |
 | `js/app.js` | Opening PDFs, highlights, cards, asking the model, notes |
 | `js/viewer.js` | PDF.js: showing pages, reading text, taking pictures of regions |
+| `js/boxselect.js`, `js/reading.js` | Draw a box; reading several pages, in parts when they are too many for one request |
+| `js/thumbs.js` | The page thumbnails at the left edge |
 | `js/doctext.js`, `js/context.js` | Reading the whole document; choosing the earlier text and cited results to send |
 | `js/prompt.js` | The instructions sent to the model, for each mode |
 | `js/math.js` | Finding and typesetting maths in answers |

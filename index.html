@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.15-44";
-    window.MARGIN_FINGERPRINT = "374a668b87ec8008";
+    window.MARGIN_VERSION = "2026.12.16-3";
+    window.MARGIN_FINGERPRINT = "b5fafe7c6beaa5f8";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -50,10 +50,12 @@
       "providers/openai.js",
       "providers/openrouter.js",
       "providers/sse.js",
+      "reading.js",
       "settings.js",
       "sidebar.js",
       "store.js",
       "testing.js",
+      "thumbs.js",
       "viewer.js",
       "welcome.js"
     ];
@@ -113,7 +115,7 @@
       <button class="btn" id="zoomFit" type="button">Fit width</button>
       <span id="pageInfo" class="readout"></span>
       <button class="btn" id="boxToggle" type="button" aria-pressed="false"
-              title="Drag a box around an equation, a figure, or part of a scanned page">Draw a box</button>
+              title="Drag a box around an equation, a figure, or scanned pages. Drag on to the edge to take in more pages.">Draw a box</button>
     </div>
 
     <span id="toolbarError" class="error" role="alert" hidden></span>
@@ -143,6 +145,15 @@
       <div id="viewerContainer" tabindex="0">
         <div id="viewer" class="pdfViewer"></div>
       </div>
+      <button id="thumbsTab" class="thumbs-tab" type="button" aria-controls="thumbs" aria-expanded="false"
+              aria-label="Show page thumbnails" title="Pages" hidden>›</button>
+      <nav id="thumbs" class="thumbs" aria-label="Page thumbnails" hidden>
+        <div class="thumbs-head">
+          <span>Pages</span>
+          <button class="btn icon plain thumbs-close" type="button" aria-label="Hide page thumbnails">×</button>
+        </div>
+        <div class="thumbs-list"></div>
+      </nav>
 
       <section id="emptyState" class="empty" aria-labelledby="welcomeTitle">
         <div class="welcome">
@@ -339,7 +350,7 @@
     <form method="dialog">
       <h2 id="privacyTitle">Privacy</h2>
       <h3>What is sent</h3>
-      <p>When you ask for an explanation, <span data-app-name></span> sends the lines you highlighted or boxed, a picture of them,
+      <p>When you ask for an explanation, <span data-app-name></span> sends the lines you highlighted or boxed, a picture of them (of each page, for a box or Summary over several),
         text from earlier in the same document (so the answer can use its definitions and results), and your
         "Explain it for" description. The PDF file itself is not uploaded, and nothing is sent until you
         highlight something (or press Explain, if you have turned automatic explanations off).</p>

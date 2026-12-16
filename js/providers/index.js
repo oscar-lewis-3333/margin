@@ -12,17 +12,22 @@
 //   models            [{ id, label, image, contextChars }], the default first.
 //                     image: can it read pictures. contextChars: how much
 //                     earlier text may be sent with a request.
+//   reads             the most one request may hold when a box or highlight
+//                     covers several pages: { pictures, bytes (of base64, all
+//                     pictures together), chars, textChars (with no pictures) }
+//   deepImage         (optional) false: "Think harder" cannot read pictures
 //   deepLabel         the model used by "Think harder" by default
 //   deepModels        [{ id, label, model, fallback }] for "Think harder", the
 //                     default first; fallback: may switch to deepFallbackLabel
 //   deepFallbackAfterMs, deepFallbackLabel   (optional) if "Think harder" has
 //                     not started after this long, explain() is called again
 //                     with deep: "fallback"
-//   explain({ system, user, turns, parts, stable, image, pageImage, key, signal, deep, variant, deepVariant, onText })
+//   explain({ system, user, turns, parts, stable, image, pageImage, images, key, signal, deep, variant, deepVariant, onText })
 //                     turns (optional): a chat's messages after `user`,
 //                     [{ role: "assistant" | "user", text }], alternating and
 //                     ending with the question to answer; pictures stay with `user`
 //                     pageImage (optional): the whole page, sent after image
+//                     images (optional): a picture for each of several pages, sent last
 //                     -> { text, model, thinking, streamed, thinkingRetry, fallbackReason, cache }
 //                     parts joined are `user`; the first `stable` parts are
 //                     unchanged from one request to the next (for caching)

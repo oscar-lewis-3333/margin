@@ -32,6 +32,8 @@
   --marker-ring: #ffffff;
   --marker-shadow: rgba(0, 0, 0, 0.35);
   --marker-delete: #c62828;
+  --paper: #ffffff; /* thumbnails of PDF pages, white in both modes */
+  --paper-ink: #1f2328; /* writing that may lie over a page, dark in both modes */
   /* The enlarged box picture: a dark cover in both modes, as for a photo viewer. */
   --picture-backdrop: rgba(0, 0, 0, 0.7);
   --picture-shadow: rgba(0, 0, 0, 0.5);
@@ -183,6 +185,94 @@ main {
 }
 #viewerContainer:focus { outline: none; }
 .pdfViewer .page { box-shadow: 0 1px 4px var(--shadow); }
+
+/* page thumbnails, over the left of the PDF */
+.thumbs-tab {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  z-index: 6; /* over note markers */
+  width: 16px;
+  height: 64px;
+  margin-top: -32px;
+  padding: 0;
+  font: 18px/1 system-ui, sans-serif;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: none;
+  border-radius: 0 8px 8px 0;
+  cursor: pointer;
+}
+.thumbs-tab:hover { color: var(--ink); background: var(--hover); }
+.thumbs-tab:focus-visible { outline: 2px solid var(--accent); }
+.box-mode ~ .thumbs-tab, .thumbs-tab[hidden] { display: none; } /* a box may start at the edge */
+@media (pointer: coarse) { .thumbs-tab { width: 22px; height: 72px; } }
+.thumbs {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 7; /* over the side panel on narrow screens */
+  display: flex;
+  flex-direction: column;
+  width: min(188px, 70vw);
+  color: var(--ink);
+  background: transparent;
+}
+.thumbs[hidden] { display: none; }
+.thumbs-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+  padding: 0 6px 0 14px;
+  font-weight: 600;
+}
+/* No background: dark writing with a thin white edge reads on white paper,
+   over the words of a page, and on the dark surround. */
+.thumbs-head > span, .thumbs .thumbs-head .thumbs-close, .thumb-number {
+  color: var(--paper-ink);
+  background: transparent;
+  text-shadow:
+    -1px -2px 0 var(--paper), 0 -2px 0 var(--paper), 1px -2px 0 var(--paper), -2px -1px 0 var(--paper),
+    -1px -1px 0 var(--paper), 0 -1px 0 var(--paper), 1px -1px 0 var(--paper), 2px -1px 0 var(--paper),
+    -2px 0 0 var(--paper), -1px 0 0 var(--paper), 1px 0 0 var(--paper), 2px 0 0 var(--paper),
+    -2px 1px 0 var(--paper), -1px 1px 0 var(--paper), 0 1px 0 var(--paper), 1px 1px 0 var(--paper),
+    2px 1px 0 var(--paper), -1px 2px 0 var(--paper), 0 2px 0 var(--paper), 1px 2px 0 var(--paper),
+    0 0 3px var(--paper);
+}
+.thumbs-head > span { padding: 2px 10px; }
+.thumbs .thumbs-head .thumbs-close:hover { color: var(--marker-bg); }
+.thumbs-tab[aria-expanded="true"] { visibility: hidden; } /* the panel no longer covers it */
+.thumbs-list {
+  position: relative; /* offsetTop of a page is measured from here */
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--line-strong) transparent;
+  padding: 8px 0;
+}
+.thumb {
+  display: block;
+  margin: 0 auto;
+  padding: 6px;
+  font: inherit;
+  color: var(--muted);
+  background: none;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.thumb:hover { border-color: var(--line-strong); }
+.thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: -5px; }
+.thumb[aria-current] { color: var(--ink); border-color: var(--marker-bg); } /* seen on white paper in both modes */
+/* One size for every page shape, so the list never moves as pictures arrive. */
+.thumb-frame { display: flex; align-items: center; justify-content: center; width: 132px; height: 160px; }
+.thumb-frame canvas, .thumb-blank { background: var(--paper); box-shadow: 0 1px 4px var(--shadow); }
+.thumb-blank { width: 113px; height: 160px; }
+.thumb-number { display: block; width: fit-content; min-width: 26px; margin: 4px auto 0; padding: 0 7px; font-size: 14px; font-weight: 600; text-align: center; }
+.thumb[aria-current] .thumb-number { color: var(--marker-bg); font-weight: 700; }
 
 /* empty state */
 .empty {
@@ -645,11 +735,12 @@ dialog h2 + label { margin-top: 0; }
 
 /* draw-a-box mode */
 .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.box-mode .page { cursor: crosshair; touch-action: none; }
-.box-mode .page, .box-mode .textLayer, .box-mode .textLayer * { user-select: none; -webkit-user-select: none; }
+.box-mode, .box-mode .page { cursor: crosshair; touch-action: none; }
+.box-mode, .box-mode .page, .box-mode .textLayer, .box-mode .textLayer * { user-select: none; -webkit-user-select: none; }
 .box-mode .textLayer, .box-mode .annotationLayer { pointer-events: none; }
 .box-draw {
   position: absolute;
+  box-sizing: border-box;
   z-index: 4;
   border: 2px solid var(--accent);
   background: var(--accent-soft);

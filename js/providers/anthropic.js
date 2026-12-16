@@ -14,6 +14,9 @@ import { readStream, StreamUnreadable, send, errorBody } from "./sse.js";
 
 const URL = "https://api.anthropic.com/v1/messages";
 const MAX_TOKENS = 16000; // includes thinking
+// Vision page, checked 2026-12-15: 32 MB a request, and stricter picture sizes
+// past 20 pictures, so never more than 20.
+const READS = { pictures: 20, bytes: 24e6, chars: 120000 };
 const CONTEXT_CHARS = 80000;
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
@@ -46,7 +49,7 @@ function classify(status, error) {
   return new ProviderError("unknown", detail);
 }
 
-async function explain({ system, user, turns = [], parts, stable = 0, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
+async function explain({ system, user, turns = [], parts, stable = 0, image, pageImage, images = [], key, signal, deep = false, variant, deepVariant, onText }) {
   const choice = deep ? (DEEP_MODELS.find((m) => m.id === deepVariant) || DEEP) : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   // The unchanging part first: whole earlier pages, each its own block, with a
   // cache mark on the last one. A later highlight further down the document
@@ -58,7 +61,7 @@ async function explain({ system, user, turns = [], parts, stable = 0, image, pag
   if (stablePages.join("").length >= MIN_CACHE_CHARS) {
     content[content.length - 1].cache_control = { type: "ephemeral" };
   }
-  for (const picture of [image, pageImage].filter(Boolean)) {
+  for (const picture of [image, pageImage, ...images].filter(Boolean)) {
     content.push({ type: "image", source: { type: "base64", media_type: picture.mime, data: picture.base64 } });
   }
   content.push({ type: "text", text: stablePages.length ? parts.slice(stable).join("") : user });
@@ -140,6 +143,7 @@ export const anthropic = {
   summary: "Your own Anthropic account. Reads pictures. The default is its fastest, cheapest model.",
   keyHelp: "Paid: your Anthropic account needs credit.",
   models: MODELS.map(({ id, label }) => ({ id, label, image: true, contextChars: CONTEXT_CHARS })),
+  reads: READS,
   deepLabel: DEEP.model,
   deepModels: DEEP_MODELS.map(({ id, label, model, fallback }) => ({ id, label, model, fallback: !!fallback })),
   explain,

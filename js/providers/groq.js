@@ -27,6 +27,9 @@ const DEEP_MODELS = [
   { id: "oss20", model: "openai/gpt-oss-20b", label: "GPT-OSS 20B, thinking hard · quicker (text only)", output: 1800, settings: { reasoning_effort: "high", include_reasoning: false } },
 ];
 const DEEP = DEEP_MODELS[0];
+// Vision page, checked 2026-12-15: 3 pictures a request, 2,048 tokens each, so
+// only 2 fit in 8,000 tokens a minute beside the instruction and the answer.
+const READS = { pictures: 2, bytes: 3.5e6, chars: 3000, textChars: 9000 };
 
 function classify(status, error, res) {
   const detail = detailOf(status, error);
@@ -49,7 +52,7 @@ function classify(status, error, res) {
   return new ProviderError("unknown", detail);
 }
 
-async function explain({ system, user, turns, image, pageImage, key, signal, deep = false, variant, deepVariant, onText }) {
+async function explain({ system, user, turns, image, pageImage, images = [], key, signal, deep = false, variant, deepVariant, onText }) {
   const choice = deep ? (DEEP_MODELS.find((m) => m.id === deepVariant) || DEEP) : (MODELS.find((m) => m.id === variant) || MODELS[0]);
   const result = await chatExplain({
     url: URL,
@@ -57,6 +60,7 @@ async function explain({ system, user, turns, image, pageImage, key, signal, dee
     body: { model: choice.model, max_completion_tokens: choice.output, ...choice.settings },
     system, user, turns, image: choice.image === false || deep ? null : image,
     pageImage: choice.image === false || deep ? null : pageImage,
+    images: choice.image === false || deep ? [] : images,
     signal, onText, classify,
   });
   return { ...result, thinking: choice.settings.reasoning_effort || "off", thinkingRetry: false };
@@ -72,6 +76,8 @@ export const groq = {
   summary: "Fast, but text only: it cannot see equations or boxed regions as pictures, and its free plan leaves room for only the text nearest your highlight.",
   keyHelp: "Free plan with daily limits. Groq says it does not keep what you send, except briefly to investigate errors or abuse.",
   models: MODELS.map(({ id, label, image, contextChars }) => ({ id, label, image, contextChars })),
+  reads: READS,
+  deepImage: false,
   deepLabel: DEEP.model,
   deepModels: DEEP_MODELS.map(({ id, label, model, fallback }) => ({ id, label, model, fallback: !!fallback })),
   explain,

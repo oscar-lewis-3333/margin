@@ -135,7 +135,7 @@ export function createSidebar() {
   // box's picture was clicked (to show it large).
   // when: the date shown on a saved note. order: where it sits in the list
   // (smaller first: its page, then how far down the page).
-  function addNote({ quote, title, page, when, kinds, onJump, onOpenKind, onOpen, onRename, onPicture, chat, order = 0, open = false }) {
+  function addNote({ quote, title, page, lastPage = page, when, kinds, onJump, onOpenKind, onOpen, onRename, onPicture, chat, order = 0, open = false }) {
     const el = document.createElement("article");
     el.className = "card note";
     // The head: a click anywhere opens or closes the note, except on the name,
@@ -186,7 +186,7 @@ export function createSidebar() {
     inner.append(picture, jump, list, noteActions);
     el.append(head, inner);
 
-    const label = () => ["Page " + page, when].filter(Boolean).join(" · ");
+    const label = () => [lastPage > page ? `Pages ${page}–${lastPage}` : "Page " + page, when].filter(Boolean).join(" · ");
     const showName = () => {
       name.textContent = title || "“" + quote + "”";
       name.classList.toggle("untitled", !title);
