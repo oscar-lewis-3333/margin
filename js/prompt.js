@@ -4,6 +4,7 @@ export const MODES = [
   { id: "intuition", label: "Intuition" },
   { id: "define", label: "Define the terms" },
   { id: "why", label: "Why is this step true" },
+  { id: "hints", label: "Hints" },
   { id: "summary", label: "Summary" },
   { id: "python", label: "Test it in Python" },
   { id: "latex", label: "Convert to LaTeX" },
@@ -401,6 +402,68 @@ export function readingRequest({ text, pictured, pages, again = false }) {
 // A chat about one explanation. The first user message is the one that
 // explanation answered, so only the instruction differs: here the reader's
 // question leads, and the length follows what they ask.
+// "Hints": for a problem the reader is stuck on. They are guided up a ladder
+// of hints to solve it themselves. A full solution is worked out first, in a
+// request of its own that is never shown, and sent with every hint, so all
+// hints follow one method. It is shown only once the last rung is reached.
+export const HINT_RUNGS = 5;
+const LADDER =
+  "The ladder of hints, one rung at a time:\n" +
+  "1. Bearings: what the problem really asks, what is given, and what kind of problem it is.\n" +
+  "2. Strategy: which result, definition or technique applies and why it fits, not how to use it.\n" +
+  "3. First move: the concrete first step to take, without carrying it out.\n" +
+  "4. Key step: the move that cracks the problem, stated, with at most a line on how.\n" +
+  "5. Fill in: work through the step they are stuck on, briefly, then hand the next one back to them.";
+const HINT_VOICE =
+  '- Never mention "the passage", "the highlighted text" or that anything was selected, and never ' +
+  'label parts of the reply ("Hint:", "The crux", "Key idea").\n' +
+  "- Never give the answer, the key step or anything from a later rung early, even if asked.\n";
+// Hints is two requests, so the hidden solution never travels inside text
+// that is shown. First a solve request: its whole reply is kept from the
+// reader, stored with the note, and shown only after the last hint.
+// It is not told that it is hidden, so it has nothing to say about that.
+const HINTS_SOLVE =
+  'Solve the problem in the lines given below under "Lines", completely and correctly, by one clear ' +
+  "method, with every step, as a clean worked solution the reader could follow. Give only the solution: " +
+  "no introduction, no remarks about it and no heading.\n" +
+  "- If the lines hold no problem to solve, say so in one sentence and nothing else.\n" +
+  "- Use only notation and concepts already introduced in the document, or more elementary ones.";
+// Then every hint, written from that solution; its whole reply is shown.
+// rung: hints given so far (0 before the first); next: this reply is the
+// next hint, else a reply to the reader on the same rung. The app keeps the
+// count, never the model.
+const HINTS_TUTOR = (solution, rung, next) =>
+  "You are a patient tutor helping someone revise. They are stuck on the problem in the lines given below " +
+  'under "Lines". Guide them to solve it themselves, one hint at a time, never solving it for them. ' +
+  (rung ? `So far you have given hints up to rung ${rung} of ${HINT_RUNGS}.` : "No hint has been given yet.") +
+  "\n\n" + LADDER + "\n\n" +
+  (!rung
+    ? "- Give rung 1 now, and only that rung.\n"
+    : next
+    ? `- They have asked for the next hint: give rung ${rung + 1} now, and only that rung. If their message ` +
+      "also shows an attempt, say first in one sentence whether it is on the right track.\n"
+    : "- They are replying to the hints so far. Do not move on to a new hint in this reply, and do not mention " +
+      "hints, rungs or how to get more. If they show an attempt, say first whether it is on the right track, " +
+      "judged on the key idea, and why, then point to what to look at next without going past what the hints " +
+      "so far have said. If it is right, say so plainly and stop. A correct route different from yours is " +
+      `fine: follow theirs. If they ask a question, answer it at the level of rung ${rung}.\n` +
+      (rung >= HINT_RUNGS ? "- Every rung has been given: fill in any step they are stuck on.\n" : "") +
+      "- If they ask for the solution, say only that it comes once every hint has been given.\n") +
+  ((next || !rung ? rung + 1 : rung) >= HINT_RUNGS ? "" : "- One to three sentences.\n") +
+  HINT_VOICE +
+  "- If your solution below says the lines hold no problem to solve, say that in one sentence instead.\n" +
+  "\nYour own worked solution, which the reader cannot see. Follow its method and never quote it:\n<solution>\n" +
+  solution + "\n</solution>";
+
+// A stray "[[hint 3]]" or "[Hint n]" a model adds by habit is not shown.
+const RUNG_MARK = /\[{1,2}\s*hint\s*(\d|n)\s*\]{1,2}[ \t]*\n?/gi;
+export function stripRung(text) {
+  // Still arriving: wait while the start could become a marker.
+  const lead = text.trimStart().toLowerCase();
+  if (lead.length < 12 && lead.startsWith("[") && !/\]/.test(lead) && "[[hint".slice(lead.startsWith("[[") ? 0 : 1).startsWith(lead.slice(0, 6))) return "";
+  return text.replace(RUNG_MARK, "").trimStart();
+}
+
 const chatTask = (mode) =>
   OPENING + `You have already replied to them ("${kindLabel(mode)}"), and they ` +
   "are now talking with you to understand that reply better. Answer their " +
@@ -544,30 +607,39 @@ const CODE_FORMAT =
 // pages: how many pages the lines cover. pictured: the page each picture
 // shows, when there is one for each. notes: notes read in parts, in place of the lines.
 // chat: the instruction for follow-up questions about that kind's answer.
+// solution, hintRung, hintNext: for a Hints chat, the hidden worked solution,
+// the rung reached, and whether this reply is the next hint.
 // style, styleNote: the teaching style (an id from STYLES) and, for "other",
 // the reader's own description. Only Intuition, Define and Why use them.
-// Returns { system, user, parts, stable }. parts joined together are exactly
+// Returns { system, user, parts, stable }, and for a first Hints request
+// firstHint(solution): the system for the first hint. parts joined together are exactly
 // `user`; the first `stable` of them are whole earlier pages, which stay the
 // same from one highlight to the next, so they come first and a provider
 // that caches can reuse them.
-export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "" }) {
+export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false }) {
   const picture = boxed && hasImage;
   const code = kindLang(mode); // "Test it in ..." kinds name their language
   const summary = mode === "summary";
+  const hints = mode === "hints";
   const task = chat
-    ? (summary ? SUMMARY_CHAT : chatTask(mode))
-    : summary ? summaryTask(lines, { boxed, pages }) : code ? codeTask(code) : TASKS[mode] || TASKS.intuition;
+    ? (summary ? SUMMARY_CHAT : hints ? HINTS_TUTOR(solution, hintRung, hintNext) : chatTask(mode))
+    : summary ? summaryTask(lines, { boxed, pages }) : hints ? HINTS_SOLVE : code ? codeTask(code) : TASKS[mode] || TASKS.intuition;
+  // Everything after the task. Hints has neither the picture rules (they ask
+  // for a description first) nor, on its hidden solve request, the title.
+  const rest =
+    (picture && !chat && !hints ? "\n\n" + (summary ? SUMMARY_PICTURE : PICTURE) : "") +
+    (notes ? "\n\n" + FROM_NOTES : pictured.length ? "\n\n" + SEVERAL : "") +
+    (STYLED.has(mode) ? styleBlock(style, styleNote, chat, picture && !chat) : "") +
+    `\n\nThe reader is ${(reader || DEFAULT_READER).trim()}. ` +
+    (summary ? "Use words they will follow, without adding explanations." : "Pitch the explanation at that level.") +
+    "\n\n" + (chat ? CHAT_FORMAT : summary ? SUMMARY_FORMAT : code ? CODE_FORMAT : FORMAT) +
+    (language.trim() && !/^english$/i.test(language.trim()) ? "\n\n" + inLanguage(language.trim()) : "");
   const system = (mode === "latex" && !chat
     ? LATEX_TASK + (pictured.length ? "\n\n" + SEVERAL : "") + "\n\n" + LATEX_FORMAT
-    : task +
-      (picture && !chat ? "\n\n" + (summary ? SUMMARY_PICTURE : PICTURE) : "") +
-      (notes ? "\n\n" + FROM_NOTES : pictured.length ? "\n\n" + SEVERAL : "") +
-      (STYLED.has(mode) ? styleBlock(style, styleNote, chat, picture && !chat) : "") +
-      `\n\nThe reader is ${(reader || DEFAULT_READER).trim()}. ` +
-      (summary ? "Use words they will follow, without adding explanations." : "Pitch the explanation at that level.") +
-      "\n\n" + (chat ? CHAT_FORMAT : summary ? SUMMARY_FORMAT : code ? CODE_FORMAT : FORMAT) +
-      (language.trim() && !/^english$/i.test(language.trim()) ? "\n\n" + inLanguage(language.trim()) : "")) +
-    (title ? "\n\n" + TITLE : "");
+    : task + rest) +
+    (title && !(hints && !chat) ? "\n\n" + TITLE : "");
+  // Hints, first request: the system for the first hint, once the solution is known.
+  const firstHint = hints && !chat ? (worked) => HINTS_TUTOR(worked, 0, true) + rest + (title ? "\n\n" + TITLE : "") : undefined;
 
   const parts = [];
   let user = "";
@@ -617,7 +689,7 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
   if (after.trim()) {
     user += "\n\nText just after the box on the same page:\n<after>\n" + after.trim() + "\n</after>";
   }
-  if (unhelpful.trim()) {
+  if (unhelpful.trim() && !hints) { // Hints tries again by solving afresh
     user +=
       "\n\nThe reader was not satisfied with this earlier reply to the same lines:\n" +
       "<earlier-reply>\n" + unhelpful.trim() + "\n</earlier-reply>\n" +
@@ -630,5 +702,5 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
   }
   const stable = parts.length;
   parts.push(user);
-  return { system, user: parts.join(""), parts, stable };
+  return { system, user: parts.join(""), parts, stable, ...(firstHint && { firstHint }) };
 }

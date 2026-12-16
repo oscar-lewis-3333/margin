@@ -136,23 +136,40 @@ function renderProse(target, text, foldSeen) {
   for (const block of blocks) {
     const p = document.createElement("p");
     p.dir = "auto"; // Urdu, Arabic and Hebrew answers read right to left
+    const plain = (part) => part.replace(/\\([$*])/g, "$1"); // \$ and \* outside maths are plain
+    const maths = [...block.matchAll(MATHS)].map((m) => ({ at: m.index, end: m.index + m[0].length, maths: m[0] }));
+    // Maths and bold or italic marks, in order. Text goes into the innermost
+    // of <strong>/<em> that is on at that point.
+    let bold = false;
+    let italic = false;
+    let into = p;
     let from = 0;
-    const plain = (part) => part.replace(/\\\$/g, "$"); // \$ outside maths is a plain $
-    for (const m of block.matchAll(MATHS)) {
-      if (m.index > from) p.append(plain(block.slice(from, m.index)));
-      const display = m[0].startsWith("$$") || m[0].startsWith("\\[");
-      const tex = m[0].slice(display || m[0].startsWith("\\(") ? 2 : 1, display || m[0].startsWith("\\(") ? -2 : -1);
+    for (const e of [...maths, ...emphasisMarks(block, maths)].sort((x, y) => x.at - y.at)) {
+      if (e.at > from) into.append(plain(block.slice(from, e.at)));
+      from = e.end;
+      if (!e.maths) {
+        if (e.kind === "**") bold = !bold;
+        else italic = !italic;
+        into = p;
+        if (bold || italic) {
+          into = document.createElement(bold ? "strong" : "em");
+          p.append(into);
+          if (bold && italic) into = into.appendChild(document.createElement("em"));
+        }
+        continue;
+      }
+      const display = e.maths.startsWith("$$") || e.maths.startsWith("\\[");
+      const tex = e.maths.slice(display || e.maths.startsWith("\\(") ? 2 : 1, display || e.maths.startsWith("\\(") ? -2 : -1);
       const holder = document.createElement("span");
       try {
         // Maths KaTeX cannot read is shown as written, in the error colour of the current mode.
         katex.render(tex, holder, { displayMode: display, throwOnError: false, errorColor: "var(--danger)" });
       } catch {
-        holder.textContent = m[0];
+        holder.textContent = e.maths;
       }
-      p.append(holder);
-      from = m.index + m[0].length;
+      into.append(holder);
     }
-    if (from < block.length) p.append(plain(block.slice(from)));
+    if (from < block.length) into.append(plain(block.slice(from)));
     // What the model saw in a picture comes first, folded away: it is there to
     // check a misreading, not to read (see PICTURE in prompt.js). Only when
     // something follows it: a model that leaves out the blank line runs the
@@ -166,6 +183,30 @@ function renderProse(target, text, foldSeen) {
     }
     target.append(p);
   }
+}
+
+// Bold and italic, which models write whatever the prompt says: **bold** and
+// *italic*, by Pandoc's rule (an opening mark is followed by a non-space, a
+// closing one follows a non-space), outside maths and not escaped. Returns
+// only marks that pair up: one still waiting for its partner, as while a
+// reply is arriving, or a lone "a * b", stays as written.
+function emphasisMarks(block, maths) {
+  const inMaths = (i) => maths.some((m) => i >= m.at && i < m.end);
+  const marks = [];
+  const open = {};
+  for (const m of block.matchAll(/\*\*|\*/g)) {
+    const at = m.index;
+    const end = at + m[0].length;
+    if (inMaths(at) || block[at - 1] === "\\") continue;
+    const mark = { at, end, kind: m[0] };
+    if (open[mark.kind] && /\S/.test(block[at - 1] ?? " ")) {
+      marks.push(open[mark.kind], mark);
+      open[mark.kind] = null;
+    } else if (!open[mark.kind] && /\S/.test(block[end] ?? " ")) {
+      open[mark.kind] = mark;
+    }
+  }
+  return marks;
 }
 
 // Split on blank lines, but never inside a $$...$$ block.

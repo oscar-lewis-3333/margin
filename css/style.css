@@ -880,6 +880,7 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
 .chat-box:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .chat-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .chat-extra { display: contents; }
+.chat-next[hidden] { display: none; }
 .chat .card-timing { padding: 8px 0 0; }
 .chat .card-sent { margin-top: 8px; }
 /* iOS zooms the whole page into a field with smaller letters */

@@ -124,6 +124,17 @@ export function createMock(mode) {
           `A real answer would carry on from “${said}…”, with maths such as $x^2 \\ge 0$.\n\n` +
           `Sent along: ${turns.length} chat messages and ${earlier.length} characters of earlier text.`;
       }
+      // Hints (see HINTS_SOLVE and HINTS_TUTOR in prompt.js): a hidden solve request, then one rung a reply.
+      if (/^Solve the problem in the lines/.test(system)) {
+        reply = "Sample worked solution (no AI was used), kept hidden until the last hint. Step 1: name what is asked. " +
+          "Step 2: pick the method. Step 3: carry it out, with $x^2 \\ge 0$. Step 4: conclude.";
+      } else if (/one hint at a time/.test(system)) {
+        const rung = /No hint has been given yet/.test(system) ? "1" : (system.match(/give rung (\d) now/) || [])[1];
+        // A stray marker too, as real models sometimes add one: it must not be shown.
+        reply = rung
+          ? `${turns.length ? "" : title}[[hint ${rung}]]\nSample hint ${rung} (no AI was used). A real one would give this rung only.`
+          : `Sample reply (no AI was used) to “${turns[turns.length - 1].text}”: a real one would check your attempt or answer your question, with no new hint.`;
+      }
       // The teaching style asked for (see STYLES in prompt.js), so it can be checked without a key.
       const style = (system.match(/Teaching style \(([^)]*)\)/) || [])[1];
       if (style) reply += ` Taught in the ${style} style.`;

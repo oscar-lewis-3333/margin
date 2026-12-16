@@ -618,6 +618,27 @@ Part 7 (2026-12-16)
      reply ends with "[Reply cut off before it finished.]".
 111. **Undo by keyboard.** Ctrl+Z (⌘Z on a Mac) runs the Undo on show, except
      while typing in a box or with a dialog open.
+112. **Hints (working name).** A kind of its own, for a problem the reader
+     is stuck on: they are guided to solve it themselves. Nothing the app
+     relies on is carried inside text the model writes for the reader: an
+     earlier design asked one reply for a hidden solution in tags plus the
+     first hint, and when a model missed the format (most often for a box,
+     whose picture rules competed with it) the solution showed and the hint
+     controls never appeared. So it is two requests. First a solve request,
+     with its own short prompt (no picture, explanation or title rules, and
+     not told it is hidden): its whole reply is the worked solution, never
+     shown while hints remain, stored with the note and sent with every hint.
+     Then the first hint, written from it. Each is saved in the answer cache
+     on its own; "Try again" solves afresh. The ladder has five rungs:
+     bearings, strategy, first move, key step, fill in. The app keeps the
+     count: "Next hint (N of 5)", or a typed "another hint", climbs one rung;
+     anything else typed ("Tell me what you tried") is checked or answered on
+     the same rung. A stray `[[hint N]]` a model adds is not shown. "Show the
+     full solution" replaces the button after rung 5 and shows the stored
+     solution in the chat without a request; clearing the chat keeps it, and
+     the export includes it. Skeleton only. Later: marking a correct route of
+     the reader's own that differs from the stored one, typed or pictured
+     working, attaching lecture notes, styles for hints, the name.
 
 ## Known gaps and risks
 

@@ -41,7 +41,10 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
   const sent = document.createElement("div");
   sent.className = "card-sent";
   sent.hidden = true;
-  el.append(log, problem, box, row, timing, sent);
+  // Below the box: what carries the chat on without typing (Hints: the next hint).
+  const next = document.createElement("div");
+  next.className = "chat-buttons chat-next";
+  el.append(log, problem, box, row, next, timing, sent);
 
   let count = 0;      // exchanges finished
   let current = null; // the exchange being answered: { question, exchange, reply }
@@ -56,6 +59,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     cancelButton.hidden = !!current || count > 0;
     clearButton.hidden = !!current || !count;
     extra.hidden = !!current;
+    next.hidden = !!current || !next.childElementCount;
   }
   function fit() {
     box.style.height = "";
@@ -219,6 +223,10 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     },
     setActions(items = []) {
       extra.replaceChildren(...items.map((a) => makeButton(a.label, a.run)));
+    },
+    setNext(items = []) {
+      next.replaceChildren(...items.map((a) => makeButton(a.label, a.run, !!a.primary)));
+      refresh();
     },
     setTiming(text) {
       timing.textContent = text;

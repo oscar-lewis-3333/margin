@@ -93,6 +93,12 @@ export function notesToMarkdown(docName, notes, kinds, labelFor = (id) => kinds.
       out.push("", `### ${labelFor(kind.id, a)}`, "", a.answer.trim(), "");
       const about = [a.deep ? "Deeper answer" : null, a.cutOff ? "Answer cut off before it finished" : null, a.style ? `Style: ${a.style}` : null, [a.provider, a.model].filter(Boolean).join(", ")].filter(Boolean);
       if (about.length) out.push(`*${about.join(" · ")}*`);
+      // The chat that followed, in order; a revealed Hints solution is labelled as such.
+      for (const x of a.chat || []) {
+        if (!x?.answer) continue;
+        if (x.revealed) out.push("", "**Full solution:**", "", x.answer.trim());
+        else out.push("", `**You:** ${String(x.question || "").replace(/\s+/g, " ").trim()}`, "", x.answer.trim());
+      }
     }
     out.push("", `*Saved ${dateOf(note.updatedAt || note.createdAt)}*`);
   }

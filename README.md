@@ -118,7 +118,7 @@ Every provider is called directly from your browser.
 - **Saved notes** are kept in your browser only and never sent anywhere.
   Clearing the browser's data deletes them, and some browsers (Safari among
   them) may delete them after some weeks without a visit. Use **Export notes**
-  to keep a copy (chats are not included in it).
+  to keep a copy (it includes the chats).
 - **Paid keys:** set a monthly spending limit in the provider's account.
 
 ## Running it on your own computer
