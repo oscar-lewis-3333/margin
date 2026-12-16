@@ -617,7 +617,11 @@ Part 7 (2026-12-16)
      saved answers, and "Try again" then repeats the request. In a chat the
      reply ends with "[Reply cut off before it finished.]".
 111. **Undo by keyboard.** Ctrl+Z (⌘Z on a Mac) runs the Undo on show, except
-     while typing in a box or with a dialog open.
+     while typing in a box or with a dialog open. Notes are deleted with the
+     × in their corner (it replaced the "Delete note" button), or Ctrl+X (⌘X)
+     on the selected note: the one last clicked or tabbed into, marked with
+     the accent border. Not while typing, with a dialog open, or with text
+     chosen inside that note.
 112. **Hints (working name).** A kind of its own, for a problem the reader
      is stuck on: they are guided to solve it themselves. Nothing the app
      relies on is carried inside text the model writes for the reader: an

@@ -848,6 +848,7 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
 .sidebar-head .btn.small { margin-right: 4px; }
 #exportNotes[hidden], #noticeAction[hidden] { display: none; }
 .notice .btn.small { align-self: center; flex: none; }
+.note.note-selected { border-color: var(--accent); } /* what Ctrl+X deletes */
 .card.card-focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 @media (prefers-reduced-motion: no-preference) { .card { transition: box-shadow 0.3s, border-color 0.3s; } }
 

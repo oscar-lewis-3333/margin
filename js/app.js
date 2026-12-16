@@ -1,6 +1,6 @@
 // Wires the page together: opening a PDF, the toolbar, and highlight -> explanation card.
 import { createViewer, pageInnerBox } from "./viewer.js";
-import { createSidebar } from "./sidebar.js";
+import { createSidebar, mac } from "./sidebar.js";
 import { createBoxSelect } from "./boxselect.js";
 import { createThumbs } from "./thumbs.js";
 import { readPages, waitingForLimit, labelled, CannotRead } from "./reading.js";
@@ -205,8 +205,7 @@ function makeCard(entry, { when, open = false } = {}) {
     onOpen: () => nameNote(entry),
     onRename: (text) => renameNote(entry, text),
     onPicture: () => showPicture(entry),
-    // Asked first for a saved note; one with no answer yet just goes.
-    onClose: (button) => (entry.note ? confirmThenDelete(entry, button) : discardNote(entry)),
+    onClose: (button) => closeNote(entry, button),
     chat: {
       send: (mode, text) => askFollowUp(entry, mode, text),
       stop: (mode) => stopJob(kindOf(entry, mode).chatJob),
@@ -216,6 +215,8 @@ function makeCard(entry, { when, open = false } = {}) {
     open,
   });
   entry.card = card;
+  card.el.addEventListener("pointerdown", () => selectNote(entry));
+  card.el.addEventListener("focusin", () => selectNote(entry));
   card.setActions(noteActions(entry));
   return card;
 }
@@ -933,6 +934,36 @@ function noteActions(entry) {
     },
   ];
 }
+// The × in a note's corner, or Ctrl+X (⌘X) on the selected note: asked first
+// for a saved note; one with no answer yet just goes.
+function closeNote(entry, button) {
+  if (entry.note) confirmThenDelete(entry, button);
+  else discardNote(entry);
+}
+
+// The note last clicked or tabbed into, marked so the reader can see what
+// Ctrl+X will delete. Clicking anywhere else lets it go.
+let selectedNote = null;
+function selectNote(entry) {
+  if (selectedNote === entry) return;
+  selectedNote?.card?.el.classList.remove("note-selected");
+  selectedNote = entry;
+  entry?.card?.el.classList.add("note-selected");
+}
+document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.(".note")) selectNote(null); });
+document.addEventListener("keydown", (e) => {
+  if (e.key.toLowerCase() !== "x" || e.shiftKey || e.altKey || !(mac ? e.metaKey : e.ctrlKey)) return;
+  const entry = selectedNote;
+  if (!entry?.card?.el.isConnected) return;
+  // Typing, a dialog, or text chosen in the note to cut: the browser's own Ctrl+X.
+  const t = e.target;
+  if (t.isContentEditable || t.closest?.("input, textarea, select") || document.querySelector("dialog[open]")) return;
+  const sel = document.getSelection();
+  if (sel && !sel.isCollapsed && entry.card.el.contains(sel.anchorNode)) return;
+  e.preventDefault();
+  closeNote(entry, entry.card.closeButton);
+});
+
 function discardNote(entry) {
   dropJobs(entry);
   entry.card.remove();
@@ -1022,7 +1053,8 @@ function kindActions(entry, mode) {
   const list = [];
   // A chat follows from this exact answer, so the answer is replaced only when there is no chat.
   const replaceable = k.answer && !k.chat.length && !k.chatJob;
-  if (replaceable) list.push({ label: k.solution && !solutionShown(k) ? "Tell me what you tried" : "Ask a follow-up", run: () => entry.card.section(mode).chat.open() });
+  // Not for Hints: its chat box is always shown, so the button would only point at it.
+  if (replaceable && !k.solution) list.push({ label: "Ask a follow-up", run: () => entry.card.section(mode).chat.open() });
   // After a cut-off answer, the same request again (it was not saved), not "do better than this".
   if (replaceable) list.push({ label: "Try again", run: () => ask(entry, mode, !!(k.cutOff && k.deep), { again: !k.cutOff }) });
   if (!k.deep && replaceable && canThinkHarder(entry)) list.push({ label: "Think harder (slower)", run: () => ask(entry, mode, true) });

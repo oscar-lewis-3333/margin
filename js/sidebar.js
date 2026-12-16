@@ -15,6 +15,8 @@ function recall(name) {
   try { return localStorage.getItem(name); } catch { return null; }
 }
 
+export const mac = /Mac|iPhone|iPad/.test(navigator.userAgentData?.platform || navigator.platform || "");
+
 function makeButton(label, run, primary = false) {
   const b = document.createElement("button");
   b.type = "button";
@@ -168,7 +170,8 @@ export function createSidebar() {
     const close = makeButton("×", (button) => onClose?.(button));
     close.classList.add("icon", "plain", "note-close");
     close.setAttribute("aria-label", "Delete this note");
-    close.title = "Delete this note";
+    close.setAttribute("aria-keyshortcuts", mac ? "Meta+X" : "Control+X");
+    close.title = `Delete this note (${mac ? "⌘X" : "Ctrl+X"}, once it is selected)`;
     head.append(toggle, name, meta, close);
 
     const inner = document.createElement("div");
@@ -281,6 +284,7 @@ export function createSidebar() {
 
     return {
       el,
+      closeButton: close,
       section,
       hasSection: (id) => sections.has(id),
       removeSection(id) {
@@ -469,7 +473,6 @@ export function createSidebar() {
   // action: optional { label, run } shown as a button in the note (e.g. Undo).
   const noticeEl = $("notice");
   const noticeAction = $("noticeAction");
-  const mac = /Mac|iPhone|iPad/.test(navigator.userAgentData?.platform || navigator.platform || "");
   let undo = null; // the Undo on show, which Ctrl+Z (⌘Z on a Mac) also runs
   function notice(text, action = null) {
     noticeEl.querySelector("p").textContent = text;
