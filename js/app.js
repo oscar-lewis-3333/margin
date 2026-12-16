@@ -1695,7 +1695,7 @@ async function askFollowUp(entry, mode, question, { next = false } = {}) {
     const nextRung = !!k.solution && !solutionShown(k) && rung < HINT_RUNGS &&
       (next || /\b(another|next|more|a|one more)\s+hints?\b/i.test(question));
     const { system, user, parts, stable, image, pageImage, images, sent } =
-      await prepare(entry, mode, { chat: questions, solution: k.solution, hintRung: rung, hintNext: nextRung, signal: ctrl.signal, onProgress: (text) => { if (!gone()) view.loading(text); } });
+      await prepare(entry, mode, { chat: questions, solution: k.solution, hintRung: rung, hintNext: nextRung && (next ? "button" : "typed"), signal: ctrl.signal, onProgress: (text) => { if (!gone()) view.loading(text); } });
     if (gone()) return;
     const { turns, trimmed } = chatTurns({ explanation: k.answer, chat: k.chat, question, budget: chatBudget(option.contextChars) });
     lastSent = {

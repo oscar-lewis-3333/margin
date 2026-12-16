@@ -129,10 +129,12 @@ export function createMock(mode) {
         reply = "Sample worked solution (no AI was used), kept hidden until the last hint. Step 1: name what is asked. " +
           "Step 2: pick the method. Step 3: carry it out, with $x^2 \\ge 0$. Step 4: conclude.";
       } else if (/one hint at a time/.test(system)) {
-        const rung = /No hint has been given yet/.test(system) ? "1" : (system.match(/give rung (\d) now/) || [])[1];
+        // Which hint: one more than the hints the prompt says have been covered.
+        const covered = (system.match(/have covered, in order: ([^\n]*?)\.\n/) || [])[1];
+        const rung = /Give the next hint now/.test(system) ? String(covered ? covered.split("; ").length + 1 : 1) : "";
         // A stray marker too, as real models sometimes add one: it must not be shown.
         reply = rung
-          ? `${turns.length ? "" : title}[[hint ${rung}]]\nSample hint ${rung} (no AI was used). A real one would give this rung only.`
+          ? `${turns.length ? "" : title}Rung ${rung}: Sample hint ${rung} (no AI was used). A real one would give this hint only.`
           : `Sample reply (no AI was used) to “${turns[turns.length - 1].text}”: a real one would check your attempt or answer your question, with no new hint.`;
       }
       // The teaching style asked for (see STYLES in prompt.js), so it can be checked without a key.

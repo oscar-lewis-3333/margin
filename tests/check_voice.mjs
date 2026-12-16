@@ -3,7 +3,7 @@
 // (The browser tests apply the same word list to the practice provider's answers.)
 import { readFileSync } from "node:fs";
 
-export const BANNED = /\b(highlighted|passage|selected|crux)\b|\bI (?:treat|read) (?:them|the lines|it) as\b/i;
+export const BANNED = /\b(highlighted|passage|selected|crux|rungs?)\b|\bI (?:treat|read) (?:them|the lines|it) as\b/i;
 
 const file = new URL("./highlights.md", import.meta.url);
 const lines = readFileSync(file, "utf8").split("\n");

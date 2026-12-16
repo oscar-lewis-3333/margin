@@ -633,7 +633,10 @@ Part 7 (2026-12-16)
      bearings, strategy, first move, key step, fill in. The app keeps the
      count: "Next hint (N of 5)", or a typed "another hint", climbs one rung;
      anything else typed ("Tell me what you tried") is checked or answered on
-     the same rung. A stray `[[hint N]]` a model adds is not shown. "Show the
+     the same rung. The model is never shown a number or the word "rung": it is told in
+     words what the next hint should say and what earlier ones covered (told
+     "give rung 3", models began replies "Rung 3:" whatever the rules said).
+     A stray `[[hint N]]`, or a leading "Rung 3:" or "Hint 2 of 5.", is not shown. "Show the
      full solution" replaces the button after rung 5 and shows the stored
      solution in the chat without a request; clearing the chat keeps it, and
      the export includes it. Skeleton only. Later: marking a correct route of

@@ -407,17 +407,28 @@ export function readingRequest({ text, pictured, pages, again = false }) {
 // request of its own that is never shown, and sent with every hint, so all
 // hints follow one method. It is shown only once the last rung is reached.
 export const HINT_RUNGS = 5;
-const LADDER =
-  "The ladder of hints, one rung at a time:\n" +
-  "1. Bearings: what the problem really asks, what is given, and what kind of problem it is.\n" +
-  "2. Strategy: which result, definition or technique applies and why it fits, not how to use it.\n" +
-  "3. First move: the concrete first step to take, without carrying it out.\n" +
-  "4. Key step: the move that cracks the problem, stated, with at most a line on how.\n" +
-  "5. Fill in: work through the step they are stuck on, briefly, then hand the next one back to them.";
+// What each hint does, in order. The model is told only, in words, what the
+// next one should say and what the earlier ones covered: never a number or the
+// word "rung", which it otherwise copies into the reply ("Rung 3: ...").
+const STEPS = [
+  { covered: "what the problem asks and what kind of problem it is", says: "what the problem really asks, what is given, and what kind of problem it is" },
+  { covered: "which result or technique applies", says: "which result, definition or technique applies and why it fits, not how to use it" },
+  { covered: "the first move", says: "the concrete first step to take, without carrying it out" },
+  { covered: "the key step", says: "the move that cracks the problem, stated, with at most a line on how" },
+  { covered: "filling in the step they were stuck on", says: "a brief working of the step they are stuck on, then the next one handed back to them" },
+];
+// Models copy maths written as plain text in the PDF's text or the stored
+// solution ("S^i_0"), so every symbol is asked for in LaTeX, by example.
+const EVERY_SYMBOL =
+  "- Write every symbol and formula in LaTeX between dollar signs, even a single symbol ($S^0$, " +
+  "$\\pi \\cdot R$), never as plain text such as S^0 or pi^i, even where the text you are given writes " +
+  "maths as plain text.\n";
 const HINT_VOICE =
   '- Never mention "the passage", "the highlighted text" or that anything was selected, and never ' +
   'label parts of the reply ("Hint:", "The crux", "Key idea").\n' +
-  "- Never give the answer, the key step or anything from a later rung early, even if asked.\n";
+  "- Never number or name the hint, and never say what it is about or what kind of hint it is: just give it.\n" +
+  "- Never go further than this hint should, and never give the answer early, even if asked.\n" +
+  EVERY_SYMBOL;
 // Hints is two requests, so the hidden solution never travels inside text
 // that is shown. First a solve request: its whole reply is kept from the
 // reader, stored with the note, and shown only after the last hint.
@@ -427,41 +438,50 @@ const HINTS_SOLVE =
   "method, with every step, as a clean worked solution the reader could follow. Give only the solution: " +
   "no introduction, no remarks about it and no heading.\n" +
   "- If the lines hold no problem to solve, say so in one sentence and nothing else.\n" +
+  EVERY_SYMBOL +
   "- Use only notation and concepts already introduced in the document, or more elementary ones.";
 // Then every hint, written from that solution; its whole reply is shown.
-// rung: hints given so far (0 before the first); next: this reply is the
-// next hint, else a reply to the reader on the same rung. The app keeps the
-// count, never the model.
-const HINTS_TUTOR = (solution, rung, next) =>
-  "You are a patient tutor helping someone revise. They are stuck on the problem in the lines given below " +
-  'under "Lines". Guide them to solve it themselves, one hint at a time, never solving it for them. ' +
-  (rung ? `So far you have given hints up to rung ${rung} of ${HINT_RUNGS}.` : "No hint has been given yet.") +
-  "\n\n" + LADDER + "\n\n" +
-  (!rung
-    ? "- Give rung 1 now, and only that rung.\n"
-    : next
-    ? `- They have asked for the next hint: give rung ${rung + 1} now, and only that rung. If their message ` +
-      "also shows an attempt, say first in one sentence whether it is on the right track.\n"
-    : "- They are replying to the hints so far. Do not move on to a new hint in this reply, and do not mention " +
-      "hints, rungs or how to get more. If they show an attempt, say first whether it is on the right track, " +
-      "judged on the key idea, and why, then point to what to look at next without going past what the hints " +
-      "so far have said. If it is right, say so plainly and stop. A correct route different from yours is " +
-      `fine: follow theirs. If they ask a question, answer it at the level of rung ${rung}.\n` +
-      (rung >= HINT_RUNGS ? "- Every rung has been given: fill in any step they are stuck on.\n" : "") +
-      "- If they ask for the solution, say only that it comes once every hint has been given.\n") +
-  ((next || !rung ? rung + 1 : rung) >= HINT_RUNGS ? "" : "- One to three sentences.\n") +
-  HINT_VOICE +
-  "- If your solution below says the lines hold no problem to solve, say that in one sentence instead.\n" +
-  "\nYour own worked solution, which the reader cannot see. Follow its method and never quote it:\n<solution>\n" +
-  solution + "\n</solution>";
+// rung: hints given so far (0 before the first). next: this reply is the
+// next hint, "button" (nothing of theirs to judge, so nothing is said about
+// it: a condition to check is one the model reports on) or "typed" (their
+// message may hold working); false: a reply at the same depth. The app keeps
+// the count, never the model.
+const HINTS_TUTOR = (solution, rung, next) => {
+  const giving = next || !rung;
+  const step = STEPS[Math.min(rung, HINT_RUNGS - 1)];
+  return "You are a patient tutor helping someone revise. They are stuck on the problem in the lines given " +
+    'below under "Lines". Guide them to solve it themselves, one hint at a time, each going a little further ' +
+    "than the last, never solving it for them." +
+    (rung ? ` The hints so far have covered, in order: ${STEPS.slice(0, rung).map((x) => x.covered).join("; ")}.` : "") +
+    "\n\n" +
+    (giving
+      ? `- Give the next hint now. It should say ${step.says}, and go no further.` +
+        (next === "typed" ? " If their message shows working of their own, say first in one sentence whether it " +
+          "is on the right track." : "") +
+        " Your whole reply is the hint itself, spoken straight to them.\n"
+      : "- They are replying to the hints so far. Do not give a new hint in this reply, and do not mention " +
+        "hints or how to get more. If they show an attempt, say first whether it is on the right track, " +
+        "judged on the key idea, and why, then point to what to look at next without going past what the hints " +
+        "so far have said. If it is right, say so plainly and stop. A correct route different from yours is " +
+        "fine: follow theirs. If they ask a question, answer it without going past the hints so far.\n" +
+        (rung >= HINT_RUNGS ? "- Every hint has been given: fill in any step they are stuck on.\n" : "") +
+        "- If they ask for the solution, say only that it comes once every hint has been given.\n") +
+    ((giving ? rung + 1 : rung) >= HINT_RUNGS ? "" : "- One to three sentences.\n") +
+    HINT_VOICE +
+    "- If your solution below says the lines hold no problem to solve, say that in one sentence instead.\n" +
+    "\nYour own worked solution, which the reader cannot see. Follow its method and never quote it:\n<solution>\n" +
+    solution + "\n</solution>";
+};
 
-// A stray "[[hint 3]]" or "[Hint n]" a model adds by habit is not shown.
+// A stray "[[hint 3]]" or "[Hint n]" a model adds by habit is not shown, nor
+// a label it starts with ("Rung 3:", "**Hint 2 of 5.**").
 const RUNG_MARK = /\[{1,2}\s*hint\s*(\d|n)\s*\]{1,2}[ \t]*\n?/gi;
+const LEAD_LABEL = /^(\*\*|__)?\s*(rung|hint|step)\s*\d+(\s*(of|\/)\s*\d+)?\s*[:.)\-–—]\s*(\*\*|__)?\s*/i;
 export function stripRung(text) {
   // Still arriving: wait while the start could become a marker.
   const lead = text.trimStart().toLowerCase();
   if (lead.length < 12 && lead.startsWith("[") && !/\]/.test(lead) && "[[hint".slice(lead.startsWith("[[") ? 0 : 1).startsWith(lead.slice(0, 6))) return "";
-  return text.replace(RUNG_MARK, "").trimStart();
+  return text.replace(RUNG_MARK, "").trimStart().replace(LEAD_LABEL, "");
 }
 
 const chatTask = (mode) =>
