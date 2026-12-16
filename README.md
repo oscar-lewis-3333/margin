@@ -41,6 +41,10 @@ _(A short screen recording will go here.)_
   through ("what do you mean by window?", "so is it just an average?"). The
   model follows on from what it said, with the same lines and document in
   view. Each explanation has its own chat, saved with its note.
+- **Taught your way.** Choose a teaching style in Settings: everyday
+  analogies, a picture to hold in your head, rigorous, step by step, a worked
+  example first, or a question at the end to check you followed. Or describe
+  your own in a sentence.
 - **Notes you can come back to.** Each highlight or box becomes a note with a
   short name written by the model. Notes fold down to their names; open one
   and each kind of explanation is its own fold, asked the first time you open
@@ -98,7 +102,7 @@ Every provider is called directly from your browser.
 - **What is sent:** when you ask for an explanation, the lines you highlighted
   or boxed, a picture of them (of each page, for a box or Summary over
   several), text from earlier in the same document, and your "Explain it for"
-  description. A follow-up question sends those again, with the question, the
+  description and teaching style. A follow-up question sends those again, with the question, the
   explanation and that chat so far. The PDF file itself is never uploaded.
 - **Who receives it:** only the provider you chose, directly from your browser.
   Margin has no server, and its authors receive nothing. All of the app's own

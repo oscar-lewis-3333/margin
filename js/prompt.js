@@ -38,6 +38,83 @@ export const kindLabel = (mode) => ALL_KINDS.find((k) => k.id === mode)?.label |
 
 export const DEFAULT_READER = "a university student who has taken first courses in calculus and linear algebra";
 
+// Teaching styles: how an explanation is taught, as against who it is for
+// (the reader level). "default" adds nothing, so its requests stay exactly as
+// they were. Each instruction may change the opening, the layout and the
+// length; STYLE_RULES says what a style may not change.
+export const STYLES = [
+  { id: "default", label: "Default: the main idea first, then built up" },
+  { id: "analogies", label: "Everyday analogies", how:
+    "Open with a comparison from everyday life that has the same shape as the idea. Then map it back " +
+    "exactly: which part of the comparison stands for which part of the idea, and where the comparison stops working." },
+  { id: "visual", label: "Visual", how:
+    "Give the reader a picture to hold in their head: describe in words a shape, a motion or a simple diagram, " +
+    "where things sit and what moves, and tie each part of the picture to the idea." },
+  { id: "rigorous", label: "Rigorous", how:
+    "Be precise: state every condition and quantifier the idea needs, use exact terms, and say why each step " +
+    "holds. Intuition may follow the precise statement, never replace it." },
+  { id: "steps", label: "Step by step", how:
+    "Lay the reply out as short numbered steps (1., 2., 3.), one idea per step, each following from the one " +
+    "before, with a blank line between steps. A step may be a single sentence." },
+  { id: "example", label: "Worked example first", how:
+    "Open with a small worked example, a specific case with concrete numbers carried through to the end. Then " +
+    "say in a sentence or two the general idea the example shows." },
+  { id: "socratic", label: "Socratic: ends with a question to check understanding", how:
+    "Explain the idea, then end with one short question that checks they have understood it, one they can " +
+    "answer in a sentence. Do not answer the question." },
+  { id: "other", label: "Other: describe it yourself" },
+];
+export const STYLE_NOTE_CHARS = 200;
+// What every style keeps, whatever it asks for. most: the length limit (the
+// reader's own description may combine two styles, so it gets more room).
+const styleRules = (most) =>
+  "This style comes before the rules above on how to open, how to lay out the reply and how long it is. " +
+  "Keep every other rule, above all: talk about the subject, never about the text or that anything was selected. " +
+  `At most ${most}.`;
+
+// A Socratic chat: the reader's answer is marked on its key idea, a right
+// answer ends the questioning, and a second try at the same question gets
+// the answer. (Asking again after every reply, or holding out for a complete
+// answer, never let it end.)
+const SOCRATIC_CHAT =
+  "If their message answers the question you asked, judge it on the key idea, not on wording or completeness: " +
+  "an answer that gets the key idea is right, even if loosely put or missing detail. Begin by saying plainly " +
+  "whether it is right, partly right or wrong. If it is right, say in a sentence what makes it right, add any " +
+  "missing detail in passing, and stop there: ask no new question. Call it partly right or wrong only when " +
+  "something that matters is wrong or missing; then say why in a sentence or two, putting it right, and end " +
+  "with one short new question that checks the corrected idea. If this is already their second try at the same " +
+  "question, give the full answer instead and ask nothing more. If their message is not an answer, give a direct " +
+  "answer to it first, and end with a short question only when you have explained something new.";
+
+// The instruction for a style, or "" (the default, or an empty description).
+// chat: in a conversation the first sentence still answers what was asked.
+// picture: a drawn box, whose "I can see" or "Reading:" paragraph stays first.
+function styleBlock(style, note, chat, picture) {
+  const chosen = STYLES.find((s) => s.id === style);
+  const own = String(note || "").replace(/\s+/g, " ").trim().slice(0, STYLE_NOTE_CHARS);
+  // Every part of the reader's own description is followed, in its order: a
+  // looser wording ("as far as the rules allow") let the one-paragraph rule win.
+  const how = chosen?.id === "other"
+    ? own && `The reader describes how they like to be taught: "${own}". Do every part of it, in the order given. ` +
+      "If it asks for steps, number them (1., 2., 3.) with a blank line between them."
+    : chat && chosen?.id === "socratic" ? SOCRATIC_CHAT
+    : chosen?.how;
+  if (!how) return "";
+  const label = chosen.id === "other" ? "the reader's own" : chosen.label.split(":")[0];
+  return `\n\nTeaching style (${label}): ${how} ` +
+    (chat && chosen.id !== "socratic" ? "Keep the first sentence a direct answer to what they asked; let the style shape the rest. " : "") +
+    (picture ? 'A description of a picture ("I can see") or a reading of handwriting ("Reading:") still comes first, and the style shapes the explanation after it. ' : "") +
+    styleRules(chosen.id === "other" ? "eight sentences in all, counting each step as one" : "six sentences, or six short steps");
+}
+// The kinds a teaching style applies to: the explanations, and chats about them.
+const STYLED = new Set(["intuition", "define", "why"]);
+// The style an answer of this kind is taught in, as people see it, or "" (none applies).
+export function styleUsed(mode, { id, note = "" }) {
+  if (!STYLED.has(mode) || id === "default") return "";
+  if (id === "other") return note.trim() ? `Own style: “${note.replace(/\s+/g, " ").trim().slice(0, STYLE_NOTE_CHARS)}”` : "";
+  return STYLES.find((s) => s.id === id)?.label.split(":")[0] || "";
+}
+
 const OPENING =
   "You are a patient tutor sitting beside someone who is reading a technical " +
   'text. They have stopped at the lines given below under "Lines". ';
@@ -46,7 +123,9 @@ const OPENING =
 const VOICE =
   '- Begin with the idea itself. Never mention "the passage", "the highlighted ' +
   'text", "the text", "the author", "this section" or that anything was ' +
-  "selected. Talk about the subject, not about the writing.\n";
+  "selected. Talk about the subject, not about the writing.\n" +
+  '- Never label parts of the reply ("The crux", "Key idea", "In short") and ' +
+  "never say how you are reading or treating the lines: just explain.\n";
 const NOTATION =
   "- Use only notation and concepts already introduced in the document, or " +
   "more elementary ones. Define any other term in a few words.\n" +
@@ -54,18 +133,19 @@ const NOTATION =
   "- When the lines state a specific formula or result, explain that " +
   "specific formula or result, not only the general rule behind it.\n" +
   "- Address every idea the lines contain. If they announce or combine " +
-  "several topics, give the crux of each in turn.\n" +
+  "several topics, give the heart of each in turn.\n" +
   "- Write one paragraph, with no line breaks.\n";
 
-// The Intuition text is the owner's wording, word for word. The other two
-// modes keep its shape: crux first, build outward, same voice.
+// Intuition follows the owner's idea of a patient tutor beside the reader:
+// the crux first, built outward, about the subject and never about the text.
+// The wording may change; that idea stays. The other two modes keep its shape.
 const TASKS = {
   intuition:
     OPENING + "Teach them the idea in those lines.\n\n" +
     VOICE +
-    "- First sentence: the crux, meaning the single idea everything else " +
-    "depends on, said plainly.\n" +
-    "- Then build from the crux: why it holds or what it achieves, using a " +
+    "- First sentence: the single idea everything else depends on, said " +
+    "plainly.\n" +
+    "- Then build from that idea: why it holds or what it achieves, using a " +
     "concrete picture, the simplest case, or an everyday comparison. Each " +
     "sentence should follow from the one before.\n" +
     NOTATION +
@@ -76,9 +156,9 @@ const TASKS = {
   define:
     OPENING + "Teach them what the terms and symbols in those lines mean.\n\n" +
     VOICE +
-    "- First sentence: the crux, meaning the one term or symbol the lines " +
+    "- First sentence: the one term or symbol the lines " +
     "hinge on, and what it means, said plainly.\n" +
-    "- Then build from the crux: what each other unfamiliar term or symbol " +
+    "- Then build from it: what each other unfamiliar term or symbol " +
     "means, in the order needed to read the lines, each in a few plain words " +
     "with the job it does here.\n" +
     NOTATION +
@@ -88,9 +168,9 @@ const TASKS = {
   why:
     OPENING + "Teach them why the step in those lines is true.\n\n" +
     VOICE +
-    "- First sentence: the crux, meaning the single fact or move that makes " +
+    "- First sentence: the single fact or move that makes " +
     "the step work, said plainly.\n" +
-    "- Then build from the crux: how the step follows from it. When it rests " +
+    "- Then build from that fact: how the step follows from it. When it rests " +
     "on an earlier definition or numbered result, say what that result " +
     "states, not just its number. Each sentence should follow from the one " +
     "before.\n" +
@@ -150,13 +230,12 @@ const inLanguage = (language) =>
 // and it never explains handwriting it has guessed at.
 const PICTURE =
   "The lines were marked by drawing a box on the page, and the attached " +
-  "image shows that region. Readers usually draw a box over ordinary printed " +
-  "text simply because it is quicker than highlighting.\n" +
-  "- Printed text or formulas (the usual case): reply exactly as the rules " +
-  "above say, as if the lines had been highlighted. Do not describe the " +
-  "image, say what kind of image it is, or mention the box.\n" +
-  "Only for the cases below, these rules come before the ones above, " +
-  "including where to begin.\n" +
+  "image shows that region. A box is usually drawn round ordinary printed " +
+  "text or formulas because it is quicker than highlighting. Then reply " +
+  "exactly as you would for highlighted lines, and say nothing about the " +
+  "image, the box or how you read it.\n" +
+  "Only when the image holds a drawing or handwriting do these rules apply, " +
+  "and they come before the ones above, including where to begin:\n" +
   "- A diagram, plot, graph, sketch, figure or path: first write a short " +
   'paragraph that begins "I can see" and lists what is drawn, tersely: the ' +
   "axes and labels, curves, shapes, arrows, points and marked values. Say " +
@@ -336,6 +415,7 @@ const chatTask = (mode) =>
   "something you said was wrong or misleading, say so and correct it.\n" +
   '- Never mention "the passage", "the highlighted text", "the author" or ' +
   "that anything was selected. Talk about the subject, not about the writing.\n" +
+  '- Never label parts of the reply ("The crux", "Key idea", "In short").\n' +
   "- Prefer notation and concepts already introduced in the document, or more " +
   "elementary ones. Define any other term in a few words.\n" +
   "- Keep it conversational and short: usually two to five sentences. Go " +
@@ -464,11 +544,13 @@ const CODE_FORMAT =
 // pages: how many pages the lines cover. pictured: the page each picture
 // shows, when there is one for each. notes: notes read in parts, in place of the lines.
 // chat: the instruction for follow-up questions about that kind's answer.
+// style, styleNote: the teaching style (an id from STYLES) and, for "other",
+// the reader's own description. Only Intuition, Define and Why use them.
 // Returns { system, user, parts, stable }. parts joined together are exactly
 // `user`; the first `stable` of them are whole earlier pages, which stay the
 // same from one highlight to the next, so they come first and a provider
 // that caches can reuse them.
-export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "" }) {
+export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "" }) {
   const picture = boxed && hasImage;
   const code = kindLang(mode); // "Test it in ..." kinds name their language
   const summary = mode === "summary";
@@ -480,6 +562,7 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
     : task +
       (picture && !chat ? "\n\n" + (summary ? SUMMARY_PICTURE : PICTURE) : "") +
       (notes ? "\n\n" + FROM_NOTES : pictured.length ? "\n\n" + SEVERAL : "") +
+      (STYLED.has(mode) ? styleBlock(style, styleNote, chat, picture && !chat) : "") +
       `\n\nThe reader is ${(reader || DEFAULT_READER).trim()}. ` +
       (summary ? "Use words they will follow, without adding explanations." : "Pitch the explanation at that level.") +
       "\n\n" + (chat ? CHAT_FORMAT : summary ? SUMMARY_FORMAT : code ? CODE_FORMAT : FORMAT) +

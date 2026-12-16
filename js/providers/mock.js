@@ -124,6 +124,10 @@ export function createMock(mode) {
           `A real answer would carry on from “${said}…”, with maths such as $x^2 \\ge 0$.\n\n` +
           `Sent along: ${turns.length} chat messages and ${earlier.length} characters of earlier text.`;
       }
+      // The teaching style asked for (see STYLES in prompt.js), so it can be checked without a key.
+      const style = (system.match(/Teaching style \(([^)]*)\)/) || [])[1];
+      if (style) reply += ` Taught in the ${style} style.`;
+      if (turns.length && /answers the question you asked/.test(system)) reply += " A real reply would first say whether your answer is right, partly right or wrong, and why; a new question follows only if it was not right.";
       // Arrive a few words at a time, as a real streamed reply does.
       let pieces = reply.match(/\S+\s*/g) || [];
       if (cutoff || long) pieces = pieces.slice(0, Math.ceil(pieces.length / 2));

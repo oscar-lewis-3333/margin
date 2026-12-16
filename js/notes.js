@@ -91,7 +91,7 @@ export function notesToMarkdown(docName, notes, kinds, labelFor = (id) => kinds.
       const a = note.answers?.[kind.id];
       if (!a?.answer) continue;
       out.push("", `### ${labelFor(kind.id, a)}`, "", a.answer.trim(), "");
-      const about = [a.deep ? "Deeper answer" : null, a.cutOff ? "Answer cut off before it finished" : null, [a.provider, a.model].filter(Boolean).join(", ")].filter(Boolean);
+      const about = [a.deep ? "Deeper answer" : null, a.cutOff ? "Answer cut off before it finished" : null, a.style ? `Style: ${a.style}` : null, [a.provider, a.model].filter(Boolean).join(", ")].filter(Boolean);
       if (about.length) out.push(`*${about.join(" · ")}*`);
     }
     out.push("", `*Saved ${dateOf(note.updatedAt || note.createdAt)}*`);

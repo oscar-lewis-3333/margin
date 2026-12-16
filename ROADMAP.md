@@ -176,6 +176,7 @@ Part 2 (2026-12-12)
     sentence gained "Write maths in LaTeX." because the new wording no longer
     says it. The request labels are "Lines", "Earlier in the document" and
     "Numbered results that the lines refer to".
+    (Revised 2026-12-16, see 108: the idea is fixed, not the exact words.)
 30. **Speed budget.** 2-5 seconds in total is acceptable, with first words in
     about 2 seconds, and the budget is to be spent on accuracy. The default
     model stays `gemini-3.5-flash-lite` with minimal thinking until the owner
@@ -586,6 +587,37 @@ Part 6a (2026-12-14)
 107. **Automated browser tests are not published.** They need Playwright and
      test PDFs that cannot be redistributed; they stay in the git-ignored
      `tests/local/browser/`. CONTRIBUTING describes manual checks instead.
+
+Part 7 (2026-12-16)
+
+108. **Voice: the idea, not the words.** The tutor instruction (29) came from
+     the owner's description, not fixed wording. What must stay: a patient
+     tutor beside the reader, the crux first, built outward, about the subject
+     and never about the text. The wording may be improved.
+109. **Teaching styles.** Settings › Explanations › Teaching style: Default,
+     Everyday analogies, Visual, Rigorous, Step by step, Worked example first,
+     Socratic, and Other (the reader's own words, up to 200 characters, for
+     combinations such as "an analogy, then the steps"). One choice, no
+     combining controls: Other covers that. Applies to Intuition, Define the
+     terms, Why is this step true and chats about them; not to Summary (it
+     gets styles of its own later), code or LaTeX. A style may change the
+     opening, layout and length (at most six sentences or steps); talking
+     about the subject, never the text, always stays, and a box's "I can see"
+     or "Reading:" paragraph still comes first. Default adds nothing, so
+     earlier saved answers still match. Each answer records its style; the
+     export shows it. Under a Socratic answer the chat opens by itself for
+     the reader's answer, and the model says whether it is right, partly
+     right or wrong, and why, then asks a new question. A chat keeps the
+     style its answer was given in. Later: code as a style (the "Test it in" kinds become a
+     way of teaching any kind, with saved notes migrated), "Try again in
+     another style", and anything more on screen, after the visual overhaul.
+110. **Cut-off answers are kept and marked.** A reply that breaks off (lost
+     connection, an error mid-reply, the length limit) is shown as far as it
+     got with "Answer cut off before it finished" under it, is never put in
+     saved answers, and "Try again" then repeats the request. In a chat the
+     reply ends with "[Reply cut off before it finished.]".
+111. **Undo by keyboard.** Ctrl+Z (⌘Z on a Mac) runs the Undo on show, except
+     while typing in a box or with a dialog open.
 
 ## Known gaps and risks
 

@@ -8,15 +8,24 @@ import katex from "katex";
 //                          prices are left alone: the opening $ is followed by
 //                          a non-space, the closing $ follows a non-space and is
 //                          not followed by a digit, and neither is escaped.
-//                          So "costs $5 and $10" stays text.
+//                          So "costs $5 and $10" stays text. The last thing
+//                          before the closing $ may be an escaped character
+//                          (\|x\| norms, \{1,2\} sets, a \, space).
+//                          Maths that is plainly maths (it holds \, ^, _ or {,
+//                          which prices never do) may also have spaces at its
+//                          ends or run over a line break: "$ x^2 $".
 // A $ written as \$ is a plain dollar sign. A $ that is never closed (a reply
 // cut off part-way) stays as written.
 const MATHS = new RegExp([
   String.raw`(?<!\\)\$\$[\s\S]+?(?<!\\)\$\$`,
   String.raw`\\\[[\s\S]+?\\\]`,
   String.raw`\\\([\s\S]+?\\\)`,
-  String.raw`(?<![\\$])\$(?=[^\s$])(?:\\.|[^$\\\n])*?[^\s\\$]\$(?![\d$])`,
+  String.raw`(?<![\\$])\$(?:(?=[^\s$])(?:\\.|[^$\\\n])*?(?:\\.|[^\s\\$])|(?=[^$]*?[\\^_{])(?:\\.|(?!\n\s*\n)[^$\\]){1,400}?)\$(?![\d$])`,
 ].join("|"), "g");
+
+// Display environments a model sometimes writes with no $$ round them
+// ("\begin{aligned} ... \end{aligned}"); KaTeX draws them only in display mode.
+const BARE_ENV = /\\begin\{(align|aligned|equation|gather|gathered|multline|cases|matrix|pmatrix|bmatrix|vmatrix|array)(\*?)\}[\s\S]*?\\end\{\1\2\}/g;
 
 // Models often leave out the space between inline maths and the next word
 // ("$X_{t}$as the sum"), or before it ("the sum$X_{t}$"). Put it back, in the
@@ -28,7 +37,15 @@ export function tidyReply(text) {
   // Code is left exactly as the model wrote it.
   return splitCode(String(text ?? "")).map((part) => (part.code === undefined ? tidyProse(part.prose) : part.raw)).join("");
 }
-function tidyProse(source) {
+function tidyProse(text) {
+  // Bare environments outside any maths get $$ round them.
+  let source = "";
+  let from = 0;
+  for (const m of text.matchAll(MATHS)) {
+    source += text.slice(from, m.index).replace(BARE_ENV, (env) => `$$${env}$$`) + m[0];
+    from = m.index + m[0].length;
+  }
+  source += text.slice(from).replace(BARE_ENV, (env) => `$$${env}$$`);
   return source.replace(MATHS, (maths, at) => {
     const inline = !maths.startsWith("$$") && !maths.startsWith("\\[");
     if (!inline) return maths;

@@ -22,7 +22,8 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
   box.rows = 1;
   box.maxLength = MAX_QUESTION;
   box.dir = "auto";
-  box.placeholder = "Ask a follow-up question";
+  const ASK = "Ask a follow-up question";
+  box.placeholder = ASK;
   box.title = "Enter sends. Shift+Enter starts a new line.";
   box.setAttribute("aria-label", `Ask a follow-up question about “${label}”`);
   const row = document.createElement("div");
@@ -130,6 +131,15 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       row.scrollIntoView({ block: "nearest" });
     },
     hide() { el.hidden = true; },
+    setHint(hint = "") { box.placeholder = hint || ASK; },
+    // Shown ready for a reply without taking the focus (a Socratic answer ends
+    // with a question): hint is what the box asks for, "" for the usual.
+    invite(hint = "") {
+      this.setHint(hint);
+      el.hidden = false;
+      fit();
+      refresh();
+    },
     // The whole saved chat: [{ question, answer }].
     show(chat) {
       stopDrawing();

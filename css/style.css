@@ -930,6 +930,8 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
 dialog h2 + .settings-section { margin-top: 4px; padding-top: 0; border-top: 0; }
 .settings-section + label { margin-top: 0; }
 .settings-section + label.check { margin-top: 0; }
+#teachingStyleOther { margin-top: 6px; }
+#teachingStyleOther[hidden] { display: none; }
 .settings-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .settings-pair input { width: 100%; box-sizing: border-box; }
 @media (max-width: 480px) { .settings-pair { grid-template-columns: 1fr; } }

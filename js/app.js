@@ -6,7 +6,7 @@ import { createThumbs } from "./thumbs.js";
 import { readPages, waitingForLimit, labelled, CannotRead } from "./reading.js";
 import { createDocText } from "./doctext.js";
 import { buildContext } from "./context.js";
-import { buildRequest, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
+import { buildRequest, styleUsed, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
 import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
 import { runCompare, copyText } from "./compare.js";
@@ -21,7 +21,7 @@ import {
 import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
 import {
   initSettings, loadKey, modelChoice, deepChoice, isAutoExplain, readerLevel, currentMode, setMode,
-  chooseModeAfter, confirmDelete, setConfirmDelete, pictureOverPdf, answerLanguage, codeLanguageChoice,
+  chooseModeAfter, confirmDelete, setConfirmDelete, pictureOverPdf, answerLanguage, codeLanguageChoice, teachingStyle,
 } from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -224,7 +224,7 @@ function restoreCard(saved) {
   makeCard(entry, { when: shortDate(note.updatedAt || note.createdAt) });
   if (note.thumb) entry.card.setThumb(note.thumb);
   for (const [mode, a] of Object.entries(note.answers)) {
-    Object.assign(kindOf(entry, mode), { answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", cutOff: !!a.cutOff, provider: a.provider, model: a.model, requestKey: a.requestKey, chat: a.chat || [] });
+    Object.assign(kindOf(entry, mode), { answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", cutOff: !!a.cutOff, style: a.style || "", styleChoice: a.styleChoice || null, provider: a.provider, model: a.model, requestKey: a.requestKey, chat: a.chat || [] });
     showAnswer(entry, mode);
   }
   entry.card.setActions(noteActions(entry)); // the menu lists only kinds without a fold
@@ -244,6 +244,15 @@ function showAnswer(entry, mode) {
   section.setState("done");
   section.setActions(kindActions(entry, mode));
   section.chat.show(k.chat);
+  inviteAnswer(entry, mode);
+}
+
+// A Socratic answer ends with a question: the chat under it waits for the
+// reader's answer, which the model then marks (see styleBlock in prompt.js).
+function inviteAnswer(entry, mode) {
+  const chat = entry.card.section(mode)?.chat;
+  if (kindOf(entry, mode).styleChoice?.id === "socratic") chat?.invite("Your answer to the question, or your own question");
+  else chat?.setHint("");
 }
 
 // Delete one kind's explanation from a note (asked first, like a note). The
@@ -332,7 +341,7 @@ async function persistNote(entry) {
   const answers = {};
   for (const [mode, k] of Object.entries(entry.kinds)) {
     if (!k.answer) continue;
-    answers[mode] = { answer: k.answer, deep: k.deep, deepNote: k.deepNote, provider: k.provider, model: k.model, requestKey: k.requestKey, ...(k.cutOff && { cutOff: true }) };
+    answers[mode] = { answer: k.answer, deep: k.deep, deepNote: k.deepNote, provider: k.provider, model: k.model, requestKey: k.requestKey, ...(k.cutOff && { cutOff: true }), ...(k.style && { style: k.style, styleChoice: k.styleChoice }) };
     if (k.chat.length) answers[mode].chat = k.chat;
   }
   Object.assign(note, { title: entry.title || "", answers, updatedAt: now });
@@ -1053,6 +1062,9 @@ function showRequest(area, lastSent) {
 async function prepare(entry, mode, { title = false, unhelpful = "", chat = null, deep = false, signal, onProgress = () => {} } = {}) {
   const code = kindLang(mode);
   const language = answerLanguage();
+  // A chat goes on in the style its answer was given in, whatever Settings says now.
+  const style = chat ? kindOf(entry, mode).styleChoice || { id: "default", note: "" } : teachingStyle();
+  const styled = styleUsed(mode, style); // "" when no style applies to this kind
   const { selection } = entry;
   const option = modelChoice();
   if (!entry.image) entry.image = takePicture(selection); // a restored note takes it only when asked again
@@ -1105,6 +1117,8 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     unhelpful,
     language,
     chat: !!chat,
+    style: style.id,
+    styleNote: style.note,
   });
   const sent = [
     `${(system.length + user.length).toLocaleString("en")} characters sent`,
@@ -1120,9 +1134,10 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     ...(title ? ["title asked for"] : []),
     ...(unhelpful ? ["try again (earlier answer sent)"] : []),
     ...(code ? [`code in ${code}`] : []),
+    ...(styled ? [`style: ${styled}`] : []),
     ...(language && (chat || mode !== "latex") ? [`written in ${language}`] : []),
   ];
-  return { system, user, parts, stable, image, pageImage, images: read.images, notes: read.notes, context, sent, option };
+  return { system, user, parts, stable, image, pageImage, images: read.images, notes: read.notes, context, sent, option, styled, style };
 }
 
 // The pages of a long box or summary, ready to send, or notes on them.
@@ -1365,7 +1380,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
         section.setActions([{ label: "Stop", run: () => stopJob(job) }]);
       }
     };
-    const { system, user, parts, stable, image, pageImage, images, notes, context, sent } =
+    const { system, user, parts, stable, image, pageImage, images, notes, context, sent, styled, style } =
       await prepare(entry, mode, { title: wantTitle, unhelpful: again ? previous : "", deep, signal: ctrl.signal, onProgress });
     if (ctrl.signal.aborted) return;
     if (reading) {
@@ -1482,7 +1497,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
       card.setTitle(entry.title);
     }
     Object.assign(k, {
-      answer: body, deep, deepNote: deep ? deepNote : "", busy: false, cutOff: !!result.cutOff,
+      answer: body, deep, deepNote: deep ? deepNote : "", busy: false, cutOff: !!result.cutOff, style: styled, styleChoice: styled ? style : null,
       provider: provider.name, model: result.model,
       // "Think harder" keeps the first key, so the same highlight is still recognised as a twin.
       requestKey: deep ? k.requestKey || requestKey : requestKey,
@@ -1515,6 +1530,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
     }
     await persistNote(entry);
     section.setActions(kindActions(entry, mode));
+    inviteAnswer(entry, mode);
     if (!entry.title) nameNote(entry); // the model left out the title line
   } catch (err) {
     if (ctrl.signal.aborted || err?.name === "AbortError") return;

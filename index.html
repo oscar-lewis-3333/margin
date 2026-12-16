@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.16-9";
-    window.MARGIN_FINGERPRINT = "7fe2ce409f537414";
+    window.MARGIN_VERSION = "2026.12.16-15";
+    window.MARGIN_FINGERPRINT = "709471e7bcfe23ae";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -292,6 +292,10 @@
       <label for="readerLevel">Explain it for</label>
       <textarea id="readerLevel" rows="2" autocomplete="off"></textarea>
       <p class="hint">Describe the reader in your own words, for example "a first-year physics student" or "a working statistician".</p>
+      <label for="teachingStyle">Teaching style</label>
+      <select id="teachingStyle"></select>
+      <textarea id="teachingStyleOther" rows="2" maxlength="200" autocomplete="off" aria-label="Describe how you like to be taught" placeholder="For example: short sentences, a friendly tone, an analogy and then the steps" hidden></textarea>
+      <p class="hint">How Intuition, Define the terms and Why is this step true are taught, and follow-up questions about them.</p>
       <div class="settings-pair">
         <div>
           <label for="answerLanguage">Write explanations in</label>
@@ -352,7 +356,7 @@
       <h3>What is sent</h3>
       <p>When you ask for an explanation, <span data-app-name></span> sends the lines you highlighted or boxed, a picture of them (of each page, for a box or Summary over several),
         text from earlier in the same document (so the answer can use its definitions and results), and your
-        "Explain it for" description. The PDF file itself is not uploaded, and nothing is sent until you
+        "Explain it for" description, with your teaching style when you have chosen one. The PDF file itself is not uploaded, and nothing is sent until you
         highlight something (or press Explain, if you have turned automatic explanations off).</p>
       <p>When you ask a follow-up question, the same things are sent again with your question, the explanation
         it is about and that chat so far. They go to the provider chosen at that moment.</p>

@@ -3,12 +3,14 @@
 // and each is handed only to the provider it belongs to.
 import { PROVIDERS, chosenProvider, chooseProvider, getProvider } from "./providers/index.js";
 import { friendlyMessage } from "./providers/errors.js";
-import { DEFAULT_READER, MODES, CODE_LANGUAGES } from "./prompt.js";
+import { DEFAULT_READER, MODES, CODE_LANGUAGES, STYLES, STYLE_NOTE_CHARS } from "./prompt.js";
 import { testing } from "./testing.js";
 import { APP_NAME } from "./name.js";
 
 const AUTO_NAME = "margin.autoExplain";
 const READER_NAME = "margin.readerLevel";
+const STYLE_NAME = "margin.teachingStyle";
+const STYLE_NOTE_NAME = "margin.teachingStyleNote";
 const MODE_NAME = "margin.mode";
 const CHOOSE_NAME = "margin.chooseMode";
 // A new name (it was margin.confirmDelete), so asking is on again for everyone
@@ -67,6 +69,13 @@ export function isAutoExplain() {
 // Who the explanations are written for, in the reader's own words.
 export function readerLevel() {
   return read(READER_NAME) || DEFAULT_READER;
+}
+// How explanations are taught: { id } from STYLES, and for "other" the
+// reader's own description in `note`.
+export function teachingStyle() {
+  const id = read(STYLE_NAME);
+  const style = STYLES.some((s) => s.id === id) ? id : STYLES[0].id;
+  return { id: style, note: style === "other" ? read(STYLE_NOTE_NAME) || "" : "" };
 }
 // Which kind of explanation new highlights get.
 export function currentMode() {
@@ -167,17 +176,41 @@ export function initSettings({ onLanguage = () => {} } = {}) {
 
   // The "Explain it for" box grows to show all of its text.
   const reader = $("readerLevel");
-  const fitReader = () => {
-    reader.style.height = "auto";
-    reader.style.height = reader.scrollHeight + 2 + "px";
+  const fit = (box) => {
+    box.style.height = "auto";
+    box.style.height = box.scrollHeight + 2 + "px";
   };
+  const fitReader = () => fit(reader);
   reader.addEventListener("input", fitReader);
+
+  // Teaching style: a list, and for "Other" a box for the reader's own words,
+  // kept even while another style is chosen, so switching back finds it again.
+  const styleSelect = $("teachingStyle");
+  const styleNote = $("teachingStyleOther");
+  styleNote.maxLength = STYLE_NOTE_CHARS;
+  for (const s of STYLES) styleSelect.add(new Option(s.label, s.id));
+  const showStyle = () => {
+    styleSelect.value = teachingStyle().id;
+    styleNote.value = read(STYLE_NOTE_NAME) || "";
+    styleNote.hidden = styleSelect.value !== "other";
+    if (!styleNote.hidden && dialog.open) fit(styleNote); // measured only once it is on screen
+  };
+  styleSelect.addEventListener("change", () => {
+    write(STYLE_NAME, styleSelect.value === STYLES[0].id ? null : styleSelect.value);
+    showStyle();
+    if (!styleNote.hidden) styleNote.focus();
+  });
+  styleNote.addEventListener("input", () => {
+    write(STYLE_NOTE_NAME, styleNote.value.trim() ? styleNote.value : null);
+    fit(styleNote);
+  });
 
   // focus: "provider" opens with the provider list focused; "switch" with the
   // model list, for a failure that suggests another model; otherwise the key box.
   function open(focus) {
     showProvider();
     $("readerLevel").value = readerLevel();
+    showStyle();
     $("chooseMode").checked = chooseModeAfter();
     $("confirmDelete").checked = confirmDelete();
     $("pictureOverPdf").checked = pictureOverPdf();
@@ -189,6 +222,7 @@ export function initSettings({ onLanguage = () => {} } = {}) {
     $("testing").open = false;
     dialog.showModal();
     fitReader();
+    if (!styleNote.hidden) fit(styleNote);
     (focus === "switch" ? modelSelect : focus === "provider" ? providerSelect : input).focus();
   }
 
