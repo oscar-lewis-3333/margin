@@ -48,9 +48,12 @@ export async function readStream(res, textOf, onText) {
       }
     }
   } catch (err) {
-    if (err?.name === "AbortError" || err instanceof ProviderError) throw err;
-    if (!text) throw new StreamUnreadable(String(err?.message || err));
-    throw new ProviderError("network", "connection lost while reading the reply: " + (err?.message || err));
+    if (err?.name === "AbortError") throw err;
+    if (!(err instanceof ProviderError) && !text) throw new StreamUnreadable(String(err?.message || err));
+    const failure = err instanceof ProviderError ? err : new ProviderError("network", "connection lost while reading the reply: " + (err?.message || err));
+    // What had arrived is kept, so the app can show it marked as cut off.
+    if (text) failure.partial = text;
+    throw failure;
   }
   if (!events) throw new StreamUnreadable("the stream ended without any readable piece");
   return text;

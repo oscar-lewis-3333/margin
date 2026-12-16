@@ -115,7 +115,8 @@ export function splitCode(text) {
 }
 
 function renderProse(target, text, foldSeen) {
-  for (const block of splitParagraphs(text)) {
+  const blocks = splitParagraphs(text);
+  for (const block of blocks) {
     const p = document.createElement("p");
     p.dir = "auto"; // Urdu, Arabic and Hebrew answers read right to left
     let from = 0;
@@ -136,8 +137,10 @@ function renderProse(target, text, foldSeen) {
     }
     if (from < block.length) p.append(plain(block.slice(from)));
     // What the model saw in a picture comes first, folded away: it is there to
-    // check a misreading, not to read (see PICTURE in prompt.js).
-    const seen = foldSeen && !target.childElementCount && block.match(/^(I can see\b|Reading:)/);
+    // check a misreading, not to read (see PICTURE in prompt.js). Only when
+    // something follows it: a model that leaves out the blank line runs the
+    // explanation into the same paragraph, and folding that would hide it all.
+    const seen = foldSeen && blocks.length > 1 && !target.childElementCount && block.match(/^(I can see\b|Reading:)/);
     if (seen) {
       const d = fold(seen[1] === "Reading:" ? "Handwriting as read" : "What I can see", "seen");
       d.append(p);

@@ -44,7 +44,8 @@ _(A short screen recording will go here.)_
 - **Notes you can come back to.** Each highlight or box becomes a note with a
   short name written by the model. Notes fold down to their names; open one
   and each kind of explanation is its own fold, asked the first time you open
-  it and kept afterwards.
+  it and kept afterwards. Deleted something by mistake? Press Undo, or
+  Ctrl+Z (⌘Z on a Mac).
 - **Find your page.** Rest the pointer at the left edge of the PDF (or press
   the small tab there) for thumbnails of every page, and click one to go to it.
 - **Whole documents, handwritten too.** Draw a box across as many pages as

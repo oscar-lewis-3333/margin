@@ -11,9 +11,9 @@ const FASTEST = 12;       // screenfuls a second, for long documents
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-// onBox({ parts: [{ page, region }], text }): a part for each page the box
-// covers, its region as fractions of that page. text is the selectable text
-// inside a box on one page; for several, most are not drawn, so it is null.
+// onBox({ parts: [{ page, region }] }): a part for each page the box covers,
+// its region as fractions of that page. The app reads the text inside from
+// the PDF itself, as most of a long box's pages are not drawn.
 export function createBoxSelect(container, { onBox, onChange }) {
   let active = false;
   let drag = null;
@@ -99,8 +99,6 @@ export function createBoxSelect(container, { onBox, onChange }) {
       // A page wholly inside counts however small it is when zoomed out.
       if (width < MIN_SIDE || height < Math.min(MIN_SIDE, box.height - 1)) continue;
       parts.push({
-        el,
-        seen: { left, top, width, height },
         page: Number(el.dataset.pageNumber),
         region: {
           x: (left - box.left) / box.width,
@@ -112,21 +110,6 @@ export function createBoxSelect(container, { onBox, onChange }) {
     }
     return parts;
   }
-  // Selectable text whose centre is inside the box (may be empty on a scan).
-  function textUnder({ el, seen }) {
-    return Array.from(el.querySelectorAll(".textLayer span"))
-      .filter((span) => {
-        const r = span.getBoundingClientRect();
-        const cx = r.left + r.width / 2;
-        const cy = r.top + r.height / 2;
-        return r.width > 0 && cx >= seen.left && cx <= seen.left + seen.width && cy >= seen.top && cy <= seen.top + seen.height;
-      })
-      .map((span) => span.textContent)
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
   container.addEventListener("pointerdown", (e) => {
     if (!active || drag || e.button !== 0 || e.target.closest?.(".note-mark")) return;
     const seen = view();
@@ -158,10 +141,7 @@ export function createBoxSelect(container, { onBox, onChange }) {
     if (s.right - s.left < MIN_SIDE || s.bottom - s.top < MIN_SIDE) return;
     const parts = partsOf(s);
     if (!parts.length) return;
-    onBox({
-      parts: parts.map(({ page, region }) => ({ page, region })),
-      text: parts.length === 1 && parts[0].el.querySelector(".textLayer:not([hidden])") ? textUnder(parts[0]) : null,
-    });
+    onBox({ parts });
   });
   container.addEventListener("pointercancel", cancel);
   document.addEventListener("keydown", (e) => {

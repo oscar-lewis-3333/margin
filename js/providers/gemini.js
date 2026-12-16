@@ -36,8 +36,15 @@ const DEEP_FALLBACK = { model: "gemini-3.6-flash", thinkingLevel: "LOW" };
 function classify(httpStatus, error) {
   const reasons = (error?.details || []).map((d) => d.reason).filter(Boolean);
   const detail = `${httpStatus} ${error?.status || ""}: ${error?.message || "no message"}`;
-  if (reasons.includes("API_KEY_INVALID") || httpStatus === 401 || httpStatus === 403) {
+  const message = error?.message || "";
+  // A wrong key, or one Google has blocked as leaked: a new key is the fix.
+  if (reasons.includes("API_KEY_INVALID") || httpStatus === 401 || /leaked/i.test(message)) {
     return new ProviderError("key", detail);
+  }
+  // Any other 403 is the key being refused this use (restricted to other sites
+  // or APIs, the API not switched on for its project), as is an unsupported region.
+  if (httpStatus === 403 || /location is not supported/i.test(message)) {
+    return new ProviderError("access", detail);
   }
   if (httpStatus === 429) {
     // Google names the limit that was hit inside the error; a per-day one will not clear in a minute.
@@ -113,7 +120,7 @@ async function explain({ system, user, turns = [], image, pageImage, images = []
   if (!text.trim()) {
     throw new ProviderError(BLOCKED.includes(state.finishReason) ? "blocked" : "empty", `finishReason ${state.finishReason}`);
   }
-  return { text: text.trim(), ...info };
+  return { text: text.trim(), ...info, cutOff: state.finishReason === "MAX_TOKENS" };
 }
 
 export const gemini = {

@@ -3,6 +3,8 @@
 // ?mock=key, ?mock=rate, ?mock=busy, ?mock=network, ?mock=blocked or ?mock=empty.
 // ?mock=slow makes the fast answer take several seconds (to test cancelling).
 // ?mock=stuck makes "Think harder" never start (to test the switch to the fallback).
+// ?mock=cutoff loses the connection half-way through each answer; ?mock=long
+// stops each answer at its length limit (both to test "Answer cut off").
 import { ProviderError } from "./errors.js";
 import { gemini } from "./gemini.js";
 
@@ -38,6 +40,8 @@ export function createMock(mode) {
   const failure = FAILURES.includes(mode) ? mode : null;
   const slow = mode === "slow";
   const stuck = mode === "stuck";
+  const cutoff = mode === "cutoff";
+  const long = mode === "long";
   return {
     id: "mock",
     name: "Practice mode",
@@ -89,7 +93,7 @@ export function createMock(mode) {
       const task = (system.match(/Teach them ([^.]*)\./) || [])[1] || "";
       const start = lines.length > 70 ? lines.slice(0, 70) + "…" : lines;
       const latex = /as LaTeX source/.test(system);
-      const seeing = /begin "I can see"/.test(system)
+      const seeing = /begins? "I can see"/.test(system)
         ? "I can see a sample description of the boxed picture: a real answer would name the axes, curves, labels and anything too faint to read, or give a Reading: of handwriting with [unreadable] where unsure.\n\n"
         : "";
       let reply =
@@ -121,13 +125,23 @@ export function createMock(mode) {
           `Sent along: ${turns.length} chat messages and ${earlier.length} characters of earlier text.`;
       }
       // Arrive a few words at a time, as a real streamed reply does.
-      const pieces = reply.match(/\S+\s*/g) || [];
+      let pieces = reply.match(/\S+\s*/g) || [];
+      if (cutoff || long) pieces = pieces.slice(0, Math.ceil(pieces.length / 2));
+      let sent = "";
       for (let i = 0; i < pieces.length; i += 3) {
         await wait(30, signal);
-        onText?.(pieces.slice(i, i + 3).join(""));
+        const delta = pieces.slice(i, i + 3).join("");
+        sent += delta;
+        onText?.(delta);
+      }
+      if (cutoff) {
+        const err = new ProviderError("network", "mock failure: connection lost while reading the reply");
+        err.partial = sent;
+        throw err;
       }
       return {
-        text: reply,
+        cutOff: long,
+        text: long ? sent.trim() : reply,
         model: deep === "fallback" ? "practice-fallback" : deep ? (deepVariant === "deep-quick" ? "practice-deep-quick" : "practice-deep") : "practice-fast" + (variant ? ` (${variant})` : ""),
         thinking: deep ? "LOW" : (/minimal/.test(variant || "lite-low") ? "MINIMAL" : "LOW"),
         streamed: true,

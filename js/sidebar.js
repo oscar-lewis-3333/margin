@@ -25,7 +25,9 @@ function makeButton(label, run, primary = false) {
 }
 
 // Each code block in an answer gets its own Copy button. LaTeX source is
-// folded away, so its button sits on the fold's title, usable while closed.
+// folded away, so its button sits level with the fold's title, usable while
+// closed. Beside the title, not in it: a button inside <summary> is invalid
+// and confuses screen readers and the keyboard.
 function addCopyButtons(body) {
   for (const pre of body.querySelectorAll("pre.code-block")) {
     const code = pre.querySelector("code").textContent;
@@ -36,8 +38,11 @@ function addCopyButtons(body) {
       setTimeout(() => { b.textContent = label; }, 2000);
     });
     if (fold) {
-      b.addEventListener("click", (e) => e.preventDefault()); // copy without opening the fold
-      fold.querySelector("summary").append(b);
+      b.classList.add("latex-copy");
+      const row = document.createElement("div");
+      row.className = "latex-source-row";
+      fold.replaceWith(row);
+      row.append(fold, b);
       continue;
     }
     b.classList.add("code-copy");
@@ -454,14 +459,28 @@ export function createSidebar() {
   // action: optional { label, run } shown as a button in the note (e.g. Undo).
   const noticeEl = $("notice");
   const noticeAction = $("noticeAction");
+  const mac = /Mac|iPhone|iPad/.test(navigator.userAgentData?.platform || navigator.platform || "");
+  let undo = null; // the Undo on show, which Ctrl+Z (⌘Z on a Mac) also runs
   function notice(text, action = null) {
     noticeEl.querySelector("p").textContent = text;
     noticeEl.hidden = !text;
     noticeAction.hidden = !action;
     noticeAction.textContent = action ? action.label : "";
     noticeAction.onclick = action ? () => { notice(""); action.run(); } : null;
+    undo = action?.label === "Undo" ? noticeAction.onclick : null;
+    noticeAction.title = undo ? `Undo (${mac ? "⌘Z" : "Ctrl+Z"})` : "";
+    if (undo) noticeAction.setAttribute("aria-keyshortcuts", mac ? "Meta+Z" : "Control+Z");
+    else noticeAction.removeAttribute("aria-keyshortcuts");
   }
   $("noticeClose").addEventListener("click", () => notice(""));
+  document.addEventListener("keydown", (e) => {
+    if (!undo || e.key.toLowerCase() !== "z" || e.shiftKey || e.altKey || !(mac ? e.metaKey : e.ctrlKey)) return;
+    // Typing (a question, a note's name, a key in Settings) keeps the browser's own undo.
+    const t = e.target;
+    if (t.isContentEditable || t.closest?.("input, textarea, select") || document.querySelector("dialog[open]")) return;
+    e.preventDefault();
+    undo();
+  });
 
   // Remove every card (another document was opened).
   function clearCards() {

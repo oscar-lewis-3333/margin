@@ -57,7 +57,11 @@ export async function chatExplain({ url, headers, body, system, user, turns = []
       const delta = choice?.delta?.content;
       return typeof delta === "string" ? delta : "";
     }, onText);
-    if (failure && !text) throw await classify(Number(failure.code) || 500, failure, null);
+    if (failure) {
+      const err = await classify(Number(failure.code) || 500, failure, null);
+      if (text) err.partial = text; // shown marked as cut off, not as a whole answer
+      throw err;
+    }
   } catch (err) {
     if (!(err instanceof StreamUnreadable)) throw err;
     info.streamed = false;
@@ -75,7 +79,8 @@ export async function chatExplain({ url, headers, body, system, user, turns = []
     const kind = state.finish === "content_filter" ? "blocked" : "empty";
     throw new ProviderError(kind, `finish_reason ${state.finish}` + (state.finish === "length" ? " (the reply was cut off before any answer)" : ""));
   }
-  return { text: text.trim(), ...info };
+  // The reply reached its length limit before it finished.
+  return { text: text.trim(), ...info, cutOff: state.finish === "length" };
 }
 
 // "status type/code: message", for the Technical details line.

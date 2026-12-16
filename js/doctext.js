@@ -86,14 +86,22 @@ export function createDocText(viewer) {
     loaded = n;
   }
 
-  // Read every page in order, without blocking the page.
-  const whenAll = (async () => {
-    for (let n = 1; n <= total && !stopped; n++) {
-      addPage(n, await viewer.getPageLines(n));
-      waiters = waiters.filter((w) => (w.page <= loaded ? (w.resolve(), false) : true));
-    }
+  const release = () => {
     for (const w of waiters) w.resolve();
     waiters = [];
+  };
+  // Read every page in order, without blocking the page. A page whose text
+  // cannot be read counts as empty: a request waiting on later pages must
+  // never wait for ever, since requests run one at a time.
+  const whenAll = (async () => {
+    for (let n = 1; n <= total && !stopped; n++) {
+      let pageLines = [];
+      try { pageLines = await viewer.getPageLines(n); } catch { /* damaged page, or the document was closed */ }
+      if (stopped) break;
+      addPage(n, pageLines);
+      waiters = waiters.filter((w) => (w.page <= loaded ? (w.resolve(), false) : true));
+    }
+    release();
   })();
 
   function ensureThrough(page) {
@@ -214,6 +222,7 @@ export function createDocText(viewer) {
     pageEnd: (page) => pageOffsets[page + 1],
     slice: (start, end) => full.slice(start, end),
     length: () => full.length,
-    stop() { stopped = true; },
+    // Another document was opened: nothing waits on this one any longer.
+    stop() { stopped = true; release(); },
   };
 }

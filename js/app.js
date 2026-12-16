@@ -77,7 +77,8 @@ const viewer = createViewer(container, {
 let doc = { id: null, name: "" }; // the open document
 const entries = new Map();          // note id -> the card's entry
 let era = 0;                        // counts "Delete all": what began in an earlier era saves and sends nothing
-const forgotten = (entry) => entry.era !== era;
+// Its work began before "Delete all", or another PDF has been opened since: it saves and shows nothing.
+const forgotten = (entry) => entry.era !== era || entry.doc !== doc;
 const markers = createMarkers(container, {
   onOpen: (id) => entries.get(id)?.card.reveal(),
   onDelete: (id, button) => {
@@ -191,6 +192,7 @@ function orderOf(selection) {
 function makeCard(entry, { when, open = false } = {}) {
   const { selection } = entry;
   entry.era = era;
+  entry.doc = doc;
   const card = sidebar.addNote({
     quote: quoteOf(selection),
     title: entry.title,
@@ -222,7 +224,7 @@ function restoreCard(saved) {
   makeCard(entry, { when: shortDate(note.updatedAt || note.createdAt) });
   if (note.thumb) entry.card.setThumb(note.thumb);
   for (const [mode, a] of Object.entries(note.answers)) {
-    Object.assign(kindOf(entry, mode), { answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", provider: a.provider, model: a.model, requestKey: a.requestKey, chat: a.chat || [] });
+    Object.assign(kindOf(entry, mode), { answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", cutOff: !!a.cutOff, provider: a.provider, model: a.model, requestKey: a.requestKey, chat: a.chat || [] });
     showAnswer(entry, mode);
   }
   entry.card.setActions(noteActions(entry)); // the menu lists only kinds without a fold
@@ -237,7 +239,7 @@ function showAnswer(entry, mode) {
   if (!section) return;
   section.setLabel(labelOf(entry, mode));
   section.setText(k.answer);
-  section.setStatus(k.deepNote);
+  section.setStatus(statusOf(k));
   section.setTiming("");
   section.setState("done");
   section.setActions(kindActions(entry, mode));
@@ -330,11 +332,11 @@ async function persistNote(entry) {
   const answers = {};
   for (const [mode, k] of Object.entries(entry.kinds)) {
     if (!k.answer) continue;
-    answers[mode] = { answer: k.answer, deep: k.deep, deepNote: k.deepNote, provider: k.provider, model: k.model, requestKey: k.requestKey };
+    answers[mode] = { answer: k.answer, deep: k.deep, deepNote: k.deepNote, provider: k.provider, model: k.model, requestKey: k.requestKey, ...(k.cutOff && { cutOff: true }) };
     if (k.chat.length) answers[mode].chat = k.chat;
   }
   Object.assign(note, { title: entry.title || "", answers, updatedAt: now });
-  if (forgotten(entry)) return; // everything was deleted while the thumbnail was made
+  if (forgotten(entry)) return; // everything was deleted, or another PDF opened, while the thumbnail was made
   try {
     await saveNote(note);
   } catch {
@@ -354,6 +356,12 @@ async function persistNote(entry) {
 
 async function removeNote(entry) {
   const note = entry.note;
+  // Never saved (this browser refused): nothing to delete from storage or to undo.
+  if (!note) {
+    discardNote(entry);
+    sidebar.notice("Note removed.");
+    return;
+  }
   const began = era;
   dropJobs(entry); // an answer arriving later would save it again
   entry.card.remove();
@@ -657,32 +665,31 @@ const boxSelect = createBoxSelect(container, {
   onChange: (on) => $("boxToggle").setAttribute("aria-pressed", String(on)),
   onBox,
 });
-async function onBox({ parts, text }) {
+async function onBox({ parts }) {
   lastKey = null;
   const mine = doc;
   const began = era;
-  let found = [{ ...parts[0], text }];
-  if (text === null) {
-    try {
-      found = [];
-      for (const part of parts) {
-        found.push({ ...part, text: await viewer.textIn(part.page, part.region) });
-        if (doc !== mine || began !== era) return;
-      }
-      // A box that only strays into a neighbour's empty margin is not on that page.
-      for (const end of [0, -1]) {
-        while (found.length > 1) {
-          const part = found.at(end);
-          if (part.text || !(await viewer.isBlank(part.page, part.region))) break;
-          found.splice(end, 1);
-        }
-      }
-    } catch {
-      if (doc === mine) sidebar.notice("The pages in that box couldn't be read. Try drawing it again.");
-      return;
+  // The text inside, read from the PDF as it extracts it (the same for a box
+  // on one page or many), so words and formulas keep their own spacing.
+  const found = [];
+  try {
+    for (const part of parts) {
+      found.push({ ...part, text: await viewer.textIn(part.page, part.region) });
+      if (doc !== mine || began !== era) return;
     }
-    if (doc !== mine || began !== era) return;
+    // A box that only strays into a neighbour's empty margin is not on that page.
+    for (const end of [0, -1]) {
+      while (found.length > 1) {
+        const part = found.at(end);
+        if (part.text || !(await viewer.isBlank(part.page, part.region))) break;
+        found.splice(end, 1);
+      }
+    }
+  } catch {
+    if (doc === mine) sidebar.notice("The pages in that box couldn't be read. Try drawing it again.");
+    return;
   }
+  if (doc !== mine || began !== era) return;
   const { page, region } = found[0];
   handle({
     text: found.map((part) => part.text).filter(Boolean).join(" "),
@@ -969,6 +976,11 @@ function dropJobs(entry = null, mode = null) {
   }
 }
 
+// Not when "Think harder" cannot read pictures and a box on one page has no
+// text: it would get nothing to explain (a box over several pages is read in parts first).
+const canThinkHarder = ({ selection }) =>
+  getProvider().deepImage !== false || !!selection.text || selection.parts?.length > 1;
+
 // The buttons under one kind's answer.
 function kindActions(entry, mode) {
   const k = kindOf(entry, mode);
@@ -976,8 +988,9 @@ function kindActions(entry, mode) {
   // A chat follows from this exact answer, so the answer is replaced only when there is no chat.
   const replaceable = k.answer && !k.chat.length && !k.chatJob;
   if (replaceable) list.push({ label: "Ask a follow-up", run: () => entry.card.section(mode).chat.open() });
-  if (replaceable) list.push({ label: "Try again", run: () => ask(entry, mode, false, { again: true }) });
-  if (!k.deep && replaceable) list.push({ label: "Think harder (slower)", run: () => ask(entry, mode, true) });
+  // After a cut-off answer, the same request again (it was not saved), not "do better than this".
+  if (replaceable) list.push({ label: "Try again", run: () => ask(entry, mode, !!(k.cutOff && k.deep), { again: !k.cutOff }) });
+  if (!k.deep && replaceable && canThinkHarder(entry)) list.push({ label: "Think harder (slower)", run: () => ask(entry, mode, true) });
   if (k.answer) list.push({ label: "Delete explanation", run: (button) => deleteKind(entry, mode, button) });
   // The same check in another language, as a fold of its own beside this one.
   const others = kindLang(mode) && k.answer
@@ -1048,7 +1061,9 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
   const spread = selection.parts?.length > 1 && (selection.box || mode === "summary");
   // A summary never goes by a picture of only the first of its pages.
   const firstOnly = mode === "summary" && !selection.box && selection.lastPage > selection.firstPage && selection.parts?.length !== 1;
-  const image = option.image === false || spread || firstOnly ? null : await entry.image;
+  // The model that answers must see the picture, or the request must not say there is one.
+  const blind = option.image === false || (deep && getProvider().deepImage === false);
+  const image = blind || spread || firstOnly ? null : await entry.image;
   const converting = mode === "latex" && !chat; // a transcription needs no surrounding text
   const read = spread ? await readSpread(entry, { option, deep, oneGo: converting, signal, onProgress }) : { images: [] };
   const budgets = [testing.budget(), option.contextChars, summarising && SUMMARY_CONTEXT_CHARS].filter(Boolean);
@@ -1208,6 +1223,18 @@ async function compare(entry, mode) {
 const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
 const hasAnswer = (entry) => Object.values(entry.kinds).some((k) => k.answer);
 
+// A reply that broke off part-way (connection lost, an error mid-reply, or its
+// length limit) is shown as far as it got, marked as cut off, rather than lost.
+// It is never kept in saved answers, so asking again really asks again.
+const CUT_OFF = "Answer cut off before it finished. Try again for a complete one";
+const CHAT_CUT_OFF = "[Reply cut off before it finished.]";
+const keepPartial = (signal) => (err) => {
+  if (err?.partial?.trim() && !signal.aborted) return { text: err.partial, cutOff: true };
+  throw err;
+};
+// The line under an answer: which model gave a deeper one, and whether it was cut off.
+const statusOf = (k) => [k.deepNote, k.cutOff ? CUT_OFF : ""].filter(Boolean).join(". ");
+
 // One kind of explanation for a note. deep = false: the fast model.
 // deep = true: "Think harder" on a kind that already has an answer.
 // again: "Try again", which shows the model the answer it is replacing.
@@ -1226,7 +1253,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
   section.chat.hide(); // no questions about an answer while it is being replaced
 
   const restore = () => {
-    section.setStatus(k.deep ? k.deepNote : "");
+    section.setStatus(statusOf(k));
     section.setActions(kindActions(entry, mode));
     section.setState(previous ? "done" : "empty");
     if (previous) section.setText(previous);
@@ -1268,6 +1295,16 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
       `The model in use (${option.label}) cannot read pictures, so it cannot explain a boxed region with no text. ` +
       "Choose a model that reads pictures, or another provider, in Settings.", "",
       [{ ...switchProvider, primary: true }, { ...retry, primary: false }],
+    );
+    return;
+  }
+  // A box over several pages is read in parts first by the ordinary model, so
+  // "Think harder" can answer from those notes; one picture on its own cannot be.
+  if (deep && !canThinkHarder(entry)) {
+    failed(
+      `“Think harder” with ${provider.name} cannot read pictures, so it cannot explain a boxed region with no text. ` +
+      "Choose another provider in Settings for a deeper answer.", "",
+      [{ ...switchProvider, primary: true }],
     );
     return;
   }
@@ -1366,7 +1403,8 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
       section.setText(body); // the first words replace "Thinking" or the old answer
     };
     const send = (level, signal) =>
-      provider.explain({ system, user, parts, stable, image, pageImage, images, key, deep: level, variant: option.id, deepVariant: deepModel.id, signal, onText });
+      provider.explain({ system, user, parts, stable, image, pageImage, images, key, deep: level, variant: option.id, deepVariant: deepModel.id, signal, onText })
+        .catch(keepPartial(signal));
 
     const explainOnce = (level, signal) => (notes
       ? waitingForLimit(() => send(level, signal), signal, () => onProgress(`${provider.name}'s limit for this minute is reached. Waiting, then answering from the pages read`))
@@ -1444,14 +1482,14 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
       card.setTitle(entry.title);
     }
     Object.assign(k, {
-      answer: body, deep, deepNote: deep ? deepNote : "", busy: false,
+      answer: body, deep, deepNote: deep ? deepNote : "", busy: false, cutOff: !!result.cutOff,
       provider: provider.name, model: result.model,
       // "Think harder" keeps the first key, so the same highlight is still recognised as a twin.
       requestKey: deep ? k.requestKey || requestKey : requestKey,
     });
     section.setLabel(labelOf(entry, mode));
     section.setText(body);
-    section.setStatus(k.deepNote);
+    section.setStatus(statusOf(k));
     section.setState("done");
     if (testing.showTiming()) {
       section.setTiming([
@@ -1465,13 +1503,14 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
           ? `not streamed (fallback: ${result.fallbackReason || "stream unreadable"})`
           : "streamed",
         `thinking retry: ${result.thinkingRetry ? "yes" : "no"}`,
+        ...(result.cutOff ? ["cut off"] : []),
         ...(result.cache ? [result.cache] : []),
         ...sent,
         deep ? "think harder" : `model choice: ${option.id}`,
         `app ${window.MARGIN_VERSION || "version unknown"}`,
       ].join(" · "));
     }
-    if (requestKey && !saved) {
+    if (requestKey && !saved && !result.cutOff) {
       saveAnswer(requestKey, { text: raw, model: result.model, thinking: result.thinking, provider: provider.id, deepNote: k.deepNote }).catch(() => {});
     }
     await persistNote(entry);
@@ -1588,10 +1627,11 @@ async function askFollowUp(entry, mode, question) {
         firstAt ??= performance.now();
         view.setText(streamed);
       },
-    });
+    }).catch(keepPartial(ctrl.signal));
     if (gone()) return;
-    const answer = tidyReply(result?.text).trim();
-    if (!answer) throw new Error("the provider returned no text");
+    const reply = tidyReply(result?.text).trim();
+    if (!reply) throw new Error("the provider returned no text");
+    const answer = result.cutOff ? reply + "\n\n" + CHAT_CUT_OFF : reply;
     const done = performance.now();
 
     k.chat = [...k.chat, { question, answer, provider: provider.name, model: result.model }];
@@ -1604,12 +1644,13 @@ async function askFollowUp(entry, mode, question) {
         `full answer ${seconds(done - started)}`,
         provider.name,
         result.model ?? "model not reported",
+        ...(result.cutOff ? ["cut off"] : []),
         ...(result.cache ? [result.cache] : []),
         ...sent,
       ].join(" · "));
     }
     view.setActions(sentAction());
-    if (requestKey && !saved) {
+    if (requestKey && !saved && !result.cutOff) {
       saveAnswer(requestKey, { text: result.text, model: result.model, thinking: result.thinking, provider: provider.id }).catch(() => {});
     }
     await persistNote(entry);

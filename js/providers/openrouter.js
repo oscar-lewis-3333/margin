@@ -54,6 +54,15 @@ async function classify(status, error, res, key, signal) {
   const detail = detailOf(status, error);
   const message = error?.message || "";
   if (status === 401) return new ProviderError("key", detail);
+  // Before the credit check: a daily-limit message can mention buying credits.
+  if (status === 429) {
+    // The key report says whether the day's free requests are gone.
+    try {
+      const left = (await keyReport(key, signal)).free_model_daily_requests?.remaining;
+      if (left === 0) return new ProviderError("cap", detail + " (free requests left today: 0)");
+    } catch { /* fall through to the per-minute message */ }
+    return new ProviderError(/per day|daily/i.test(message) ? "cap" : "rate", detail);
+  }
   // No credit, or a key whose own spending limit is used up. This is about
   // money, not about the text that was sent.
   if (status === 402 || /key limit|credit|budget|spend|payment|\$\d/i.test(message)) return new ProviderError("credit", detail);
@@ -64,14 +73,6 @@ async function classify(status, error, res, key, signal) {
   if (status === 404 && /no endpoints|data policy|privacy/i.test(message)) return new ProviderError("privacy", detail);
   if (status === 404) return new ProviderError("model", detail);
   if (status === 413) return new ProviderError("toolarge", detail);
-  if (status === 429) {
-    // The key report says whether the day's free requests are gone.
-    try {
-      const left = (await keyReport(key, signal)).free_model_daily_requests?.remaining;
-      if (left === 0) return new ProviderError("cap", detail + " (free requests left today: 0)");
-    } catch { /* fall through to the per-minute message */ }
-    return new ProviderError(/per day|daily/i.test(message) ? "cap" : "rate", detail);
-  }
   if (status === 408 || status >= 500) return new ProviderError("busy", detail);
   return new ProviderError("unknown", detail);
 }

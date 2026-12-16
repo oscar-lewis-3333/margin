@@ -28,7 +28,9 @@
 //                     ending with the question to answer; pictures stay with `user`
 //                     pageImage (optional): the whole page, sent after image
 //                     images (optional): a picture for each of several pages, sent last
-//                     -> { text, model, thinking, streamed, thinkingRetry, fallbackReason, cache }
+//                     -> { text, model, thinking, streamed, thinkingRetry, fallbackReason, cache, cutOff }
+//                     cutOff: the reply hit its length limit before it finished.
+//                     A failure after some text arrived carries it as err.partial.
 //                     parts joined are `user`; the first `stable` parts are
 //                     unchanged from one request to the next (for caching)
 //                     variant is a models[].id, deepVariant a deepModels[].id; onText(delta) is called as text arrives;

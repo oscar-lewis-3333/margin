@@ -459,7 +459,8 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .latex-block { margin: 0 0 8px; }
 .latex-preview { overflow-x: auto; }
 .card-body details.latex-source summary { cursor: pointer; }
-.card-body details.latex-source summary .btn { height: 24px; margin-left: 10px; font-size: 12.5px; vertical-align: middle; }
+.card-body .latex-source-row { position: relative; }
+.card-body .latex-copy { position: absolute; top: -2px; right: 0; height: 24px; font-size: 12.5px; }
 .card-body details.latex-source pre.code-block { padding-top: 10px; margin-top: 6px; color: var(--ink); }
 /* Python code in a "Test it in Python" answer */
 .card-body .code-wrap { position: relative; margin: 0 0 8px; }

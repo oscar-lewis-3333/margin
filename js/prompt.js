@@ -142,16 +142,21 @@ const inLanguage = (language) =>
   "asked for, whatever language the lines are in. Keep formulas, LaTeX, code " +
   `and the names of numbered results as they are; comments in code may be in ${language}.`;
 
-// Added for a drawn box: the picture may not be printed text at all. The
-// model says what it sees (a diagram) or what it reads (handwriting) before
+// Added for a drawn box. Most boxes are drawn over ordinary printed text,
+// because a box is easier than highlighting, so that case is answered exactly
+// like a highlight, with no remark about the picture. Only a diagram or
+// handwriting gets its own rule: the model says what it sees or reads before
 // explaining, so the reader can tell a misreading from a wrong explanation,
 // and it never explains handwriting it has guessed at.
 const PICTURE =
   "The lines were marked by drawing a box on the page, and the attached " +
-  "image shows that region. First decide what the image holds, then follow " +
-  "the matching rule. These rules come before the ones above, including where " +
-  "to begin.\n" +
-  "- Printed text or formulas: follow the rules above as they are.\n" +
+  "image shows that region. Readers usually draw a box over ordinary printed " +
+  "text simply because it is quicker than highlighting.\n" +
+  "- Printed text or formulas (the usual case): reply exactly as the rules " +
+  "above say, as if the lines had been highlighted. Do not describe the " +
+  "image, say what kind of image it is, or mention the box.\n" +
+  "Only for the cases below, these rules come before the ones above, " +
+  "including where to begin.\n" +
   "- A diagram, plot, graph, sketch, figure or path: first write a short " +
   'paragraph that begins "I can see" and lists what is drawn, tersely: the ' +
   "axes and labels, curves, shapes, arrows, points and marked values. Say " +
@@ -177,6 +182,8 @@ const PICTURE =
   "explain it, say so in one sentence, suggest drawing a smaller box around " +
   "fewer lines for a sharper picture, and stop.\n" +
   "- A mix: apply each rule to its own part.\n" +
+  "Never say which of these cases applies, or that you are choosing between " +
+  "them: give only the reply that case calls for.\n" +
   "The description or reading does not count towards the length limit.";
 
 // Not an explanation: a transcription to copy, so none of the teaching rules apply.
