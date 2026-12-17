@@ -632,17 +632,29 @@ Part 7 (2026-12-16)
      with its own short prompt (no picture, explanation or title rules, and
      not told it is hidden): its whole reply is the worked solution, never
      shown while hints remain, stored with the note and sent with every hint.
+     If the lines hold nothing to solve, that hidden reply is the marker
+     NO_PROBLEM instead, and the app says so and gives no hints.
      Then the first hint, written from it. Each is saved in the answer cache
-     on its own; "Try again" solves afresh. The ladder has five rungs:
-     bearings, strategy, first move, key step, fill in. The app keeps the
-     count: "Next hint (N of 5)", or a typed "another hint", climbs one rung;
-     anything else typed ("Tell me what you tried") is checked or answered on
-     the same rung. The model is never shown a number or the word "rung": it is told in
+     on its own; "Try again" solves afresh, but after a failure it reuses the
+     solution that attempt had worked out. The ladder has five rungs:
+     bearings (no method named), strategy, first move, key step, fill in. The
+     app keeps the count: "Next hint (N of 5)", or a typed message whose last
+     clause is only a request for one ("hint please"; strict, since a false
+     match gives a hint away), climbs one rung; anything else typed ("Tell me
+     what you tried") is checked or answered on the same rung. A hint after
+     the first that is cut off is shown but not counted. The model is never
+     shown a number or the word "rung": it is told in
      words what the next hint should say and what earlier ones covered (told
      "give rung 3", models began replies "Rung 3:" whatever the rules said).
-     A stray `[[hint N]]`, or a leading "Rung 3:" or "Hint 2 of 5.", is not shown. "Show the
+     A stray `[[hint N]]`, or a leading "Rung 3:" or "Hint 2 of 5.", is not
+     shown ("Step 2" is: it is part of the maths). "Show the
      full solution" replaces the button after rung 5 and shows the stored
-     solution in the chat without a request; clearing the chat keeps it, and
+     solution in the chat without a request, as does typing a request for it
+     ("show me the solution") then, or the model gives it in full if the
+     wording was not recognised; once it is shown the tutor is told
+     it has been seen. "What was sent" leaves it out until then, and Hints
+     has no "Compare models". Clearing the chat keeps it (with only it left,
+     "Try again" is offered, and replaces it once the new hint arrives), and
      the export includes it. Skeleton only. Later: marking a correct route of
      the reader's own that differs from the stored one, typed or pictured
      working, attaching lecture notes, styles for hints, the name.

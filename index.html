@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.17-2";
-    window.MARGIN_FINGERPRINT = "8c7ab600be9165ef";
+    window.MARGIN_VERSION = "2026.12.17-4";
+    window.MARGIN_FINGERPRINT = "5ec95af0b89c66ad";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -326,7 +326,7 @@
       <details id="testing" class="testing">
         <summary>Testing (for development)</summary>
         <p class="hint">These are for checking speed and answer quality. Ordinary use does not need them.</p>
-        <label class="check"><input id="testTiming" type="checkbox"> Show timing on cards (adds a Compare models button to new cards, for the chosen provider's models)</label>
+        <label class="check"><input id="testTiming" type="checkbox"> Show timing on cards (also adds What was sent until the page is reloaded, and Compare models except for Hints)</label>
         <label class="check"><input id="testPicture" type="checkbox"> Send picture</label>
         <label class="check"><input id="testEarlier" type="checkbox"> Send earlier text</label>
       </details>

@@ -75,6 +75,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
   }
 
   let count = 0;      // exchanges finished
+  let clearable = 0;  // of those, what Clear chat would take (not a revealed solution)
   let current = null; // the exchange being answered: { question, exchange, reply }
   let latest = "";
   let frame = 0;
@@ -87,7 +88,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     stopButton.hidden = !current;
     // Not with a button for what comes next (Hints): hiding the chat would take that too.
     cancelButton.hidden = !!current || count > 0 || next.childElementCount > 0;
-    clearButton.hidden = !!current || !count;
+    clearButton.hidden = !!current || !clearable;
     extra.hidden = !!current;
     next.hidden = !!current || !next.childElementCount;
   }
@@ -182,6 +183,12 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       row.scrollIntoView({ block: "nearest" });
     },
     hide() { el.hidden = true; },
+    // What was typed has been acted on without a request.
+    clearBox() {
+      box.value = "";
+      fit();
+      refresh();
+    },
     setHint(hint = "") { box.placeholder = hint || ASK; },
     // Shown ready for a reply without taking the focus (a Socratic answer ends
     // with a question): hint is what the box asks for, "" for the usual.
@@ -194,12 +201,17 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     // The whole saved chat: [{ question, answer }].
     show(chat) {
       stopDrawing();
-      current = null;
+      const live = current; // an Undo can redraw the chat while a reply is on its way
       items.length = 0;
       foldFrom = null;
       log.textContent = "";
       for (const { question, answer, caption } of chat) draw(addExchange(question, caption).reply, answer);
+      if (live) {
+        log.append(live.exchange);
+        items.push(live.item);
+      }
       count = chat.length;
+      clearable = chat.filter((x) => !x.revealed).length;
       if (count) el.hidden = false;
       problem.textContent = "";
       timing.hidden = true;
@@ -207,15 +219,16 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       extra.textContent = "";
       refresh();
     },
-    start(question, waiting) {
+    // typed: it came from the box, not from a button, which leaves any draft there.
+    start(question, waiting, { typed = true } = {}) {
       problem.textContent = "";
       timing.hidden = true;
       sent.hidden = true;
       extra.textContent = "";
-      box.value = "";
+      if (typed) box.value = "";
       fit();
       fold(null); // a reply on its way is seen, with all before it
-      current = addExchange(question);
+      current = { ...addExchange(question), typed };
       current.reply.setAttribute("aria-busy", "true");
       this.loading(waiting ? "Waiting for the request before it to finish" : "Thinking");
       refresh();
@@ -248,6 +261,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       draw(current.reply, answer);
       current.reply.removeAttribute("aria-busy");
       count++;
+      clearable++;
       problem.textContent = note;
       problem.classList.remove("bad");
       follow();
@@ -258,7 +272,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     giveUp(text, { detail = "", bad = false } = {}) {
       if (!current) return;
       stopDrawing();
-      box.value = [current.question, box.value.trim()].filter(Boolean).join("\n").slice(0, MAX_QUESTION);
+      if (current.typed) box.value = [current.question, box.value.trim()].filter(Boolean).join("\n").slice(0, MAX_QUESTION);
       current.exchange.remove();
       items.splice(items.indexOf(current.item), 1);
       current = null;

@@ -411,7 +411,7 @@ export const HINT_RUNGS = 5;
 // next one should say and what the earlier ones covered: never a number or the
 // word "rung", which it otherwise copies into the reply ("Rung 3: ...").
 const STEPS = [
-  { covered: "what the problem asks and what kind of problem it is", says: "what the problem really asks, what is given, and what kind of problem it is" },
+  { covered: "what the problem asks and what kind of problem it is", says: "what the problem really asks, what is given, and what kind of problem it is, without naming a method or a first step" },
   { covered: "which result or technique applies", says: "which result, definition or technique applies and why it fits, not how to use it" },
   { covered: "the first move", says: "the concrete first step to take, without carrying it out" },
   { covered: "the key step", says: "the move that cracks the problem, stated, with at most a line on how" },
@@ -423,12 +423,11 @@ const EVERY_SYMBOL =
   "- Write every symbol and formula in LaTeX between dollar signs, even a single symbol ($S^0$, " +
   "$\\pi \\cdot R$), never as plain text such as S^0 or pi^i, even where the text you are given writes " +
   "maths as plain text.\n";
-const HINT_VOICE =
+const HINT_LABELS =
   '- Never mention "the passage", "the highlighted text" or that anything was selected, and never ' +
   'label parts of the reply ("Hint:", "The crux", "Key idea").\n' +
-  "- Never number or name the hint, and never say what it is about or what kind of hint it is: just give it.\n" +
-  "- Never go further than this hint should, and never give the answer early, even if asked.\n" +
-  EVERY_SYMBOL;
+  "- Never number or name the hint, and never say what it is about or what kind of hint it is: just give it.\n";
+const HINT_LIMIT = "- Never go further than this hint should, and never give the answer early, even if asked.\n";
 // Hints is two requests, so the hidden solution never travels inside text
 // that is shown. First a solve request: its whole reply is kept from the
 // reader, stored with the note, and shown only after the last hint.
@@ -437,7 +436,8 @@ const HINTS_SOLVE =
   'Solve the problem in the lines given below under "Lines", completely and correctly, by one clear ' +
   "method, with every step, as a clean worked solution the reader could follow. Give only the solution: " +
   "no introduction, no remarks about it and no heading.\n" +
-  "- If the lines hold no problem to solve, say so in one sentence and nothing else.\n" +
+  "- A statement to prove is a problem. Only if the lines hold nothing to solve or prove, reply with " +
+  "exactly NO_PROBLEM and nothing else, untranslated whatever language you are asked to write in.\n" +
   EVERY_SYMBOL +
   "- Use only notation and concepts already introduced in the document, or more elementary ones.";
 // Then every hint, written from that solution; its whole reply is shown.
@@ -448,40 +448,96 @@ const HINTS_SOLVE =
 // the count, never the model.
 const HINTS_TUTOR = (solution, rung, next) => {
   const giving = next || !rung;
+  const done = !giving && rung >= HINT_RUNGS;
   const step = STEPS[Math.min(rung, HINT_RUNGS - 1)];
   return "You are a patient tutor helping someone revise. They are stuck on the problem in the lines given " +
     'below under "Lines". Guide them to solve it themselves, one hint at a time, each going a little further ' +
-    "than the last, never solving it for them." +
+    "than the last, never solving it for them" + (done ? " unless they ask for the solution." : ".") +
     (rung ? ` The hints so far have covered, in order: ${STEPS.slice(0, rung).map((x) => x.covered).join("; ")}.` : "") +
     "\n\n" +
     (giving
-      ? `- Give the next hint now. It should say ${step.says}, and go no further.` +
+      // An order, not "It should say": models echo that as "The hint should point out".
+      ? `- Give the next hint now: tell them ${step.says}, and go no further.` +
         (next === "typed" ? " If their message shows working of their own, say first in one sentence whether it " +
           "is on the right track." : "") +
-        " Your whole reply is the hint itself, spoken straight to them.\n"
+        " Your whole reply is shown to them word for word, so talk to them as \"you\": never call them " +
+        "\"the reader\", and never describe what a hint should do or what to ask them.\n"
       : "- They are replying to the hints so far. Do not give a new hint in this reply, and do not mention " +
         "hints or how to get more. If they show an attempt, say first whether it is on the right track, " +
-        "judged on the key idea, and why, then point to what to look at next without going past what the hints " +
-        "so far have said. If it is right, say so plainly and stop. A correct route different from yours is " +
-        "fine: follow theirs. If they ask a question, answer it without going past the hints so far.\n" +
-        (rung >= HINT_RUNGS ? "- Every hint has been given: fill in any step they are stuck on.\n" : "") +
-        "- If they ask for the solution, say only that it comes once every hint has been given.\n") +
+        "judged on the key idea, and why, then point to what to look at next" +
+        (done ? "" : " without going past what the hints so far have said") +
+        ". If it is right, say so plainly and stop. A correct route different from yours is fine: follow theirs. " +
+        (done
+          ? "If they ask a question, answer it.\n- Every hint has been given: fill in any step they are stuck on.\n" +
+            "- If they ask for the solution, in any words or language, give all of it, step by step, from your own below.\n"
+          : "If they ask a question, answer it without going past the hints so far.\n" +
+            "- If they ask for the solution, say only that it comes once every hint has been given.\n")) +
     ((giving ? rung + 1 : rung) >= HINT_RUNGS ? "" : "- One to three sentences.\n") +
-    HINT_VOICE +
+    HINT_LABELS + (done ? "" : HINT_LIMIT) + EVERY_SYMBOL +
     "- If your solution below says the lines hold no problem to solve, say that in one sentence instead.\n" +
-    "\nYour own worked solution, which the reader cannot see. Follow its method and never quote it:\n<solution>\n" +
+    "\nYour own worked solution, which the reader cannot see. Follow its method and " +
+    (done ? "quote it only if they ask for the solution" : "never quote it") + ":\n<solution>\n" +
     solution + "\n</solution>";
 };
+
+// Once the solution has been shown there is nothing left to hold back.
+const HINTS_SHOWN = (solution) =>
+  "You are a patient tutor helping someone revise. They were stuck on the problem in the lines given below " +
+  'under "Lines", were given hints, and have now been shown the full worked solution below. Help them ' +
+  "understand it.\n\n" +
+  "- Answer their latest message directly, talking to them as \"you\". Explain or fill in any step they ask about.\n" +
+  "- If they show an attempt, say whether it is right and why. A correct route different from the solution's is fine.\n" +
+  "- If the solution has a mistake, say so and correct it.\n" +
+  EVERY_SYMBOL +
+  "\nThe worked solution they have been shown:\n<solution>\n" + solution + "\n</solution>";
 
 // A stray "[[hint 3]]" or "[Hint n]" a model adds by habit is not shown, nor
 // a label it starts with ("Rung 3:", "**Hint 2 of 5.**").
 const RUNG_MARK = /\[{1,2}\s*hint\s*(\d|n)\s*\]{1,2}[ \t]*\n?/gi;
-const LEAD_LABEL = /^(\*\*|__)?\s*(rung|hint|step)\s*\d+(\s*(of|\/)\s*\d+)?\s*[:.)\-–—]\s*(\*\*|__)?\s*/i;
-export function stripRung(text) {
-  // Still arriving: wait while the start could become a marker.
-  const lead = text.trimStart().toLowerCase();
-  if (lead.length < 12 && lead.startsWith("[") && !/\]/.test(lead) && "[[hint".slice(lead.startsWith("[[") ? 0 : 1).startsWith(lead.slice(0, 6))) return "";
-  return text.replace(RUNG_MARK, "").trimStart().replace(LEAD_LABEL, "");
+// Never "Step 2": that is the reader's working or the solution's.
+// Groups: the opening bold, and whatever closes the label (perhaps that bold).
+const LEAD_LABEL = new RegExp(
+  "^(?:#+[ \\t]*)?(\\*\\*|__)?[[(]?(?:rung|hint)(?:" +
+  "\\s*\\d+(?:\\s*(?:of|/)\\s*\\d+)?" +         // numbered, then something that ends a label
+  "((?:[\\])]|\\*\\*|__)*[ \\t]*[:.\\-–—](?!\\d)(?:\\*\\*|__)?|[\\])]+(?:\\*\\*|__)?|(?:\\*\\*|__)|(?=[ \\t]*(?:\\n|$)))" +
+  "|((?:\\*\\*|__)?:(?:\\*\\*|__)?))\\s*", "i", // or just "Hint:"
+);
+// The start of a reply that could still become a label or a marker.
+const LABEL_START = /^[#*_[( \t]*(r|ru|run|h|hi|hin|(rung|hint)[\s*_]*\d*[\s*_]*(o|of|\/)?[ \t]*\d*[\s\])*_]*[:.\-–—]?[*_]*)?$/i;
+// arriving: more is on its way, so such a start is not shown yet.
+export function stripRung(text, { arriving = false } = {}) {
+  const lead = text.trimStart();
+  if (arriving && lead.length < 24 && LABEL_START.test(lead)) return ""; // a short start: the pattern is slow on long ones
+  return lead.replace(RUNG_MARK, "").trimStart().replace(LEAD_LABEL, (label, bold, numbered, plain) =>
+    // Bold that runs on past the label still needs its opening.
+    (bold && !(numbered || plain || "").includes(bold) ? bold : ""));
+}
+
+// Is a typed message a request for the next hint? Only its last clause counts, and
+// all of it must be the request: a wrong yes gives away a hint, a wrong no costs a click.
+const HINT_REQUEST = new RegExp(
+  "^(?:(?:so|and|but|ok|okay|yes|please)\\s+)*" +
+  "(?:(?:can|could|may) (?:i|you)(?: please)?(?: have| get| give me| show me)? |" +
+  "(?:give|show) me |i(?: need| want| would like|'d like) |what(?:'s| is) )?" +
+  "(?:(?:a|another|the next|next|one more|more) )?hints?(?: please| now| thanks| thank you)*$", "i",
+);
+export const asksForHint = (message) => HINT_REQUEST.test(lastClause(message));
+// The same for the solution, which is only acted on once every hint has been given.
+const SOLUTION_REQUEST = new RegExp(
+  "^(?:(?:so|and|but|ok|okay|yes|please|just|now|i give up) )*" +
+  "(?:(?:(?:can|could|may|will|would) (?:i|you)|i(?: want to| need to| would like to|'d like to)|let me)(?: please)?(?: just)? )?" +
+  "(?:(?:show|give|tell) (?:me )?|(?:see|have|get|view|reveal|write out) |what(?:'s| is) |i (?:want|need) )?" +
+  "(?:the )?(?:(?:full|whole|complete|worked|entire|final) )*(?:solution|answer|proof)" +
+  "(?: (?:to|of|for) (?:this|it|the (?:problem|question|exercise)|this (?:problem|question|exercise)))?" +
+  "(?: (?:please|now|thanks|thank you))*$", "i",
+);
+export const asksForSolution = (message) => SOLUTION_REQUEST.test(lastClause(message));
+// What a typed message ends by asking, or "" if that has an if or a don't in front.
+function lastClause(message) {
+  const plain = message.replace(/’/g, "'").replace(/,?\s*(please|thanks|thank you)\b/gi, " $1");
+  const sentence = plain.split(/[.!?;\n]+/).map((x) => x.trim()).filter(Boolean).pop() || "";
+  if (/^(please )?(if|when|unless|don't|do not|never)\b/i.test(sentence)) return ""; // "If that's wrong, another hint"
+  return sentence.split(",").pop().replace(/\s+/g, " ").trim();
 }
 
 const chatTask = (mode) =>
@@ -636,13 +692,13 @@ const CODE_FORMAT =
 // `user`; the first `stable` of them are whole earlier pages, which stay the
 // same from one highlight to the next, so they come first and a provider
 // that caches can reuse them.
-export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false }) {
+export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false, hintShown = false }) {
   const picture = boxed && hasImage;
   const code = kindLang(mode); // "Test it in ..." kinds name their language
   const summary = mode === "summary";
   const hints = mode === "hints";
   const task = chat
-    ? (summary ? SUMMARY_CHAT : hints ? HINTS_TUTOR(solution, hintRung, hintNext) : chatTask(mode))
+    ? (summary ? SUMMARY_CHAT : hints ? (hintShown ? HINTS_SHOWN(solution) : HINTS_TUTOR(solution, hintRung, hintNext)) : chatTask(mode))
     : summary ? summaryTask(lines, { boxed, pages }) : hints ? HINTS_SOLVE : code ? codeTask(code) : TASKS[mode] || TASKS.intuition;
   // Everything after the task. Hints has neither the picture rules (they ask
   // for a description first) nor, on its hidden solve request, the title.

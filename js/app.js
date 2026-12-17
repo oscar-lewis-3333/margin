@@ -6,7 +6,7 @@ import { createThumbs } from "./thumbs.js";
 import { readPages, waitingForLimit, labelled, CannotRead } from "./reading.js";
 import { createDocText } from "./doctext.js";
 import { buildContext } from "./context.js";
-import { buildRequest, styleUsed, stripRung, HINT_RUNGS, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
+import { buildRequest, styleUsed, stripRung, asksForHint, asksForSolution, HINT_RUNGS, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
 import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
 import { runCompare, copyText } from "./compare.js";
@@ -38,7 +38,7 @@ const SUMMARY_CONTEXT_CHARS = 3000; // a summary needs earlier text only for who
 const NAME_FROM_CHARS = 3000; // a box can hold a whole document; a name needs only its start
 const SPARSE_PAGE_CHARS = 400; // a page with less selectable text than this is treated as a scan or handwriting
 
-const settings = initSettings({ onLanguage: () => refreshLabels() });
+const settings = initSettings({ onLanguage: () => refreshLabels(), onTiming: () => refreshActions() });
 
 // The kinds offered, with "Test it in ..." in the code language now chosen.
 const kindsNow = () => MODES.map((m) => (m.id === "python"
@@ -56,6 +56,14 @@ function refreshLabels() {
   if (option) Object.assign(option, { value: codeKind(codeLanguageChoice()), textContent: codeLabel(codeLanguageChoice()) });
   $("modeSelect").value = firstMode();
   for (const entry of entries.values()) entry.card.setActions(noteActions(entry));
+}
+// The buttons under answers already on show.
+function refreshActions() {
+  for (const entry of entries.values()) {
+    for (const [mode, k] of Object.entries(entry.kinds)) {
+      if (k.answer && !k.busy) entry.card.section(mode)?.setActions(kindActions(entry, mode));
+    }
+  }
 }
 const sidebar = createSidebar();
 $("mockBadge").hidden = !isMock;
@@ -256,7 +264,7 @@ function inviteAnswer(entry, mode) {
   const chat = entry.card.section(mode)?.chat;
   const k = kindOf(entry, mode);
   hintButtons(entry, mode);
-  if (k.rung && !solutionShown(k)) chat?.invite("Tell me what you tried, or ask about the hints");
+  if (k.rung) chat?.invite(solutionShown(k) ? "Ask about the solution" : "Tell me what you tried, or ask about the hints");
   else if (k.styleChoice?.id === "socratic") chat?.invite("Your answer to the question, or your own question");
   else chat?.setHint("");
 }
@@ -1052,7 +1060,8 @@ function kindActions(entry, mode) {
   const k = kindOf(entry, mode);
   const list = [];
   // A chat follows from this exact answer, so the answer is replaced only when there is no chat.
-  const replaceable = k.answer && !k.chat.length && !k.chatJob;
+  // A revealed solution does not count: it is replaced with the hints it followed.
+  const replaceable = k.answer && k.chat.every((x) => x.revealed) && !k.chatJob;
   // Not for Hints: its chat box is always shown, so the button would only point at it.
   if (replaceable && !k.solution) list.push({ label: "Ask a follow-up", run: () => entry.card.section(mode).chat.open() });
   // After a cut-off answer, the same request again (it was not saved), not "do better than this".
@@ -1066,7 +1075,8 @@ function kindActions(entry, mode) {
     : [];
   if (others.length) list.push({ label: "Test it in another language…", choices: others, onChoose: (other) => ask(entry, other) });
   if (testing.showTiming()) {
-    list.push({ label: "Compare models", run: () => compare(entry, mode) });
+    // Not for Hints: its one comparable request is the hidden solution.
+    if (mode !== "hints") list.push({ label: "Compare models", run: () => compare(entry, mode) });
     if (k.lastSent) list.push({ label: "What was sent", run: () => showSent(entry, mode) });
   }
   return list;
@@ -1118,7 +1128,7 @@ function showRequest(area, lastSent) {
 // How much earlier text, and whether a picture goes, depend on the model in use.
 // title: also ask for a name for the note.
 // chat: the questions of a chat about that kind's answer, the new one included.
-async function prepare(entry, mode, { title = false, unhelpful = "", chat = null, deep = false, solution = "", hintRung = 1, hintNext = false, signal, onProgress = () => {} } = {}) {
+async function prepare(entry, mode, { title = false, unhelpful = "", chat = null, deep = false, solution = "", hintRung = 1, hintNext = false, hintShown = false, signal, onProgress = () => {} } = {}) {
   const code = kindLang(mode);
   const language = answerLanguage();
   // A chat goes on in the style its answer was given in, whatever Settings says now.
@@ -1181,6 +1191,7 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     solution,
     hintRung,
     hintNext,
+    hintShown,
   });
   const sent = [
     `${(system.length + user.length).toLocaleString("en")} characters sent`,
@@ -1318,11 +1329,19 @@ const hintProgress = (k) =>
   : solutionShown(k) ? `Hint ${HINT_RUNGS} of ${HINT_RUNGS}, full solution shown`
   : `Hint ${HINT_RUNGS} of ${HINT_RUNGS}: the full solution can now be shown`;
 const solutionShown = (k) => k.chat.some((x) => x.revealed);
+// "What was sent" must not give the solution away.
+const HIDDEN_SOLUTION = "(left out here: it is hidden until every hint has been given)";
+const inTags = (text) => `<solution>\n${text}\n</solution>`;
+class NoProblem extends Error {}
+const NO_PROBLEM =
+  "There doesn't seem to be a problem to solve here, so there are no hints. Highlight the question itself, " +
+  "or choose another kind of explanation, such as Intuition.";
 
 // One kind of explanation for a note. deep = false: the fast model.
 // deep = true: "Think harder" on a kind that already has an answer.
 // again: "Try again", which shows the model the answer it is replacing.
-async function ask(entry, mode, deep = false, { again = false } = {}) {
+// solved: { key, result }, the solution a failed try of Hints had already worked out.
+async function ask(entry, mode, deep = false, { again = false, solved: solvedBefore = null } = {}) {
   const { card, selection } = entry;
   const fresh = !card.hasSection(mode);
   const section = card.section(mode); // made now, the first time this kind is asked
@@ -1347,7 +1366,8 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
   };
   const openSettings = { label: "Open Settings", run: () => settings.open() };
   const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
-  const retry = { label: "Try again", primary: true, run: () => ask(entry, mode, deep, { again }) };
+  let workedOut = solvedBefore;
+  const retry = { label: "Try again", primary: true, run: () => ask(entry, mode, deep, { again, solved: workedOut }) };
   // A kind that failed in a note that has (or had) other answers can be taken out.
   const removable = () => (entry.note || hasAnswer(entry) ? [{ label: "Remove", run: () => removeKind(entry, mode) }] : []);
   const failed = (message, detail, actions) => {
@@ -1483,7 +1503,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
       streamed += delta;
       const { body, title } = splitTitle(streamed, wantTitle);
       if (title && !entry.title) { entry.title = title; card.setTitle(title); } // as soon as it arrives
-      const shown = mode === "hints" ? stripRung(body) : body; // a stray [[hint 1]] is not shown
+      const shown = mode === "hints" ? stripRung(body, { arriving: true }) : body; // a stray [[hint 1]] is not shown
       if (!shown) return; // still on the title line: "Thinking" stays
       if (firstAt === null) {
         firstAt = performance.now();
@@ -1534,6 +1554,8 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
     let deepNote = "Deeper answer";
     let cacheKey = requestKey; // where this answer is saved: for Hints, the first hint's own request
     let solution = "";
+    let solving = false;
+    let fellBack = false;
     // One answer from the model in use; "Think harder" falls back to the
     // provider's quicker model if the strong one has produced nothing after a set wait.
     const fetchAnswer = async () => {
@@ -1550,9 +1572,13 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
         return await explainOnce(true, inner.signal);
       } catch (err) {
         if (!switched || ctrl.signal.aborted) throw err;
-        deepNote =
-          `${deepModel.model} had not started after ${Math.round(waitMs / 1000)} seconds, ` +
-          `so this answer is from ${provider.deepFallbackLabel}`;
+        // For Hints, a fallback in the solution matters more than one in the first hint.
+        if (!fellBack) {
+          fellBack = true;
+          deepNote =
+            `${deepModel.model} had not started after ${Math.round(waitMs / 1000)} seconds, ` +
+            `so ${solving ? "the solution behind these hints" : "this answer"} is from ${provider.deepFallbackLabel}`;
+        }
         setAsking(provider.deepFallbackLabel);
         inner = new AbortController();
         return await explainOnce("fallback", inner.signal);
@@ -1565,23 +1591,29 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
     if (mode === "hints") {
       // Step 1: a full solution, in a request of its own whose reply is never
       // shown. Saved under this request's key, like any answer.
-      let solved = saved;
+      let solved = saved || (workedOut?.key === requestKey ? workedOut?.result : null);
       if (!solved) {
         listen = () => {};
+        solving = true;
         const r = await fetchAnswer();
+        solving = false;
         if (ctrl.signal.aborted) return;
         if (r.cutOff || !String(r.text ?? "").trim()) {
           throw new CannotRead("The model could not finish working out a solution, so no hint was given. Try again, or choose another model in Settings.");
         }
-        solved = r;
-        if (requestKey) saveAnswer(requestKey, { text: r.text, model: r.model, thinking: r.thinking, provider: provider.id }).catch(() => {});
+        if (r.text.trim().length < 200 && /\bNO_PROBLEM\b/.test(r.text)) throw new NoProblem(); // not saved, so Try again looks afresh
+        solved = { text: r.text, model: r.model, thinking: r.thinking, provider: provider.id, ...(fellBack && { deepNote }) };
+        if (requestKey) saveAnswer(requestKey, solved).catch(() => {});
       }
+      if (solved.deepNote) { deepNote = solved.deepNote; fellBack = true; }
+      workedOut = { key: requestKey, result: solved };
+      setAsking(deepModel.model); // the hint is tried with the stronger model again
       solution = tidyReply(solved.text).trim();
       // Step 2: the first hint, written from it, shown as it arrives.
       reqSystem = firstHint(solution);
       listen = onText;
       heard = false;
-      k.lastSent = { ...k.lastSent, system: system + "\n\n----- then, for the first hint, with the solution -----\n\n" + reqSystem };
+      k.lastSent = { ...k.lastSent, system: system + "\n\n----- then, for the first hint, with the solution -----\n\n" + firstHint(HIDDEN_SOLUTION) };
       cacheKey = await textDigest(JSON.stringify({ provider: provider.id, model: deep ? "think-harder:" + deepModel.id : option.id, system: reqSystem, user, region })).catch(() => null);
       saved = cacheKey && !fresh ? await savedAnswer(cacheKey).catch(() => null) : null;
       if (ctrl.signal.aborted) return;
@@ -1589,7 +1621,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
     if (saved) {
       firstAt = performance.now();
       result = { text: saved.text, model: saved.model, thinking: saved.thinking, savedAt: saved.savedAt, streamed: true };
-      deepNote = saved.deepNote || deepNote;
+      if (!fellBack) deepNote = saved.deepNote || deepNote;
     } else {
       result = await fetchAnswer();
     }
@@ -1605,10 +1637,16 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
       entry.title = split.title;
       card.setTitle(entry.title);
     }
+    // A revealed solution belongs to the hints being replaced. No other chat is ever dropped here.
+    if (mode === "hints" && k.chat.length && k.chat.every((x) => x.revealed)) {
+      k.chat = [];
+      section.chat.show(k.chat);
+    }
     Object.assign(k, {
       answer: body, deep, deepNote: deep ? deepNote : "", busy: false, cutOff: !!result.cutOff, style: styled, styleChoice: styled ? style : null,
       // Hints: a new first hint starts the ladder again, with its own solution.
       ...(mode === "hints" && { solution, rung: 1 }),
+      take: (k.take || 0) + 1, // a replacement is a new take, even with the same words
       provider: provider.name, model: result.model,
       // "Think harder" keeps the first key, so the same highlight is still recognised as a twin.
       requestKey: deep ? k.requestKey || requestKey : requestKey,
@@ -1650,7 +1688,8 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
     if (err?.kind === "key") actions.push(openSettings);
     if (suggestsSwitch(err)) actions.push(switchProvider);
     if (testing.showTiming() && k.lastSent) actions.push({ label: "What was sent", run: () => showSent(entry, mode) });
-    if (err instanceof CannotRead) failed(err.message, "", [...actions, switchProvider]);
+    if (err instanceof NoProblem) failed(NO_PROBLEM, "", actions);
+    else if (err instanceof CannotRead) failed(err.message, "", [...actions, switchProvider]);
     else failed(friendlyMessage(err, provider.name), err?.detail || "", actions);
   } finally {
     clearInterval(ticker);
@@ -1678,7 +1717,13 @@ async function askFollowUp(entry, mode, question, { next = false } = {}) {
   const openSettings = { label: "Open Settings", run: () => settings.open() };
   const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
 
-  view.start(question, jobs.size > 0);
+  // Every hint given: asking for the solution is the same as pressing its button, and needs no request.
+  if (!next && k.solution && k.rung >= HINT_RUNGS && !solutionShown(k) && asksForSolution(question)) {
+    view.clearBox();
+    showSolution(entry, mode, question);
+    return;
+  }
+  view.start(question, jobs.size > 0, { typed: !next });
   if (provider.needsKey && !key) {
     view.giveUp(`To ask follow-up questions, add your ${provider.free ? "free " : ""}${provider.name} key in Settings.`, { bad: true });
     view.setActions([openSettings]);
@@ -1706,7 +1751,7 @@ async function askFollowUp(entry, mode, question, { next = false } = {}) {
   // would otherwise look busy until its turn came.
   ctrl.signal.addEventListener("abort", () => {
     settle();
-    view.giveUp("Stopped. Your question is back in the box.");
+    view.giveUp(next ? "Stopped." : "Stopped. Your question is back in the box.");
   });
   k.chatJob = job;
   jobs.add(job);
@@ -1729,16 +1774,17 @@ async function askFollowUp(entry, mode, question, { next = false } = {}) {
     // Hints: the button, or a typed request for one, is the next rung; anything else stays on this one.
     const rung = k.rung || 1;
     const nextRung = !!k.solution && !solutionShown(k) && rung < HINT_RUNGS &&
-      (next || /\b(another|next|more|a|one more)\s+hints?\b/i.test(question));
+      (next || asksForHint(question));
     const { system, user, parts, stable, image, pageImage, images, sent } =
-      await prepare(entry, mode, { chat: questions, solution: k.solution, hintRung: rung, hintNext: nextRung && (next ? "button" : "typed"), signal: ctrl.signal, onProgress: (text) => { if (!gone()) view.loading(text); } });
+      await prepare(entry, mode, { chat: questions, solution: k.solution, hintShown: solutionShown(k), hintRung: rung, hintNext: nextRung && (next ? "button" : "typed"), signal: ctrl.signal, onProgress: (text) => { if (!gone()) view.loading(text); } });
     if (gone()) return;
     const { turns, trimmed } = chatTurns({ explanation: k.answer, chat: k.chat, question, budget: chatBudget(option.contextChars) });
     lastSent = {
       provider: provider.name,
       model: option.label,
       summary: sent.join(" · "),
-      system, user, turns,
+      system: k.solution && !solutionShown(k) ? system.replace(inTags(k.solution), inTags(HIDDEN_SOLUTION)) : system,
+      user, turns,
       image: picturesSent({ image, pageImage, images }),
     };
     // The document is part of it: two scans can give the same words (none) and the same box.
@@ -1756,7 +1802,7 @@ async function askFollowUp(entry, mode, question, { next = false } = {}) {
       onText: (delta) => {
         if (gone()) return;
         streamed += delta;
-        const shown = k.solution ? stripRung(streamed) : streamed; // a stray [[hint N]] is not shown
+        const shown = k.solution ? stripRung(streamed, { arriving: true }) : streamed; // a stray [[hint N]] is not shown
         if (!shown.trim()) return;
         firstAt ??= performance.now();
         view.setText(shown);
@@ -1766,15 +1812,19 @@ async function askFollowUp(entry, mode, question, { next = false } = {}) {
     const reply = tidyReply(k.solution ? stripRung(String(result?.text ?? "")) : result?.text).trim();
     if (!reply) throw new Error("the provider returned no text");
     const answer = result.cutOff ? reply + "\n\n" + CHAT_CUT_OFF : reply;
-    if (nextRung) k.rung = Math.max(k.rung || 1, rung + 1); // counted only once the hint has arrived
+    const climbed = nextRung && !result.cutOff;
+    if (climbed) k.rung = Math.max(k.rung || 1, rung + 1); // counted only once the whole hint has arrived
     const done = performance.now();
 
-    const caption = nextRung ? `Hint ${k.rung}` : ""; // shown above it, and kept, so the reader can find their place
+    const caption = climbed ? `Hint ${k.rung}` : ""; // shown above it, and kept, so the reader can find their place
     k.chat = [...k.chat, { question, answer, ...(caption && { caption }), provider: provider.name, model: result.model }];
     settle();
     section.setStatus(statusOf(k));
     inviteAnswer(entry, mode);
-    view.finish(answer, trimmed ? "This chat is long, so some of the older messages were shortened or left out of what was sent." : "", caption);
+    view.finish(answer, [
+      nextRung && !climbed ? "That hint was cut off, so it was not counted. Press Next hint to get it again." : "",
+      trimmed ? "This chat is long, so some of the older messages were shortened or left out of what was sent." : "",
+    ].filter(Boolean).join(" "), caption);
     if (testing.showTiming()) {
       view.setTiming([
         ...(saved ? [`From saved answers (first asked ${shortDate(saved.savedAt)}); nothing was sent`] : []),
@@ -1809,11 +1859,11 @@ async function askFollowUp(entry, mode, question, { next = false } = {}) {
 }
 
 // Hints, after the last rung: the hidden solution, shown in the chat as the
-// reply to "Show me the full solution." No request is sent.
-function showSolution(entry, mode) {
+// reply to the button or to what the reader typed. No request is sent.
+function showSolution(entry, mode, question = "Show me the full solution.") {
   const k = kindOf(entry, mode);
   if (!k.solution || solutionShown(k) || k.chatJob) return;
-  k.chat = [...k.chat, { question: "Show me the full solution.", answer: k.solution, revealed: true, caption: "Full solution", provider: k.provider, model: k.model }];
+  k.chat = [...k.chat, { question, answer: k.solution, revealed: true, caption: "Full solution", provider: k.provider, model: k.model }];
   const section = entry.card.section(mode);
   section.chat.show(k.chat);
   section.setStatus(statusOf(k));
@@ -1831,6 +1881,7 @@ function clearChat(entry, mode, button) {
     const before = k.chat;
     const kept = before.filter((x) => x.revealed);
     const answered = k.answer;
+    const take = k.take;
     const show = () => {
       const section = entry.card.section(mode);
       section.chat.show(k.chat);
@@ -1846,7 +1897,9 @@ function clearChat(entry, mode, button) {
       label: "Undo",
       run: () => {
         // Not into a deleted explanation, nor under one that has been replaced since.
-        if (!entry.card.el.isConnected || entry.kinds[mode] !== k || k.answer !== answered) return;
+        if (!entry.card.el.isConnected || entry.kinds[mode] !== k || k.answer !== answered || k.take !== take) return;
+        // The chat belongs to this answer: bringing it back calls off replacing it.
+        if (k.busy) for (const job of [...jobs]) if (job.entry === entry && job.mode === mode) stopJob(job);
         k.chat = [...before, ...k.chat.slice(kept.length)]; // and anything asked since
         show();
       },

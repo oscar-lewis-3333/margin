@@ -101,7 +101,8 @@ export const codeLanguageChoice = () => {
 export const pictureOverPdf = () => read(PICTURE_OVER_PDF_NAME) !== "0";
 
 // onLanguage(): the code language changed (menus show its name).
-export function initSettings({ onLanguage = () => {} } = {}) {
+// onTiming(): "Show timing on cards" changed (cards gain or lose its buttons).
+export function initSettings({ onLanguage = () => {}, onTiming = () => {} } = {}) {
   const $ = (id) => document.getElementById(id);
   const dialog = $("settingsDialog");
   const input = $("keyInput");
@@ -290,7 +291,7 @@ export function initSettings({ onLanguage = () => {} } = {}) {
   });
 
   // Testing section (development): each control is saved as soon as it changes.
-  $("testTiming").addEventListener("change", (e) => testing.save("timing", e.target.checked));
+  $("testTiming").addEventListener("change", (e) => { testing.save("timing", e.target.checked); onTiming(); });
   $("testPicture").addEventListener("change", (e) => testing.save("picture", e.target.checked));
   $("testEarlier").addEventListener("change", (e) => testing.save("earlier", e.target.checked));
 
