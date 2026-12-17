@@ -1,12 +1,25 @@
 #!/bin/sh
 # Refuses a commit if a file the app serves changed without a new version stamp.
 # Turned on for a copy of the repository with:  git config core.hooksPath tools/hooks
+#
+# It checks the files as they will be committed (staged), not as they are in
+# the working folder: the two differ when only some changes are staged.
 if ! command -v node >/dev/null 2>&1; then
   echo "pre-commit: Node.js is not installed, so the version check was skipped." >&2
   exit 0
 fi
-if ! node tools/stamp.mjs --check; then
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT INT TERM
+served=$(node tools/stamp.mjs --served) || exit 1
+# The stamp tool and every served file, as staged, into the temporary folder.
+# stamp.mjs works on the folder it is in, so the copy checks the copy.
+# shellcheck disable=SC2086 # one path a word: the names have no spaces
+git ls-files -z -- tools/stamp.mjs $served | git checkout-index -z --stdin --prefix="$tmp/" || exit 1
+if ! node "$tmp/tools/stamp.mjs" --check; then
   echo "" >&2
-  echo "Commit stopped: run  node tools/stamp.mjs  then add index.html and commit again." >&2
+  echo "Commit stopped: the files being committed don't match the version stamp in the index.html being committed." >&2
+  echo "Run  node tools/stamp.mjs  then add index.html and commit again." >&2
+  echo "Committing only some of your changes? Stash the rest first (git stash --keep-index), stamp," >&2
+  echo "add index.html, commit, then git stash pop." >&2
   exit 1
 fi

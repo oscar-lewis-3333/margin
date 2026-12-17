@@ -4,6 +4,7 @@
 //   node tools/stamp.mjs           stamp: new version, file list and fingerprint
 //   node tools/stamp.mjs --check   change nothing; exit with an error if a file
 //                                  changed since the last stamp (used by the tests)
+//   node tools/stamp.mjs --served  print the files and folders the app serves
 //
 // It copies the app's name (APP_NAME at the top of index.html) into the page's
 // <title> and into manifest.webmanifest, so the name is changed in one place.
@@ -29,6 +30,11 @@ const PAGE = join(ROOT, "index.html");
 // Everything the app serves. A new top-level file or folder the app uses must
 // be added here, or changes to it will not be noticed.
 const SERVED = ["index.html", "sw.js", "manifest.webmanifest", "css", "js", "icons", "sample", "vendor"];
+// --served: print that list, one a line, and stop (the pre-commit hook copies these, as staged).
+if (process.argv.includes("--served")) {
+  console.log(SERVED.join("\n"));
+  process.exit(0);
+}
 const BLOCK = /(\/\* stamp:start[\s\S]*?\*\/\n)([\s\S]*?)(\s*\/\* stamp:end \*\/)/;
 
 function files(path) {

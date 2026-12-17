@@ -5,7 +5,8 @@
 // ?mock=stuck makes "Think harder" never start (to test the switch to the fallback).
 // ?mock=hang makes ordinary answers never arrive (to test Stop, and the queue behind them).
 // ?mock=cutoff loses the connection half-way through each answer; ?mock=long
-// stops each answer at its length limit (both to test "Answer cut off").
+// stops each answer at its length limit; ?mock=refused declines half-way, as
+// Claude can (all three to test "Answer cut off").
 import { ProviderError } from "./errors.js";
 import { gemini } from "./gemini.js";
 
@@ -44,6 +45,7 @@ export function createMock(mode) {
   const hang = mode === "hang";
   const cutoff = mode === "cutoff";
   const long = mode === "long";
+  const refused = mode === "refused";
   return {
     id: "mock",
     name: "Practice mode",
@@ -146,7 +148,7 @@ export function createMock(mode) {
       if (turns.length && /answers the question you asked/.test(system)) reply += " A real reply would first say whether your answer is right, partly right or wrong, and why; a new question follows only if it was not right.";
       // Arrive a few words at a time, as a real streamed reply does.
       let pieces = reply.match(/\S+\s*/g) || [];
-      if (cutoff || long) pieces = pieces.slice(0, Math.ceil(pieces.length / 2));
+      if (cutoff || long || refused) pieces = pieces.slice(0, Math.ceil(pieces.length / 2));
       let sent = "";
       for (let i = 0; i < pieces.length; i += 3) {
         await wait(30, signal);
@@ -154,8 +156,10 @@ export function createMock(mode) {
         sent += delta;
         onText?.(delta);
       }
-      if (cutoff) {
-        const err = new ProviderError("network", "mock failure: connection lost while reading the reply");
+      if (cutoff || refused) {
+        const err = refused
+          ? new ProviderError("blocked", "mock failure: declined part-way through the reply")
+          : new ProviderError("network", "mock failure: connection lost while reading the reply");
         err.partial = sent;
         throw err;
       }

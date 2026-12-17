@@ -124,7 +124,11 @@ const signIn = {
     const expected = sessionStorage.getItem(STATE);
     sessionStorage.removeItem(VERIFIER);
     sessionStorage.removeItem(STATE);
-    if (params.get("state") !== expected) throw new ProviderError("unknown", "sign-in reply did not match the request");
+    // A state that comes back must match. OpenRouter is not documented to send
+    // one back, so none is accepted: PKCE already ties the code to this
+    // browser's verifier, so a code planted by someone else fails the exchange.
+    const state = params.get("state");
+    if (state !== null && state !== expected) throw new ProviderError("unknown", "sign-in reply did not match the request");
     const res = await send(EXCHANGE_URL, {
       headers: { "Content-Type": "application/json" },
       body: { code, code_verifier: verifier, code_challenge_method: "S256" },

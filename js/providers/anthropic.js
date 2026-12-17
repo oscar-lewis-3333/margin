@@ -6,7 +6,7 @@
 //             message_delta carries stop_reason; "error" events carry { error: { type, message } }
 //   thinking  always on for these models; depth is set with output_config.effort
 //   caching   cache_control on the last unchanging block (and on the body for a chat); counts arrive in message_start usage
-//   refusals  arrive as stop_reason "refusal". For Opus and Sonnet the request
+//   refusals  arrive as stop_reason "refusal" (text before it is kept as cut off). For Opus and Sonnet the request
 //             opts into Anthropic's server-side fallback, which re-runs a
 //             declined request on another Claude model inside the same call.
 import { ProviderError } from "./errors.js";
@@ -45,6 +45,8 @@ function classify(status, error) {
   if (status === 429 || type === "rate_limit_error") return new ProviderError("rate", detail);
   if (status === 404 || type === "not_found_error") return new ProviderError("model", detail);
   if (status === 413 || type === "request_too_large") return new ProviderError("toolarge", detail);
+  // More than the model can take in arrives as an ordinary 400 ("prompt is too long: 215000 tokens > 200000 maximum").
+  if (status === 400 && /prompt is too long|too many tokens|exceeds? the (?:model's )?context/i.test(message)) return new ProviderError("toolarge", detail);
   if (status >= 500 || type === "overloaded_error" || type === "api_error") return new ProviderError("busy", detail);
   return new ProviderError("unknown", detail);
 }
@@ -127,7 +129,12 @@ async function explain({ system, user, turns = [], parts, stable = 0, image, pag
     if (text) onText?.(text);
   }
 
-  if (state.stop === "refusal") throw new ProviderError("blocked", "stop_reason refusal");
+  if (state.stop === "refusal") {
+    // Declined part-way: what had arrived is kept and shown as cut off, as for any failure mid-reply.
+    const err = new ProviderError("blocked", "stop_reason refusal");
+    if (text.trim()) err.partial = text;
+    throw err;
+  }
   if (!text.trim()) throw new ProviderError("empty", `stop_reason ${state.stop}`);
   // Anything else is a limit, a pause, or a stream that just stopped.
   return { text: text.trim(), ...info, cutOff: !["end_turn", "stop_sequence"].includes(state.stop) };

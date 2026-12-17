@@ -3,6 +3,7 @@
 //
 // Rules, chosen so that old and new files can never be mixed:
 //   the page itself        always fetched fresh; the kept copy is used only offline
+//                          (only at the app's own address: other pages are other files)
 //   files with ?v=VERSION  kept for good (a new version has a new address)
 //   bundled libraries      kept for good (vendor/<name>-<version>/: the version is in the address)
 //   other files of the app fetched fresh; the kept copy is used only offline
@@ -102,7 +103,9 @@ self.addEventListener("fetch", (event) => {
   if (ours) {
     const path = url.pathname.slice(HOME.pathname.length);
     if (path.startsWith("tests/")) return; // test files are never kept
-    if (request.mode === "navigate" || path === "" || path === "index.html") event.respondWith(page());
+    // Only the app's own address is the app (with any ?mock=1 or sign-in ?code=).
+    // Another page in the folder, such as LICENSE, is itself, kept like any other file.
+    if (path === "" || path === "index.html") event.respondWith(page());
     else if (url.searchParams.has("v") || url.href.startsWith(LIBRARIES)) event.respondWith(keptFirst(request));
     else event.respondWith(freshFirst(request));
   }
