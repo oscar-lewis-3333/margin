@@ -98,6 +98,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
   let clearable = 0;  // of those, what Clear chat would take (not a revealed solution)
   let current = null; // the exchange being answered: { question, exchange, reply }
   let latest = "";
+  let latestCheck = null;
   let frame = 0;
 
   function refresh() {
@@ -228,27 +229,59 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     item.append(by, body);
     return { item, body };
   }
-  function draw(body, text) {
-    renderReply(body, text, { seen: false });
+  // check: a checked reply's { reading } goes first, folded away: it is there
+  // to spot a misreading of the working, not to read.
+  function draw(body, text, check = null) {
+    if (!check?.reading) {
+      renderReply(body, text, { seen: false });
+      decorate(body);
+      return;
+    }
+    const fold = document.createElement("details");
+    fold.className = "seen";
+    fold.open = !!body.querySelector(":scope > details.seen")?.open; // as the reader left it while it streams
+    const summary = document.createElement("summary");
+    summary.textContent = "Your working as read";
+    const reading = document.createElement("div");
+    renderReply(reading, check.reading, { seen: false });
+    fold.append(summary, ...reading.childNodes);
+    const rest = document.createElement("div");
+    renderReply(rest, text, { seen: false });
+    body.replaceChildren(fold, ...rest.childNodes);
     decorate(body);
   }
   // caption: what the reply is, shown above it ("Hint 3"), or "".
-  function addExchange(question, caption = "") {
+  // thumbs: small pictures sent with it (a check of the reader's working).
+  function addExchange(question, caption = "", { thumbs = [], verdict = "" } = {}) {
     const exchange = document.createElement("div");
     exchange.className = "chat-exchange";
     const asked = message("you", "You asked:");
     const reply = message("reply", "Reply:");
     asked.body.dir = "auto";
     asked.body.textContent = question; // as typed: a question is not a model's reply to be tidied
+    if (thumbs.length) {
+      const row = document.createElement("div");
+      row.className = "chat-thumbs";
+      row.append(...thumbs.map((src, i) => {
+        const img = document.createElement("img");
+        img.src = src;
+        img.alt = `Picture ${i + 1} of your working`;
+        return img;
+      }));
+      asked.body.append(row);
+    }
     const tag = document.createElement("p");
     tag.className = "chat-caption";
     const item = { exchange, caption: "" };
-    const setCaption = (text) => {
+    // verdict: a check's, which colours the caption.
+    const setCaption = (text, verdict = "") => {
       item.caption = text || "";
       tag.textContent = item.caption;
       tag.hidden = !item.caption;
+      if (verdict) tag.dataset.verdict = verdict;
+      else delete tag.dataset.verdict;
     };
-    setCaption(caption);
+    setCaption(caption, verdict);
     reply.item.insertBefore(tag, reply.body);
     const minimise = makeButton("–", () => fold(items.indexOf(item)));
     minimise.classList.add("icon", "plain", "chat-minimise");
@@ -312,7 +345,9 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       items.length = 0;
       foldFrom = null;
       log.textContent = "";
-      for (const { question, answer, caption } of chat) draw(addExchange(question, caption).reply, answer);
+      for (const { question, answer, caption, check } of chat) {
+        draw(addExchange(question, caption, { thumbs: check?.thumbs, verdict: check?.verdict }).reply, answer, check);
+      }
       if (live) {
         log.append(live.exchange);
         items.push(live.item);
@@ -327,7 +362,8 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       refresh();
     },
     // typed: it came from the box, not from a button, which leaves any draft there.
-    start(question, waiting, { typed = true } = {}) {
+    // thumbs: pictures sent with it, shown with the question.
+    start(question, waiting, { typed = true, thumbs = [] } = {}) {
       problem.textContent = "";
       timing.hidden = true;
       sent.hidden = true;
@@ -335,7 +371,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       if (typed) box.value = "";
       fit();
       fold(null); // a reply on its way is seen, with all before it
-      current = { ...addExchange(question), typed };
+      current = { ...addExchange(question, "", { thumbs }), typed };
       current.reply.setAttribute("aria-busy", "true");
       this.loading(waiting ? "Waiting for the request before it to finish" : "Thinking");
       refresh();
@@ -350,22 +386,25 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       current.reply.replaceChildren(p);
     },
     // Called as the reply streams in; draws at most once per frame.
-    setText(text) {
+    // check: a checked reply's { reading }, drawn folded above it.
+    setText(text, check = null) {
       latest = text;
+      latestCheck = check;
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
         if (!current) return;
-        draw(current.reply, latest);
+        draw(current.reply, latest, latestCheck);
         follow();
       });
     },
     // caption: what the reply turned out to be ("Hint 4"), known only now.
-    finish(answer, note = "", caption = "") {
+    // check: a checked reply's { reading, verdict }.
+    finish(answer, note = "", caption = "", check = null) {
       if (!current) return;
       stopDrawing();
-      if (caption) current.setCaption(caption);
-      draw(current.reply, answer);
+      if (caption) current.setCaption(caption, check?.verdict);
+      draw(current.reply, answer, check);
       current.reply.removeAttribute("aria-busy");
       count++;
       clearable++;

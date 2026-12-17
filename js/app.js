@@ -6,7 +6,7 @@ import { createThumbs } from "./thumbs.js";
 import { readPages, waitingForLimit, labelled, CannotRead } from "./reading.js";
 import { createDocText } from "./doctext.js";
 import { buildContext } from "./context.js";
-import { buildRequest, styleUsed, stripRung, asksForHint, asksForSolution, HINT_RUNGS, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
+import { buildRequest, styleUsed, stripRung, readCheck, asksForHint, asksForSolution, HINT_RUNGS, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
 import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
 import { runCompare, copyText } from "./compare.js";
@@ -1294,7 +1294,7 @@ function showRequest(area, lastSent) {
 // How much earlier text, and whether a picture goes, depend on the model in use.
 // title: also ask for a name for the note.
 // chat: the questions of a chat about that kind's answer, the new one included.
-async function prepare(entry, mode, { title = false, unhelpful = "", chat = null, deep = false, solution = "", hintRung = 1, hintNext = false, hintShown = false, signal, onProgress = () => {} } = {}) {
+async function prepare(entry, mode, { title = false, unhelpful = "", chat = null, deep = false, solution = "", hintRung = 1, hintNext = false, hintShown = false, checking = 0, signal, onProgress = () => {} } = {}) {
   const code = kindLang(mode);
   const language = answerLanguage();
   // A chat goes on in the style its answer was given in, whatever Settings says now.
@@ -1361,6 +1361,7 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     hintRung,
     hintNext,
     hintShown,
+    checking,
   });
   const sent = [
     `${(system.length + user.length).toLocaleString("en")} characters sent`,
@@ -1373,6 +1374,7 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     `lines placed by ${context.found === "none" ? "nothing (whole page sent)" : context.found}`,
     `mode ${mode}`,
     ...(chat ? [`follow-up ${chat.length}`] : []),
+    ...(checking ? [`checking ${checking} picture${checking === 1 ? "" : "s"} of working`] : []),
     ...(title ? ["title asked for"] : []),
     ...(unhelpful ? ["try again (earlier answer sent)"] : []),
     ...(code ? [`code in ${code}`] : []),
@@ -2072,10 +2074,215 @@ function checkState() {
   return { available: true, note: provider.free ? CHECK_NOTE_FREE : CHECK_NOTE_PAID, max };
 }
 
-// The marking request itself comes in the next step of building this; until
-// then, pressing the button says so and keeps the pictures.
-function checkWorking(entry, mode) {
-  entry.card.section(mode)?.chat.say("Checking your working isn't built yet: the pictures are ready for when it is.");
+// What a check's verdict is called above it. With no verdict (the marks
+// missing), it is only said to be checked: nothing unlocks or points.
+const CHECK_CAPTIONS = {
+  correct: "Your working: correct",
+  slips: "Your working: correct, with small slips",
+  partly: "Your working: partly correct",
+  notyet: "Your working: not right yet",
+  unreadable: "Your working: couldn't be read",
+};
+const CHECKED = "Your working, checked";
+
+// One request, not a chat turn: the lines, the hidden solution and the
+// pictures, to the strongest model. Text typed in the box is not sent. The
+// pictures stay in the tray until the marking has arrived.
+async function checkWorking(entry, mode, pictures) {
+  const { card, selection } = entry;
+  const k = kindOf(entry, mode);
+  if (!k.answer || !k.solution || k.chatJob || !pictures?.length) return;
+  const section = card.section(mode);
+  const view = section.chat;
+  const provider = getProvider();
+  const key = loadKey();
+  const option = modelChoice();
+  const deepModel = deepChoice() || { label: provider.deepLabel, model: provider.deepLabel, fallback: true };
+  const count = pictures.length;
+  const openSettings = { label: "Open Settings", run: () => settings.open() };
+  const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
+
+  view.start("Check my working", jobs.size > 0, { typed: false, thumbs: pictures.map((p) => p.thumb) });
+  if (provider.needsKey && !key) {
+    view.giveUp(`To check your working, add your ${provider.free ? "free " : ""}${provider.name} key in Settings.`, { bad: true });
+    view.setActions([openSettings]);
+    return;
+  }
+  const state = checkState(); // the provider may have changed since the button was drawn
+  if (!state.available) {
+    view.giveUp(state.note, { bad: true });
+    view.setActions([switchProvider]);
+    return;
+  }
+
+  const ctrl = new AbortController();
+  const job = { ctrl, entry, mode, undo: () => {} };
+  let ticker = null;
+  const settle = () => {
+    if (k.chatJob !== job) return;
+    k.chatJob = null;
+    section.setActions(kindActions(entry, mode));
+    hintButtons(entry, mode);
+  };
+  ctrl.signal.addEventListener("abort", () => {
+    clearInterval(ticker);
+    settle();
+    view.giveUp("Stopped. Your pictures are still there to check again.");
+  });
+  k.chatJob = job;
+  jobs.add(job);
+  section.setActions(kindActions(entry, mode));
+  hintButtons(entry, mode);
+  const gone = () => ctrl.signal.aborted || !card.el.isConnected;
+  let lastSent = null;
+  const sentAction = () => (testing.showTiming() && lastSent
+    ? [{ label: "What was sent", run: () => showRequest(view.sentArea(), lastSent) }]
+    : []);
+
+  // The wait in seconds, until the feedback starts: the strong model is slow.
+  let started = performance.now();
+  let firstAt = null;
+  let heard = false; // anything has arrived: the working is being read out
+  let asking = deepModel.model;
+  let progress = ""; // reading a box over many pages first
+  const tick = () => {
+    if (gone() || firstAt !== null) return;
+    if (progress) { view.loading(progress); return; }
+    const waited = Math.round((performance.now() - started) / 1000);
+    view.loading(`${heard ? "Reading your working" : "Checking your working"} with ${asking}: ${waited} s so far. This can take a minute or more`);
+  };
+
+  const release = await takeTurn();
+  try {
+    if (gone()) return;
+    active = job;
+    started = performance.now();
+    tick();
+    ticker = setInterval(tick, 1000);
+    const { system, user, parts, stable, image, pageImage, images, sent } = await prepare(entry, mode, {
+      deep: true, checking: count, solution: k.solution, signal: ctrl.signal,
+      onProgress: (text) => { progress = text; tick(); },
+    });
+    if (gone()) return;
+    progress = "";
+    started = performance.now(); // timings leave out reading the pages
+    tick();
+    // The working goes last, after any picture of the problem.
+    const working = pictures.map(({ mime, base64, width, height }) => ({ mime, base64, width, height }));
+    const all = [...images, ...working];
+    const shown = picturesSent({ image, pageImage, images });
+    lastSent = {
+      provider: provider.name,
+      model: deepModel.label,
+      summary: sent.join(" · "),
+      system: system.replace(inTags(k.solution), inTags(HIDDEN_SOLUTION)),
+      user,
+      image: [shown, `your working: ${working.map((p) => `${p.width}×${p.height}`).join(", ")} JPEG`].filter(Boolean).join("; "),
+    };
+    // The same lines, solution and pictures are marked the same: the pictures are known by their digests.
+    const region = !selection.box ? null : selection.parts?.length > 1 ? boxPlace(selection) : selection.region;
+    const digests = await Promise.all(working.map((p) => textDigest(p.base64))).catch(() => null);
+    const requestKey = digests && await textDigest(JSON.stringify({
+      provider: provider.id, model: "check:" + deepModel.id, system, user, doc: doc.id, page: selection.firstPage, region, pictures: digests,
+    })).catch(() => null);
+    const saved = requestKey ? await savedAnswer(requestKey).catch(() => null) : null;
+    if (gone()) return;
+
+    let streamed = "";
+    const onText = (delta) => {
+      if (gone()) return;
+      heard = true;
+      streamed += delta;
+      const parsed = readCheck(streamed, { arriving: true });
+      if (parsed.waiting) { tick(); return; } // still the reading: "Reading your working"
+      firstAt ??= performance.now();
+      view.setText(parsed.feedback, parsed);
+    };
+    const send = (level, signal) =>
+      provider.explain({ system, user, parts, stable, image, pageImage, images: all, key, deep: level, variant: option.id, deepVariant: deepModel.id, signal, onText })
+        .catch(keepPartial(signal));
+    // As "Think harder" does: the quicker model if the strong one has not started after a set wait.
+    const waitMs = provider.deepFallbackAfterMs && deepModel.fallback ? (testing.deepWaitMs() ?? provider.deepFallbackAfterMs) : 0;
+    let fellBack = false;
+    const ask = async () => {
+      let inner = new AbortController();
+      const relay = () => inner.abort();
+      ctrl.signal.addEventListener("abort", relay);
+      let switched = false;
+      const timer = waitMs ? setTimeout(() => { if (!heard) { switched = true; inner.abort(); } }, waitMs) : null;
+      try {
+        return await send(true, inner.signal);
+      } catch (err) {
+        if (!switched || ctrl.signal.aborted) throw err;
+        fellBack = true;
+        asking = provider.deepFallbackLabel;
+        tick();
+        inner = new AbortController();
+        return await send("fallback", inner.signal);
+      } finally {
+        clearTimeout(timer);
+        ctrl.signal.removeEventListener("abort", relay);
+      }
+    };
+    const result = saved || await ask();
+    if (gone()) return;
+    clearInterval(ticker);
+    const parsed = readCheck(tidyReply(String(result?.text ?? "")));
+    if (!parsed.feedback && !parsed.reading) throw new Error("the provider returned no text");
+    const answer = [parsed.feedback, result.cutOff ? CHAT_CUT_OFF : ""].filter(Boolean).join("\n\n");
+    const caption = CHECK_CAPTIONS[parsed.verdict] || CHECKED;
+    const check = {
+      verdict: parsed.verdict, route: parsed.route, hint: parsed.hint, reading: parsed.reading,
+      pictures: count, thumbs: pictures.map((p) => p.thumb), ...(result.cutOff && { cutOff: true }),
+    };
+    const done = performance.now();
+    k.chat = [...k.chat, { question: "Check my working", answer, caption, check, provider: provider.name, model: result.model }];
+    settle();
+    section.setStatus(statusOf(k));
+    inviteAnswer(entry, mode);
+    view.finish(answer, [
+      fellBack ? `${deepModel.model} had not started after ${Math.round(waitMs / 1000)} seconds, so this was marked by ${provider.deepFallbackLabel}.` : "",
+      result.cutOff ? "The marking was cut off before it finished. Press Check my working to try again." : "",
+    ].filter(Boolean).join(" "), caption, check);
+    if (!result.cutOff) view.clearPictures(); // kept to try again
+    if (testing.showTiming()) {
+      view.setTiming([
+        ...(saved ? [`From saved answers (first asked ${shortDate(saved.savedAt)}); nothing was sent`] : []),
+        `Feedback began ${seconds((firstAt ?? done) - started)}`,
+        `full answer ${seconds(done - started)}`,
+        provider.name,
+        result.model ?? "model not reported",
+        `verdict ${parsed.verdict || "missing"}`,
+        `route ${parsed.route || "missing"}`,
+        ...(parsed.hint ? [`see hint ${parsed.hint}`] : []),
+        ...(result.cutOff ? ["cut off"] : []),
+        ...(result.cache ? [result.cache] : []),
+        ...sent,
+      ].join(" · "));
+    }
+    view.setActions(sentAction());
+    if (requestKey && !saved && !result.cutOff) {
+      saveAnswer(requestKey, { text: result.text, model: result.model, thinking: result.thinking, provider: provider.id }).catch(() => {});
+    }
+    await persistNote(entry);
+  } catch (err) {
+    if (gone() || err?.name === "AbortError") return;
+    settle();
+    view.giveUp(
+      (err instanceof CannotRead ? err.message : friendlyMessage(err, provider.name)) + " Your pictures are still there to check again.",
+      { detail: err?.detail, bad: true },
+    );
+    view.setActions([
+      ...(err?.kind === "key" ? [openSettings] : []),
+      ...(suggestsSwitch(err) ? [switchProvider] : []),
+      ...sentAction(),
+    ]);
+  } finally {
+    clearInterval(ticker);
+    if (active === job) active = null;
+    jobs.delete(job);
+    release();
+  }
 }
 
 // Hints, after the last rung: the hidden solution, shown in the chat as the

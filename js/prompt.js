@@ -491,6 +491,107 @@ const HINTS_SHOWN = (solution) =>
   EVERY_SYMBOL +
   "\nThe worked solution they have been shown:\n<solution>\n" + solution + "\n</solution>";
 
+// Checking the reader's working: pictures of it, marked against the hidden
+// solution by the strongest model. The reply is the working as read, then a
+// line of marks for the app (never shown), then the feedback. The marks come
+// before the feedback so the verdict is known as soon as the feedback starts.
+// The marker points to a hint but never gives one: hints stay on the ladder.
+// count: how many pictures of working come last among the attached images.
+const HINTS_MARK = (solution, count) =>
+  "You are a strict but fair examiner. Someone revising has worked on the problem in the lines given below " +
+  `under "Lines", and the last ${count === 1 ? "attached image is a picture" : `${count} attached images are pictures`} ` +
+  "of their own working on it" + (count === 1 ? "" : ", in order") + ". Mark it.\n\n" +
+  "Reply in exactly this order:\n" +
+  '1. A paragraph that begins "Reading:", then exactly what their working says, in order, with formulas in ' +
+  "LaTeX. Copy it as written, mistakes included: never correct or complete it. Write [unreadable] wherever you " +
+  'cannot read a word or symbol with confidence, and where something could be read two ways, give both, as in ' +
+  '"$x_1$ (or $x_l$)". It is folded away, for them to check your reading if they wish.\n' +
+  "2. A line of its own with the marks: [[verdict: V]] [[route: R]], and [[see hint N]] only where the rules " +
+  "below ask for it. The app reads them and never shows them, so write them exactly as here, and keep them and " +
+  'the word "Reading:" in English whatever language you are asked to write in.\n' +
+  "3. Your feedback to them.\n\n" +
+  "The verdict V is one of:\n" +
+  "- correct: a complete, correct solution, with every step it needs, reaching the answer or finishing the proof.\n" +
+  "- slips: the method and reasoning are right throughout, but there are small slips that do not change the " +
+  "method, such as a sign, an arithmetic or copying error, or a small missing justification, even if one changes the final value.\n" +
+  "- partly: some of it is right, but there is a real error, a gap, an unjustified step, or it stops before the end.\n" +
+  "- notyet: wrong from the start, or nothing in it leads towards a solution.\n" +
+  "- unreadable: the pictures show no working on this problem, or too little can be read to mark it. Then give " +
+  "no route, and say in one sentence what is wrong with the pictures (blurred, cut off, another problem) and stop.\n" +
+  "A final answer with no working, or with working that does not justify it, is never correct or slips: it is partly. " +
+  "Judge only what the working shows, not what they may have meant.\n\n" +
+  "The route R is one of:\n" +
+  "- same: their method is the one in your solution below, step for step or close to it.\n" +
+  "- other: a different method that can still lead to a correct solution. Mark it on its own terms, not against yours.\n" +
+  "- deadend: a method that cannot lead to a solution of this problem. It is never correct or slips.\n\n" +
+  "The feedback, talking to them as \"you\":\n" +
+  "- correct: say so plainly in a sentence or two. Nothing more.\n" +
+  "- slips: say the method and reasoning are right, then quote each slip as they wrote it and give the correction, briefly.\n" +
+  "- partly or notyet: say briefly what is right, if anything. Then quote the first step that is wrong, as they " +
+  "wrote it, and say why it is wrong and what to look at again. Stop there: never say how to put it right, never " +
+  "give a hint or the next step, and say nothing about anything after that step. On a dead end, say in one " +
+  "sentence why the method cannot work, without saying what to do instead.\n" +
+  "- Never quote your solution, or give any step of it that their working does not already have.\n" +
+  "- At most six sentences, not counting the reading.\n" +
+  '- Never mention "the passage", "the highlighted text" or that anything was selected, never mention hints, ' +
+  'and never label parts of the reply ("Verdict:", "Feedback:", "Key idea").\n' +
+  EVERY_SYMBOL +
+  "\nPointing to a hint: the hints, which they may have had some of, cover in turn: " +
+  STEPS.map((x, i) => `${i + 1}, ${x.covered}`).join("; ") + ". When the route is same and the verdict is " +
+  "partly or notyet, add [[see hint N]], where N is the hint that covers their first wrong step. When the route " +
+  "is deadend, add [[see hint 2]]. Otherwise add none.\n" +
+  "\nYour own worked solution, which they cannot see. Mark against it, but accept any correct method, and never quote it:\n" +
+  "<solution>\n" + solution + "\n</solution>";
+
+// The marks in a checked reply. An unknown verdict is no verdict.
+export const VERDICTS = ["correct", "slips", "partly", "notyet", "unreadable"];
+const VERDICT_MARK = /\[\[\s*verdict\s*:\s*([a-z -]+?)\s*\]\]/i;
+const ROUTE_MARK = /\[\[\s*route\s*:\s*([a-z -]+?)\s*\]\]/i;
+const SEE_MARK = /\[\[\s*see\s+hint\s+(\d)\s*\]\]/i;
+const ANY_MARK = /\[\[[^\]\n]{0,40}\]\][ \t]*/g;
+const READING_LABEL = /^\s*(?:\*\*|__)?reading\s*:\s*(?:\*\*|__)?\s*/i;
+// A checked reply in its parts: { reading, feedback, verdict, route, hint }.
+// arriving: more is on its way. Until the verdict mark arrives everything is
+// still the reading, so nothing is shown (waiting); a mark only partly
+// arrived is not shown either. A finished reply with no marks has no verdict:
+// a leading "Reading:" paragraph is still folded away.
+export function readCheck(text, { arriving = false } = {}) {
+  const raw = String(text || "");
+  const mark = raw.match(VERDICT_MARK);
+  const plain = (s) => s.replace(ANY_MARK, "");
+  if (!mark) {
+    if (arriving) return { reading: "", feedback: "", verdict: "", route: "", hint: 0, waiting: true };
+    const lead = raw.trimStart();
+    if (READING_LABEL.test(lead)) {
+      const end = lead.search(/\n\s*\n/);
+      const reading = end < 0 ? lead : lead.slice(0, end);
+      return { reading: plain(reading.replace(READING_LABEL, "")).trim(), feedback: plain(end < 0 ? "" : lead.slice(end)).trim(), verdict: "", route: "", hint: 0 };
+    }
+    return { reading: "", feedback: plain(raw).trim(), verdict: "", route: "", hint: 0 };
+  }
+  const word = mark[1].toLowerCase().replace(/[\s-]+/g, "");
+  const verdict = VERDICTS.includes(word) ? word : "";
+  const route = (raw.match(ROUTE_MARK)?.[1] || "").toLowerCase().replace(/[\s-]+/g, "");
+  const hint = Number(raw.match(SEE_MARK)?.[1] || 0);
+  let reading = raw.slice(0, mark.index);
+  let feedback = raw.slice(mark.index + mark[0].length);
+  if (arriving) feedback = feedback.replace(/\[\[?[^\]\n]{0,40}$/, ""); // a mark still arriving
+  // Marks put first: the reading is the paragraph after them.
+  if (!reading.trim() && READING_LABEL.test(plain(feedback))) {
+    const rest = plain(feedback).trimStart();
+    const end = rest.search(/\n\s*\n/);
+    reading = end < 0 ? rest : rest.slice(0, end);
+    feedback = end < 0 ? "" : rest.slice(end);
+  }
+  return {
+    reading: plain(reading).replace(READING_LABEL, "").trim(),
+    feedback: plain(feedback).trim(),
+    verdict,
+    route: ["same", "other", "deadend"].includes(route) ? route : "",
+    hint: hint >= 1 && hint <= HINT_RUNGS ? hint : 0,
+  };
+}
+
 // A stray "[[hint 3]]" or "[Hint n]" a model adds by habit is not shown, nor
 // a label it starts with ("Rung 3:", "**Hint 2 of 5.**").
 const RUNG_MARK = /\[{1,2}\s*hint\s*(\d|n)\s*\]{1,2}[ \t]*\n?/gi;
@@ -685,6 +786,8 @@ const CODE_FORMAT =
 // chat: the instruction for follow-up questions about that kind's answer.
 // solution, hintRung, hintNext: for a Hints chat, the hidden worked solution,
 // the rung reached, and whether this reply is the next hint.
+// checking (Hints): how many pictures of the reader's working, sent last, are
+// to be marked against that solution (see readCheck).
 // style, styleNote: the teaching style (an id from STYLES) and, for "other",
 // the reader's own description. Only Intuition, Define and Why use them.
 // Returns { system, user, parts, stable }, and for a first Hints request
@@ -692,12 +795,13 @@ const CODE_FORMAT =
 // `user`; the first `stable` of them are whole earlier pages, which stay the
 // same from one highlight to the next, so they come first and a provider
 // that caches can reuse them.
-export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false, hintShown = false }) {
+export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false, hintShown = false, checking = 0 }) {
   const picture = boxed && hasImage;
   const code = kindLang(mode); // "Test it in ..." kinds name their language
   const summary = mode === "summary";
   const hints = mode === "hints";
-  const task = chat
+  const marking = hints && checking > 0;
+  const task = marking ? HINTS_MARK(solution, checking) : chat
     ? (summary ? SUMMARY_CHAT : hints ? (hintShown ? HINTS_SHOWN(solution) : HINTS_TUTOR(solution, hintRung, hintNext)) : chatTask(mode))
     : summary ? summaryTask(lines, { boxed, pages }) : hints ? HINTS_SOLVE : code ? codeTask(code) : TASKS[mode] || TASKS.intuition;
   // Everything after the task. Hints has neither the picture rules (they ask
@@ -715,7 +819,7 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
     : task + rest) +
     (title && !(hints && !chat) ? "\n\n" + TITLE : "");
   // Hints, first request: the system for the first hint, once the solution is known.
-  const firstHint = hints && !chat ? (worked) => HINTS_TUTOR(worked, 0, true) + rest + (title ? "\n\n" + TITLE : "") : undefined;
+  const firstHint = hints && !chat && !marking ? (worked) => HINTS_TUTOR(worked, 0, true) + rest + (title ? "\n\n" + TITLE : "") : undefined;
 
   const parts = [];
   let user = "";
@@ -764,6 +868,10 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
   }
   if (after.trim()) {
     user += "\n\nText just after the box on the same page:\n<after>\n" + after.trim() + "\n</after>";
+  }
+  if (marking) {
+    user += `\n\nThe last ${checking === 1 ? "attached image is a picture" : `${checking} attached images are pictures`} ` +
+      "of their working, to be marked; any images before them show the problem.";
   }
   if (unhelpful.trim() && !hints) { // Hints tries again by solving afresh
     user +=
