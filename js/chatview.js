@@ -85,7 +85,8 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     sendButton.hidden = !!current;
     sendButton.disabled = !box.value.trim();
     stopButton.hidden = !current;
-    cancelButton.hidden = !!current || count > 0;
+    // Not with a button for what comes next (Hints): hiding the chat would take that too.
+    cancelButton.hidden = !!current || count > 0 || next.childElementCount > 0;
     clearButton.hidden = !!current || !count;
     extra.hidden = !!current;
     next.hidden = !!current || !next.childElementCount;

@@ -56,7 +56,8 @@ async function explain({ system, user, turns = [], parts, stable = 0, image, pag
   // begins with the same pages, so Anthropic reuses them at a tenth of the
   // price. What changes (the picture, the nearest text, the lines) comes after.
   const content = [];
-  const stablePages = stable > 0 && parts ? parts.slice(0, stable) : [];
+  // A blank page is an empty part, and Anthropic refuses empty text blocks.
+  const stablePages = stable > 0 && parts ? parts.slice(0, stable).filter((text) => text.trim()) : [];
   stablePages.forEach((text) => content.push({ type: "text", text }));
   if (stablePages.join("").length >= MIN_CACHE_CHARS) {
     content[content.length - 1].cache_control = { type: "ephemeral" };

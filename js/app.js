@@ -1340,7 +1340,10 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
     section.setStatus(statusOf(k));
     section.setActions(kindActions(entry, mode));
     section.setState(previous ? "done" : "empty");
-    if (previous) section.setText(previous);
+    if (previous) {
+      section.setText(previous);
+      inviteAnswer(entry, mode); // its chat was hidden while it was being replaced
+    }
   };
   const openSettings = { label: "Open Settings", run: () => settings.open() };
   const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
@@ -1352,6 +1355,7 @@ async function ask(entry, mode, deep = false, { again = false } = {}) {
       section.setText(previous);
       section.setStatus(message);
       section.setState("done");
+      inviteAnswer(entry, mode); // as in restore
     } else {
       section.setMessage(message, detail);
       section.setState("failed");

@@ -14,7 +14,8 @@ export async function* sseEvents(stream) {
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
-    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+    // Over the whole buffer: a chunk can end between a \r and its \n.
+    buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, "\n");
     let cut;
     while ((cut = buffer.indexOf("\n\n")) >= 0) {
       const event = parse(buffer.slice(0, cut));

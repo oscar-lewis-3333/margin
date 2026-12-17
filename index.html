@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.16-29";
-    window.MARGIN_FINGERPRINT = "79135f8745bd27fb";
+    window.MARGIN_VERSION = "2026.12.17-2";
+    window.MARGIN_FINGERPRINT = "8c7ab600be9165ef";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -63,7 +63,8 @@
 
     // The bundled libraries (see vendor/README.md). Their versions are written
     // here and nowhere else in the app.
-    var PDFJS_DIR = "vendor/pdfjs-dist-6.5.438";
+    // PDF.js's "legacy" build: the modern one starts only in the newest browsers.
+    var PDFJS_DIR = "vendor/pdfjs-dist-6.5.438-legacy";
     var KATEX_DIR = "vendor/katex-0.19.1";
 
     (function () {
@@ -202,7 +203,7 @@
       </section>
 
       <p id="loadError" class="error load-error" role="alert" hidden>
-        <span data-app-name></span> couldn't load some of its parts. Reload this page; if that does not help, check your internet connection.
+        <span data-app-name></span> couldn't load some of its parts. Reload this page; if that does not help, check your internet connection or update your browser.
       </p>
     </div>
 
@@ -399,7 +400,15 @@
     // Put the app's name into the page (see APP_NAME at the top).
     document.querySelectorAll("[data-app-name]").forEach(function (el) { el.textContent = window.APP_NAME; });
   </script>
-  <script type="module">import "./js/app.js";</script>
+  <script type="module">
+    // A part that downloads but fails to run is no script "error" event. Safari can
+    // even report such an import as a success, so ask whether the app got to the end.
+    import("./js/app.js").catch(console.error).then(() => {
+      // PDF.js sizes pages with CSS round(): without it they are 0 pixels high.
+      const canShowPages = CSS.supports("width", "round(down, 10.5px, 1px)");
+      if (!document.documentElement.dataset.ready || !canShowPages) document.getElementById("loadError").hidden = false;
+    });
+  </script>
   <script>
     // Keep a copy of the app's own files so it opens without a connection.
     if ("serviceWorker" in navigator && location.protocol !== "file:") {
