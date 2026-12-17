@@ -165,10 +165,10 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {} } = {}
     say(input.value ? "A key is saved in this browser." : "No key saved yet.");
   }
 
-  function save() {
-    const key = input.value.trim();
+  // key, provider: what to save; by default what is in the box, for the provider chosen now.
+  function save(key = input.value.trim(), provider = chosenProvider()) {
     if (!key) { say("Paste your key into the box first.", "bad"); return false; }
-    if (!write(keyName(chosenProvider()), key)) {
+    if (!write(keyName(provider), key)) {
       say("This browser wouldn't save the key. Private browsing can cause this.", "bad");
       return false;
     }
@@ -305,6 +305,13 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {} } = {}
   $("saveKey").addEventListener("click", () => {
     if (save()) say("Key saved in this browser.", "ok");
   });
+  // Enter would submit the form, which closes Settings (Close is its submit
+  // button) without saving: in the key box it saves instead.
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    if (save()) say("Key saved in this browser.", "ok");
+  });
   $("removeKey").addEventListener("click", () => {
     write(keyName(chosenProvider()), null);
     input.value = "";
@@ -314,13 +321,19 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {} } = {}
     const key = input.value.trim();
     if (!key) { say("Paste your key into the box first.", "bad"); return; }
     const provider = getProvider();
+    const owner = chosenProvider(); // whose key it is (getProvider may be the practice one)
     keyTest?.abort();
     keyTest = new AbortController();
     testBtn.disabled = true;
     say("Testing the key…");
     try {
       const note = await provider.testKey(key, keyTest.signal);
-      say(save() ? "This key works. It has been saved." + (note ? " " + note : "") : status.textContent, "ok");
+      // The key that was tested is saved, even if the box has changed since.
+      if (!save(key, owner)) return; // save() has said why
+      const changed = input.value.trim() !== key;
+      say((changed
+        ? "The key you tested works and has been saved. The box has changed since; press Save key to keep that one instead."
+        : "This key works. It has been saved.") + (note ? " " + note : ""), "ok");
     } catch (err) {
       if (err?.name !== "AbortError") say(friendlyMessage(err, provider.name), "bad");
     } finally {

@@ -1,8 +1,9 @@
 // Practice provider: canned replies, no network, no key.
 // Switched on by adding ?mock=1 to the address. To rehearse a failure use
 // ?mock=key, ?mock=rate, ?mock=busy, ?mock=network, ?mock=blocked or ?mock=empty.
-// ?mock=slow makes the fast answer take several seconds (to test cancelling).
+// ?mock=slow makes the fast answer, and Test key, take several seconds (to test cancelling).
 // ?mock=stuck makes "Think harder" never start (to test the switch to the fallback).
+// ?mock=hang makes ordinary answers never arrive (to test Stop, and the queue behind them).
 // ?mock=cutoff loses the connection half-way through each answer; ?mock=long
 // stops each answer at its length limit (both to test "Answer cut off").
 import { ProviderError } from "./errors.js";
@@ -40,6 +41,7 @@ export function createMock(mode) {
   const failure = FAILURES.includes(mode) ? mode : null;
   const slow = mode === "slow";
   const stuck = mode === "stuck";
+  const hang = mode === "hang";
   const cutoff = mode === "cutoff";
   const long = mode === "long";
   return {
@@ -77,6 +79,7 @@ export function createMock(mode) {
     },
     async reply({ system, user, turns, image, pageImage, images = [], signal, deep, variant, deepVariant, onText }) {
       if (stuck && deep === true) await wait(3600000, signal); // never answers; only an abort ends it
+      if (hang && !deep && !/Reply with the name only/.test(system)) await wait(3600000, signal); // likewise
       if (/Reply with the name only/.test(system)) { // a name for an unnamed note (nameRequest)
         await wait(200, signal);
         if (failure) throw new ProviderError(failure, `mock failure: ${failure}`);
@@ -166,7 +169,7 @@ export function createMock(mode) {
       };
     },
     async testKey(key, signal) {
-      await wait(300, signal);
+      await wait(slow ? 3000 : 300, signal); // slow: time to change the box during a test
       if (failure || key.trim().toLowerCase() === "bad") {
         throw new ProviderError(failure || "key", "mock key test failure");
       }

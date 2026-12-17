@@ -224,7 +224,9 @@ export function createSidebar() {
       box.setAttribute("aria-label", "Note name");
       let done = false;
       const was = title; // another tab may rename it while the box is open
-      const finish = (save) => {
+      // refocus: Enter or Escape, so the keyboard stays on the note. Not when
+      // the reader clicked away: focus stays where they clicked.
+      const finish = (save, refocus) => {
         if (done) return;
         done = true;
         const text = box.value.replace(/\s+/g, " ").trim();
@@ -234,13 +236,13 @@ export function createSidebar() {
           showName();
           onRename(text);
         }
-        name.focus();
+        if (refocus) name.focus();
       };
       box.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") { e.preventDefault(); finish(true); }
-        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+        if (e.key === "Enter") { e.preventDefault(); finish(true, true); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false, true); }
       });
-      box.addEventListener("blur", () => finish(true));
+      box.addEventListener("blur", () => finish(true, false));
       box.addEventListener("click", (e) => e.stopPropagation());
       name.replaceWith(box);
       box.focus();

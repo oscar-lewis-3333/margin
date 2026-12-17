@@ -37,6 +37,8 @@ const QUOTE_CHARS = 140;
 const SUMMARY_CONTEXT_CHARS = 3000; // a summary needs earlier text only for who and what is meant
 const NAME_FROM_CHARS = 3000; // a box can hold a whole document; a name needs only its start
 const SPARSE_PAGE_CHARS = 400; // a page with less selectable text than this is treated as a scan or handwriting
+const STOP_AFTER_MS = 10000;   // an ordinary answer takes about 6 s: past this it may be stuck, so Stop is offered
+const NAME_TIMEOUT_MS = 30000; // a note's name is asked unseen, and must not hold up the requests behind it
 
 const settings = initSettings({ onLanguage: () => refreshLabels(), onTiming: () => refreshActions() });
 
@@ -251,18 +253,20 @@ function restoreCard(saved) {
   return entry;
 }
 
-// Fill a kind's fold with the answer it has.
-function showAnswer(entry, mode) {
+// Fill a kind's fold with the answer it has. text, chat: false leaves that part
+// as drawn (an update from another tab that did not change it), so a
+// selection in it, or anything shown under the chat, is not lost.
+function showAnswer(entry, mode, { text = true, chat = true } = {}) {
   const k = kindOf(entry, mode);
   const section = entry.card.section(mode);
   if (!section) return;
   section.setLabel(labelOf(entry, mode));
-  section.setText(k.answer);
+  if (text) section.setText(k.answer);
   section.setStatus(statusOf(k));
-  section.setTiming("");
+  if (text) section.setTiming("");
   section.setState("done");
   section.setActions(kindActions(entry, mode));
-  section.chat.show(k.chat);
+  if (chat) section.chat.show(k.chat);
   inviteAnswer(entry, mode);
 }
 
@@ -454,8 +458,9 @@ function adopt(entry, saved) {
     if (now) {
       const into = kindOf(entry, mode);
       const from = kindFrom(now);
+      const had = into.answer ? { text: into.answer, chat: into.chat } : null; // on show, if anything
       Object.assign(into, from, (into.answer !== from.answer || (into.solution || "") !== from.solution) && { take: (into.take || 0) + 1 });
-      showAnswer(entry, mode);
+      showAnswer(entry, mode, { text: had?.text !== into.answer, chat: !had || !same(had.chat, into.chat) });
       entry.base.answers[mode] = now;
     } else {
       delete entry.kinds[mode];
@@ -993,7 +998,7 @@ function onSelectionSettled() {
   if (boxSelect.isActive()) return;
   const selection = readSelection();
   if (!selection) {
-    sidebar.clearPending();
+    if (!pendingBox) sidebar.clearPending(); // a waiting box has no text selection to lose
     lastKey = null;
     return;
   }
@@ -1005,7 +1010,9 @@ function onSelectionSettled() {
 
 // A finished highlight or box: start at once, or wait for a click on "Explain"
 // (or on one of the kinds, when the kind is chosen after each highlight).
+let pendingBox = false; // what waits in the panel (if anything) is a drawn box
 function handle(selection) {
+  pendingBox = !!selection.box;
   const words = selection.text ? selection.text.split(" ").length : 0;
   if (chooseModeAfter()) {
     sidebar.open();
@@ -1029,7 +1036,8 @@ function dismissPending() {
   if (readSelection()) document.getSelection().removeAllRanges();
 }
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || $("pending").hidden || document.querySelector("dialog[open]")) return;
+  // Not the Escape that switched Draw a box off (boxselect.js): one thing per press.
+  if (e.key !== "Escape" || e.defaultPrevented || $("pending").hidden || document.querySelector("dialog[open]")) return;
   if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
   dismissPending();
 });
@@ -1147,16 +1155,20 @@ async function nameNote(entry) {
   const job = { ctrl, entry, undo: () => {} };
   jobs.add(job);
   const release = await takeTurn();
+  let timer = null;
   try {
     if (ctrl.signal.aborted || entry.title) return;
     active = job;
+    timer = setTimeout(() => ctrl.abort(), NAME_TIMEOUT_MS); // quietly, like any failure here
     const result = await provider.explain({ system, user, key, variant: modelChoice().id, signal: ctrl.signal, onText: () => {} });
+    if (result?.cutOff) return; // a name that broke off is not a name
     const title = cleanName(result?.text);
     if (!title || entry.title || ctrl.signal.aborted) return;
     entry.title = title;
     entry.card.setTitle(title);
     if (entry.note) await persistNote(entry);
   } catch { /* named next time it is opened */ } finally {
+    clearTimeout(timer);
     entry.naming = false;
     if (active === job) active = null;
     jobs.delete(job);
@@ -1604,12 +1616,21 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
   let ticker = null;
   let reading = ""; // what is being read first, for a box over many pages
   let setAsking = () => {};
+  const stopButton = [{ label: "Stop", run: () => stopJob(job) }];
+  // An ordinary request offers Stop while it waits its turn, or once it has run
+  // longer than an answer should take; once offered, it stays until the end.
+  let stopTimer = null;
+  const offerStopLater = () => {
+    stopTimer = setTimeout(() => { if (k.busy && !ctrl.signal.aborted) section.setActions(stopButton); }, STOP_AFTER_MS);
+  };
+  // Stopped while still waiting, it never reaches `finally`: its timers go now.
+  ctrl.signal.addEventListener("abort", () => { clearInterval(ticker); clearTimeout(stopTimer); });
   if (deep) {
     // Show the wait in seconds, with a way out.
-    section.setActions([{ label: "Stop", run: () => stopJob(job) }]);
+    section.setActions(stopButton);
     let asking = deepModel.model;
     const tick = () => {
-      if (firstAt !== null) return;
+      if (firstAt !== null || ctrl.signal.aborted) return;
       if (reading) { section.setStatus(reading, true); return; }
       const waited = Math.round((performance.now() - started) / 1000);
       section.setStatus(`Thinking harder with ${asking}: ${waited} s so far. This is slower and can take a minute or more`, true);
@@ -1618,7 +1639,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     ticker = setInterval(tick, 1000);
     setAsking = (name) => { asking = name; tick(); };
   } else {
-    section.setActions([]);
+    section.setActions(waiting ? stopButton : []);
     section.setStatus("");
     section.loading(waiting ? "Waiting for the explanation before it to finish" : "Thinking");
   }
@@ -1628,6 +1649,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     if (ctrl.signal.aborted) return;
     active = job;
     if (waiting && !deep) section.loading("Thinking");
+    if (!deep && !waiting) offerStopLater();
     started = performance.now(); // timings leave out the wait
     const onProgress = (text) => {
       if (ctrl.signal.aborted) return;
@@ -1635,7 +1657,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       if (deep) section.setStatus(text, true);
       else {
         section.loading(text);
-        section.setActions([{ label: "Stop", run: () => stopJob(job) }]);
+        section.setActions(stopButton);
       }
     };
     const { system, user, parts, stable, image, pageImage, images, notes, context, sent, styled, style, firstHint } =
@@ -1644,10 +1666,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     if (reading) {
       reading = "";
       started = performance.now();
-      if (!deep) {
-        section.loading("Thinking");
-        section.setActions([]);
-      }
+      if (!deep) section.loading("Thinking"); // its Stop stays: reading many pages already took a while
     }
     k.lastSent = {
       provider: provider.name,
@@ -1865,6 +1884,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     else failed(friendlyMessage(err, provider.name), err?.detail || "", actions);
   } finally {
     clearInterval(ticker);
+    clearTimeout(stopTimer);
     if (active === job) active = null;
     jobs.delete(job);
     release();

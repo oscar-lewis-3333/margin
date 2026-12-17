@@ -3,7 +3,7 @@ import * as pdfjsLib from "pdfjs";
 
 // The PDF.js viewer component reads the core library from a global.
 globalThis.pdfjsLib = pdfjsLib;
-const { EventBus, PDFViewer, PDFLinkService } = await import("pdfjs-viewer");
+const { EventBus, PDFViewer, PDFLinkService, LinkTarget } = await import("pdfjs-viewer");
 
 // Folder of the pinned PDF.js package, worked out from the import map.
 const PDFJS_BASE = new URL("../", import.meta.resolve("pdfjs")).href;
@@ -33,7 +33,9 @@ export function pageInnerBox(pageEl) {
 // element when it redraws it, so anything added to it must be added again).
 export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
   const eventBus = new EventBus();
-  const linkService = new PDFLinkService({ eventBus });
+  // A web link in the PDF opens in a new tab: in this one it would replace the
+  // app and the open document. Links to pages inside the PDF still jump there.
+  const linkService = new PDFLinkService({ eventBus, externalLinkTarget: LinkTarget.BLANK, externalLinkRel: "noopener noreferrer nofollow" });
   const pdfViewer = new PDFViewer({ container, eventBus, linkService });
   linkService.setViewer(pdfViewer);
 

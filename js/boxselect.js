@@ -145,7 +145,9 @@ export function createBoxSelect(container, { onBox, onChange }) {
   });
   container.addEventListener("pointercancel", cancel);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && active && !document.querySelector("dialog[open]")) setActive(false);
+    if (e.key !== "Escape" || !active || document.querySelector("dialog[open]")) return;
+    e.preventDefault(); // handled: the app does not also dismiss a box waiting in the panel
+    setActive(false);
   });
 
   return { setActive, isActive: () => active };

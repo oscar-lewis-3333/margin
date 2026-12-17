@@ -32,7 +32,7 @@ Open <http://localhost:8765/>. Useful address switches while developing:
 |---|---|
 | `?mock=1` | Practice mode: canned answers, no key, nothing sent |
 | `?mock=rate`, `?mock=key`, `?mock=busy`, `?mock=network`, `?mock=blocked`, `?mock=empty` | Practice mode that fails in that way |
-| `?mock=slow`, `?mock=stuck` | A slow answer; a "Think harder" that never starts |
+| `?mock=slow`, `?mock=stuck`, `?mock=hang` | A slow answer; a "Think harder" that never starts; an ordinary answer that never arrives |
 | `?mock=cutoff`, `?mock=long` | Answers that break off half-way: a lost connection; the length limit |
 | `?timing=1` | Timing and what was sent, on each card |
 
