@@ -13,14 +13,18 @@ import katex from "katex";
 //                          (\|x\| norms, \{1,2\} sets, a \, space).
 //                          Maths that is plainly maths (it holds \, ^, _ or {,
 //                          which prices never do) may also have spaces at its
-//                          ends or run over a line break: "$ x^2 $".
+//                          ends or run over a line break: "$ x^2 $". Its
+//                          closing $ must then be followed by a space,
+//                          punctuation or the end: in "costs $5 for x_i units
+//                          and $y$", the $ before y opens maths, so it cannot
+//                          close "$5 for x_i units and $".
 // A $ written as \$ is a plain dollar sign. A $ that is never closed (a reply
 // cut off part-way) stays as written.
 const MATHS = new RegExp([
   String.raw`(?<!\\)\$\$[\s\S]+?(?<!\\)\$\$`,
   String.raw`\\\[[\s\S]+?\\\]`,
   String.raw`\\\([\s\S]+?\\\)`,
-  String.raw`(?<![\\$])\$(?:(?=[^\s$])(?:\\.|[^$\\\n])*?(?:\\.|[^\s\\$])|(?=[^$]*?[\\^_{])(?:\\.|(?!\n\s*\n)[^$\\]){1,400}?)\$(?![\d$])`,
+  String.raw`(?<![\\$])\$(?:(?=[^\s$])(?:\\.|[^$\\\n])*?(?:\\.|[^\s\\$])\$(?![\d$])|(?=[^$]*?[\\^_{])(?:\\.|(?!\n\s*\n)[^$\\]){1,400}?\$(?=[\s.,;:!?)\]'"’”-]|$))`,
 ].join("|"), "g");
 
 // Display environments a model sometimes writes with no $$ round them
@@ -111,24 +115,33 @@ function latexPreview(source) {
 // Splits a reply into prose and fenced code blocks, in order. A block whose
 // closing fence has not arrived yet (still streaming) runs to the end.
 // Each part: { prose } or { code, lang, raw }, where raw is the original text.
+// A fence may be indented, as models do inside a numbered or bulleted list;
+// its code loses that indentation. Backticks part-way along a line are not a fence.
 export function splitCode(text) {
   const parts = [];
   let rest = text;
   for (;;) {
-    const open = rest.search(/(^|\n)```/);
-    if (open < 0) { parts.push({ prose: rest }); return parts; }
-    const fenceAt = rest[open] === "\n" ? open + 1 : open;
-    parts.push({ prose: rest.slice(0, fenceAt) });
-    const after = rest.slice(fenceAt + 3);
+    const open = rest.match(/(^|\n)([ \t]*)```/);
+    if (!open) { parts.push({ prose: rest }); return parts; }
+    const lineAt = open.index + open[1].length; // where the fence's line starts, with its indentation
+    const indent = open[2];
+    const fenceEnd = lineAt + indent.length + 3;
+    parts.push({ prose: rest.slice(0, lineAt) });
+    const after = rest.slice(fenceEnd);
     const nl = after.indexOf("\n");
-    if (nl < 0) { parts.push({ code: "", lang: after.trim(), raw: rest.slice(fenceAt) }); return parts; }
+    if (nl < 0) { parts.push({ code: "", lang: after.trim(), raw: rest.slice(lineAt) }); return parts; }
     const body = after.slice(nl + 1);
-    const close = body.match(/(^|\n)```[^\S\n]*(?=\n|$)/);
+    const close = body.match(/(^|\n)[ \t]*```[^\S\n]*(?=\n|$)/);
     const code = close ? body.slice(0, close.index) : body;
     const end = close ? close.index + close[0].length : body.length;
-    parts.push({ code: code.replace(/\n$/, ""), lang: after.slice(0, nl).trim(), raw: rest.slice(fenceAt, fenceAt + 3 + nl + 1 + end) });
+    parts.push({ code: outdent(code.replace(/\n$/, ""), indent), lang: after.slice(0, nl).trim(), raw: rest.slice(lineAt, fenceEnd + nl + 1 + end) });
     rest = body.slice(end);
   }
+}
+// Each line loses up to `indent`'s length of leading spaces and tabs (less if it has fewer).
+function outdent(code, indent) {
+  if (!indent) return code;
+  return code.split("\n").map((line) => line.slice(Math.min(indent.length, line.length - line.trimStart().length))).join("\n");
 }
 
 function renderProse(target, text, foldSeen) {
