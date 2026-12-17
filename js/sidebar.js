@@ -142,7 +142,8 @@ export function createSidebar() {
   // kind of explanation asked so far, and the note's own actions.
   // kinds: [{ id, label }], in the order folds are listed.
   // onOpenKind(id): a kind's fold was opened by the reader. onOpen(): the note
-  // was opened. chat: { send(id, text), stop(id), clear(id, button) }, for the
+  // was opened. chat: { send(id, text), stop(id), clear(id, button), and for
+  // Hints check(id, pictures), checkState(), openSettings() }, for the
   // chat under each kind. onRename(text): the reader typed a new name. onPicture(): the
   // box's picture was clicked (to show it large).
   // when: the date shown on a saved note. order: where it sits in the list
@@ -359,6 +360,12 @@ export function createSidebar() {
       onSend: (text) => chat.send(kind.id, text),
       onStop: () => chat.stop(kind.id),
       onClear: (button) => chat.clear(kind.id, button),
+      // Hints: pictures of the reader's working can be checked against its hidden solution.
+      attach: kind.id === "hints" && chat.check ? {
+        state: () => chat.checkState(),
+        onCheck: (pictures) => chat.check(kind.id, pictures),
+        openSettings: () => chat.openSettings(),
+      } : null,
     });
     el.append(summary, body, status, timing, actions, sent, compare, talk.el);
 

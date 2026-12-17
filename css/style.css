@@ -892,6 +892,16 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
 .chat-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .chat-extra { display: contents; }
 .chat-next[hidden] { display: none; }
+/* Hints: pictures of the reader's working, waiting to be checked */
+.chat-tray { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.chat-tray[hidden] { display: none; }
+.chat-tray-item { position: relative; }
+.chat-tray-item img { display: block; height: 64px; width: auto; max-width: 120px; object-fit: cover; border: 1px solid var(--line-strong); border-radius: 4px; }
+.chat-tray-remove { position: absolute; top: -8px; right: -8px; width: 22px; height: 22px; padding: 0; line-height: 20px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 50%; }
+.chat-attach-note { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+.chat-attach-note[hidden], .chat-attach-note:empty { display: none; }
+.chat-attach-note .btn { margin-left: 4px; }
+.chat.chat-drop { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 6px; }
 .chat-exchange[hidden] { display: none; }
 .chat-reply { position: relative; padding-right: 28px; } /* clear of its – */
 .chat-minimise { position: absolute; top: 0; right: 0; width: 26px; height: 24px; font-size: 16px; color: var(--muted); }

@@ -1,12 +1,16 @@
 // The chat under one explanation: what was said, and a box for the next question.
 import { renderReply } from "./math.js";
+import { readPicture, CannotUsePicture } from "./pictures.js";
 
 const MAX_QUESTION = 2000; // it is never shortened on sending, so it is limited here
 const EDGE = 8;            // space kept above and below what is scrolled to
 
 // panel: the scrolling side panel. makeButton and decorate (copy buttons) are
 // the side panel's own. onSend(text), onStop(), onClear(button): the reader's.
-export function createChatView({ panel, label, makeButton, decorate, onSend, onStop, onClear }) {
+// attach (Hints only): pictures of the reader's working, to be marked.
+//   { state() -> { available, note, max }, onCheck(pictures), openSettings() }.
+//   state is asked again whenever the controls are drawn: the provider can change.
+export function createChatView({ panel, label, makeButton, decorate, onSend, onStop, onClear, attach = null }) {
   const el = document.createElement("div");
   el.className = "chat";
   el.hidden = true;
@@ -34,7 +38,23 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
   const clearButton = makeButton("Clear chat", (button) => onClear(button));
   const extra = document.createElement("span");
   extra.className = "chat-extra";
-  row.append(sendButton, stopButton, cancelButton, clearButton, extra);
+  // Pictures of the reader's working, waiting to be checked (attach only).
+  const pictures = [];
+  const tray = document.createElement("div");
+  tray.className = "chat-tray";
+  tray.hidden = true;
+  const checkButton = makeButton("Check my working", () => check());
+  const addButton = makeButton("Add picture", () => picker.click());
+  const picker = document.createElement("input");
+  picker.type = "file";
+  picker.accept = "image/*"; // on a phone, this offers the camera too
+  picker.multiple = true;
+  picker.hidden = true;
+  picker.addEventListener("change", () => { addPictures([...picker.files]); picker.value = ""; });
+  const attachNote = document.createElement("p");
+  attachNote.className = "chat-attach-note";
+  const settingsButton = makeButton("Open Settings", () => attach?.openSettings());
+  row.append(sendButton, ...(attach ? [checkButton, addButton] : []), stopButton, cancelButton, clearButton, extra);
   const timing = document.createElement("p");
   timing.className = "card-timing";
   timing.hidden = true;
@@ -44,7 +64,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
   // Below the box: what carries the chat on without typing (Hints: the next hint).
   const next = document.createElement("div");
   next.className = "chat-buttons chat-next";
-  el.append(log, problem, box, row, next, timing, sent);
+  el.append(log, problem, box, ...(attach ? [tray, picker] : []), row, ...(attach ? [attachNote] : []), next, timing, sent);
 
   // Any reply can be minimised, and everything after it with it, so the
   // reader can stop at the hint that was enough and work on alone. The
@@ -91,6 +111,93 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     clearButton.hidden = !!current || !clearable;
     extra.hidden = !!current;
     next.hidden = !!current || !next.childElementCount;
+    if (attach) refreshAttach();
+  }
+  // The attach controls: hidden while a reply arrives; when the provider cannot
+  // read pictures with its strongest model, only the note saying so.
+  function refreshAttach() {
+    const { available, note } = attach.state();
+    checkButton.hidden = addButton.hidden = !!current || !available;
+    checkButton.disabled = !pictures.length;
+    checkButton.classList.toggle("primary", pictures.length > 0);
+    tray.hidden = !pictures.length || !available;
+    attachNote.replaceChildren(note, ...(available ? [] : [" ", settingsButton]));
+    attachNote.hidden = !!current;
+  }
+
+  // Pictures from the picker, a paste or a drop, up to the limit; one that
+  // cannot be used is reported and the rest are still added.
+  async function addPictures(files) {
+    const { available, note, max } = attach.state();
+    if (!available) { say(note, true); return; }
+    const images = files.filter((f) => f.type.startsWith("image/"));
+    if (!images.length) { say("Only pictures can be added: a photo or a screenshot of your working.", true); return; }
+    let problemText = "";
+    for (const file of images) {
+      if (pictures.length >= max) { problemText = `Up to ${max} picture${max === 1 ? "" : "s"} can be checked at a time.`; break; }
+      try {
+        pictures.push(await readPicture(file));
+      } catch (err) {
+        problemText = err instanceof CannotUsePicture ? err.message : "This picture couldn't be read. Try another.";
+      }
+    }
+    drawTray();
+    say(problemText, !!problemText);
+    refresh();
+  }
+  function drawTray() {
+    tray.replaceChildren(...pictures.map((picture, i) => {
+      const item = document.createElement("div");
+      item.className = "chat-tray-item";
+      const img = document.createElement("img");
+      img.src = picture.thumb;
+      img.alt = `Picture ${i + 1} of your working`;
+      img.draggable = false;
+      const remove = makeButton("×", () => { pictures.splice(i, 1); drawTray(); refresh(); });
+      remove.classList.add("icon", "plain", "chat-tray-remove");
+      remove.setAttribute("aria-label", `Remove picture ${i + 1}`);
+      item.append(img, remove);
+      return item;
+    }));
+  }
+  function check() {
+    if (!pictures.length || current) return;
+    attach.onCheck(pictures.slice());
+  }
+  // A line under the box: a problem (bad) or a plain note; "" clears it.
+  function say(text, bad = false) {
+    problem.textContent = text;
+    problem.classList.toggle("bad", bad);
+  }
+  if (attach) {
+    // A screenshot pasted into the box is added as a picture; pasted text is left to the box.
+    box.addEventListener("paste", (e) => {
+      const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+      if (!files.length) return;
+      e.preventDefault();
+      addPictures(files);
+    });
+    // Dropped on the chat: marked as handled (not stopped), so the app's own
+    // drop handler, which opens a dropped PDF, tidies up and leaves it alone.
+    const withFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+    el.addEventListener("dragover", (e) => {
+      if (!withFiles(e) || current) return;
+      e.preventDefault();
+      el.classList.add("chat-drop");
+    });
+    el.addEventListener("dragleave", (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("chat-drop"); });
+    el.addEventListener("drop", (e) => {
+      el.classList.remove("chat-drop");
+      if (!withFiles(e) || current) return;
+      // Only pictures are taken: a PDF dropped here is still opened by the app.
+      const files = [...e.dataTransfer.files];
+      if (!files.some((f) => f.type.startsWith("image/"))) return;
+      e.preventDefault();
+      addPictures(files);
+    });
+    // The provider may have changed in Settings since the controls were drawn.
+    el.addEventListener("pointerenter", refresh);
+    el.addEventListener("focusin", refresh);
   }
   function fit() {
     box.style.height = "";
@@ -300,5 +407,13 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       timing.hidden = !text;
     },
     sentArea: () => sent,
+    // A line under the box, outside any exchange (bad: a problem).
+    say(text, bad = false) { say(text, bad); },
+    // The pictures waiting to be checked have gone with a check.
+    clearPictures() {
+      pictures.length = 0;
+      drawTray();
+      refresh();
+    },
   };
 }

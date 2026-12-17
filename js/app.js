@@ -225,6 +225,9 @@ function makeCard(entry, { when, open = false } = {}) {
       send: (mode, text) => askFollowUp(entry, mode, text),
       stop: (mode) => stopJob(kindOf(entry, mode).chatJob),
       clear: (mode, button) => clearChat(entry, mode, button),
+      check: (mode, pictures) => checkWorking(entry, mode, pictures),
+      checkState,
+      openSettings: () => settings.open("provider"),
     },
     order: orderOf(selection),
     open,
@@ -808,9 +811,11 @@ window.addEventListener("dragleave", (e) => {
 window.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
 window.addEventListener("drop", (e) => {
   if (!hasFiles(e)) return;
+  const taken = e.defaultPrevented; // dropped on something that took it (pictures for a Hints check)
   e.preventDefault();
   dragDepth = 0;
   document.body.classList.remove("dragging");
+  if (taken) return;
   const file = e.dataTransfer.files[0];
   if (file) openFile(file);
 });
@@ -2048,6 +2053,29 @@ async function askFollowUp(entry, mode, question, { next = false } = {}) {
     jobs.delete(job);
     release();
   }
+}
+
+// ---- checking the reader's working (Hints) ------------------------------
+// Pictures of the reader's own working are marked against the hidden
+// solution by the provider's strongest model ("Think harder").
+
+const MAX_CHECK_PICTURES = 3;
+const CHECK_NOTE_PAID = "Marked by the strongest model: the most expensive request, and the slowest (often up to a minute).";
+const CHECK_NOTE_FREE = "Marked by the strongest model: the slowest (often up to a minute), and it uses more of your free allowance.";
+const CHECK_UNAVAILABLE = "Checking pictures of your working needs a provider whose strongest model reads pictures. Choose one in Settings.";
+
+// Whether checking can be offered with the provider in use, and the line shown under it.
+function checkState() {
+  const provider = getProvider();
+  const max = Math.min(MAX_CHECK_PICTURES, provider.reads?.pictures || MAX_CHECK_PICTURES);
+  if (provider.deepImage === false) return { available: false, note: CHECK_UNAVAILABLE, max };
+  return { available: true, note: provider.free ? CHECK_NOTE_FREE : CHECK_NOTE_PAID, max };
+}
+
+// The marking request itself comes in the next step of building this; until
+// then, pressing the button says so and keeps the pictures.
+function checkWorking(entry, mode) {
+  entry.card.section(mode)?.chat.say("Checking your working isn't built yet: the pictures are ready for when it is.");
 }
 
 // Hints, after the last rung: the hidden solution, shown in the chat as the
