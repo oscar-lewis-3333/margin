@@ -34,7 +34,8 @@ export function createMarkers(container, { onOpen, onDelete }) {
       marker.className = "note-marker";
       marker.title = `Open “${note.label}”`;
       marker.setAttribute("aria-label", `Open “${note.label}”`);
-      marker.textContent = "✎";
+      // The ✎ is drawn by CSS (.note-marker::before), not written as text: the
+      // marker sits inside the page, so a highlight across pages would take it in.
       // pointerdown is cancelled above (no text selection), so focus is given
       // here: on a touch screen, the first tap also brings up the cross.
       marker.addEventListener("click", (e) => { e.stopPropagation(); marker.focus(); onOpen(note.id); });

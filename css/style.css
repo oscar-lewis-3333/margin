@@ -807,6 +807,7 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
 
 /* saved notes: markers in the page margin, export, highlighted card */
 .note-mark { position: absolute; z-index: 5; }
+.note-marker::before { content: "✎"; } /* not text, so it is never part of a highlight's words */
 .note-marker {
   display: block;
   width: 22px;

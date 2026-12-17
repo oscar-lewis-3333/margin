@@ -88,7 +88,8 @@ const viewer = createViewer(container, {
 let doc = { id: null, name: "" }; // the open document
 const entries = new Map();          // note id -> the card's entry
 let era = 0;                        // counts "Delete all": what began in an earlier era saves and sends nothing
-// Its work began before "Delete all", or another PDF has been opened since: it saves and shows nothing.
+// Its work began before "Delete all", or another PDF has been opened since: it shows nothing
+// (and sends nothing). A save already asked for still completes (writeNote).
 const forgotten = (entry) => entry.era !== era || entry.doc !== doc;
 const markers = createMarkers(container, {
   onOpen: (id) => entries.get(id)?.card.reveal(),
@@ -401,29 +402,34 @@ function contentIn(saved) {
   for (const [mode, a] of Object.entries(note.answers)) if (a.answer) answers[mode] = recordOf(kindFrom(a));
   return { title: note.title || "", answers };
 }
+// Whether it saves was settled when it was asked for (persistNote): a save
+// still waiting when another PDF opens is written, to its own document, but
+// nothing from before "Delete all" is.
 async function writeNote(entry) {
-  if (forgotten(entry)) return;
-  if (!doc.id) { storageProblem(); return; }
+  if (entry.era !== era) return;
+  const home = entry.doc; // the document it belongs to, open or not
+  if (!home.id) { storageProblem(); return; }
   const now = Date.now();
   const { text, firstPage, lastPage, anchor, region, box, partial, parts } = entry.selection;
   const first = !entry.note;
   const note = entry.note
     ? { ...entry.note }
     : {
-        id: newId(), docId: doc.id, docName: doc.name, createdAt: now,
+        id: newId(), docId: home.id, docName: home.name, createdAt: now,
         selection: { text, firstPage, lastPage, anchor, region, box, ...(partial && { partial }), ...(parts && { parts }) },
         thumb: await thumbOf(entry),
       };
   const mine = contentOf(entry);
   Object.assign(note, mine, { updatedAt: now });
-  if (forgotten(entry)) return; // everything was deleted, or another PDF opened, while the thumbnail was made
+  if (entry.era !== era) return; // everything was deleted while the thumbnail was made
   // Another tab may have changed it. Gone from storage: written back whole, so new work is not lost.
   const written = await saveNote(note, (stored) =>
     (stored && entry.base ? { ...note, ...mergeNote(entry.base, mine, contentIn(stored)) } : note));
   if (!written) return;
   entry.note = written; // also when deleted meanwhile, for its Undo
   entry.base = mine;
-  if (forgotten(entry) || entry.removed) return; // or while it was being saved
+  // Saved. Shown only if its document is still open and it was not deleted meanwhile.
+  if (forgotten(entry) || entry.removed) return;
   if (!askedToKeep) { askedToKeep = true; askToKeep(); }
   entries.set(note.id, entry);
   adopt(entry, written); // what another tab had added
@@ -528,7 +534,8 @@ async function removeNote(entry) {
           ? { ...last, ...mergeNote({ title: "", answers: {} }, contentIn(last), contentIn(stored)) }
           : last))) || last;
       } catch { storageProblem(); }
-      if (began !== era || entries.has(note.id)) return; // or another tab brought it back
+      // Back in storage either way; shown only in its own document's panel.
+      if (began !== era || doc !== entry.doc || entries.has(note.id)) return; // or another tab brought it back
       restoreCard(back);
       markers.add(markerOf(back));
       refreshExport();
@@ -875,10 +882,17 @@ function readSelection() {
   if (!viewerEl.contains(range.commonAncestorContainer)) return null;
   const text = sel.toString().replace(/\s+/g, " ").trim();
   if (!text) return null;
-  const rects = Array.from(range.getClientRects()).filter((r) => r.width > 1 && r.height > 1);
   const startPage = pageElOf(range.startContainer) || pageElOf(range.endContainer);
   const endPage = pageElOf(range.endContainer) || startPage;
-  if (!rects.length || !startPage) return null;
+  if (!startPage) return null;
+  // Where the passage sits on its page, as fractions of the page size, so it
+  // can be found again at any zoom level.
+  const box = pageInnerBox(startPage);
+  // Across pages, the range's rectangles include whole elements it covers (a
+  // page's layers): page-sized, they would make the picture and marker the whole page.
+  const rects = Array.from(range.getClientRects())
+    .filter((r) => r.width > 1 && r.height > 1 && r.width * r.height < 0.9 * box.width * box.height);
+  if (!rects.length) return null;
   const first = Number(startPage.dataset.pageNumber);
   const last = Number(endPage.dataset.pageNumber);
   // PDF.js keeps about ten pages drawn. The words of the others are missing from
@@ -888,9 +902,6 @@ function readSelection() {
     const layer = viewerEl.querySelector(`.page[data-page-number="${n}"] .textLayer`);
     if (!layer || layer.hidden) partial = true;
   }
-  // Where the passage sits on its page, as fractions of the page size, so it
-  // can be found again at any zoom level.
-  const box = pageInnerBox(startPage);
   const marks = rects.map((r) => ({
     x: (r.left - box.left) / box.width,
     y: (r.top - box.top) / box.height,
@@ -948,11 +959,13 @@ const shorten = (text, max) => (text.length > max ? text.slice(0, max).trimEnd()
 // ---- selection -> explanation -------------------------------------------
 
 let pointerDown = false;
+let downOnPdf = false; // the press began on the PDF, so it may have made or changed a highlight
 let settleTimer = null;
 let lastKey = null; // the selection already handled, so it is not asked twice
 
 document.addEventListener("pointerdown", (e) => {
   pointerDown = true;
+  downOnPdf = container.contains(e.target);
   // A new drag on the PDF is a new highlight, even of the same lines (for
   // example after changing "Explain as"). Clicks elsewhere are not.
   // Not a right-click (or Control-click on a Mac), which opens the menu for this highlight.
@@ -960,7 +973,13 @@ document.addEventListener("pointerdown", (e) => {
   if (viewerEl.contains(e.target) && !e.target.closest(".note-mark")) lastKey = null;
 }, true);
 for (const type of ["pointerup", "pointercancel"]) {
-  document.addEventListener(type, () => { pointerDown = false; scheduleSettle(); }, true);
+  // A press elsewhere (a button in the panel) leaves a highlight still selected
+  // in the PDF alone: it was handled already. A change to it fires selectionchange.
+  document.addEventListener(type, () => {
+    pointerDown = false;
+    if (downOnPdf) scheduleSettle();
+    downOnPdf = false;
+  }, true);
 }
 document.addEventListener("selectionchange", scheduleSettle);
 
@@ -1282,6 +1301,9 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     page: selection.firstPage,
     linesText: selection.text,
     yTop: selection.region ? selection.region.y : undefined,
+    // Its column, so a box or highlight in the right-hand column is placed there.
+    xFrom: selection.region ? selection.region.x : undefined,
+    xTo: selection.region ? selection.region.x + selection.region.w : undefined,
     yBottom: selection.region && !spread ? selection.region.y + selection.region.h : undefined,
     boxed: selection.box,
     mentions: chat?.join("\n"),

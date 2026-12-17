@@ -24,14 +24,17 @@ const AFTER_CHARS = 2500;   // text after a drawn box: captions, and what a sket
 //           providers that cache can reuse the pages already sent
 //   found   how the lines were placed in the text: "text", "position", or
 //           "none" (then the whole page is sent, which includes text after them)
-export async function buildContext(doc, { page, linesText, yTop, yBottom, boxed = false, mentions = "", scope = "auto", budget = CONTEXT_BUDGET_CHARS }) {
+// xFrom, xTo: where the lines or box sit across the page, 0 to 1, so that in
+// two columns they are placed in their own column.
+export async function buildContext(doc, { page, linesText, yTop, yBottom, xFrom, xTo, boxed = false, mentions = "", scope = "auto", budget = CONTEXT_BUDGET_CHARS }) {
   const nothing = { earlier: "", pieces: [], after: "", cited: [], kind: "none", long: false, found: "none" };
   if (scope === "off" || !doc) return nothing;
   await doc.ensureThrough(page);
+  const xs = typeof xFrom === "number" && typeof xTo === "number" ? { from: xFrom, to: xTo } : null;
 
   let place = boxed
-    ? { offset: doc.offsetAtY(page, yTop), how: "position" }
-    : doc.locate(page, linesText, yTop);
+    ? { offset: doc.offsetAtY(page, yTop, xs), how: "position" }
+    : doc.locate(page, linesText, yTop, xs);
   if (place.offset < 0) place = { offset: doc.pageEnd(page), how: "none" };
   const end = place.offset;
   let start = 0;
@@ -64,11 +67,19 @@ export async function buildContext(doc, { page, linesText, yTop, yBottom, boxed 
   // was sent because the box could not be placed).
   let after = "";
   if (boxed && place.how !== "none" && typeof yBottom === "number") {
-    const from = doc.offsetAtY(page, yBottom);
+    const from = doc.offsetAtY(page, yBottom, xs);
     if (from >= 0) after = doc.slice(from, Math.min(doc.pageEnd(page), from + AFTER_CHARS)).trim();
   }
 
-  const own = place.how === "none" ? null : { from: end, to: end + linesText.length + 400 };
+  // The lines' own text, whose statements are not sent back as cited: up to
+  // where they end, so a result starting just after them still is.
+  let own = null;
+  if (place.how !== "none") {
+    const to = boxed
+      ? (typeof yBottom === "number" ? doc.offsetAtY(page, yBottom, xs) : -1)
+      : doc.locateEnd(end, linesText);
+    own = { from: end, to: to >= end ? to : end + Math.ceil(linesText.length * 1.2) };
+  }
   return {
     earlier: pieces.join(""),
     pieces,

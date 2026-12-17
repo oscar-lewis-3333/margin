@@ -8,7 +8,9 @@ const RESULT_WORDS =
   "Conjecture|Axiom|Algorithm|Fact|Observation|Property|Exercise|Problem";
 const NUMBER = "(?:[A-Z]\\.)?\\d+(?:\\.\\d+)*";
 // A line that starts a numbered result: "Theorem 3.2", "Lemma 4.", "Definition A.1 (Name)".
-const RESULT_START = new RegExp(`^(${RESULT_WORDS})\\s+(${NUMBER})(?![\\w.]*\\d)`);
+// Not a sentence about one ("Theorem 3.2 is our main result", "Lemma 4 and 5
+// give", "Theorem 1, which"): a comma or a lowercase word after the number.
+const RESULT_START = new RegExp(`^(${RESULT_WORDS})\\s+(${NUMBER})(?![\\w.]*\\d)(?!\\s*[,;]|\\s+[a-z])`);
 // A numbered section heading ("3.1 Scaled Dot-Product Attention") or a named one.
 const HEADING = /^(\d{1,2}(?:\.\d{1,2}){0,3}\.?|Chapter\s+\d+\.?|Appendix\s+[A-Z]\.?)\s+([A-Z].{1,90})$/;
 const NAMED_HEADING = /^(Abstract|Introduction|Preliminaries|Background|Conclusions?|References|Bibliography|Acknowledge?ments?|Appendix)$/i;
@@ -63,7 +65,7 @@ export function createDocText(viewer) {
       const text = line.text.trim();
       const offset = full.length;
       const index = lines.length;
-      lines.push({ text, page: n, offset, y: line.y });
+      lines.push({ text, page: n, offset, y: line.y, x0: line.x0, x1: line.x1 });
       full += line.text + "\n";
       if (!text) continue;
 
@@ -113,29 +115,48 @@ export function createDocText(viewer) {
   // Where a point part-way down a page falls in the text: the start of the
   // first line whose baseline is below it. yTop is a fraction of the page
   // height (0 top, 1 bottom). Returns -1 if the page has no usable positions.
-  function offsetAtY(page, yTop) {
+  // xs: { from, to }, the column of what is being placed, as fractions of the
+  // page width. Text runs down one column and then the next, so only lines
+  // in that column (or across it) count. Below the column's last line,
+  // reading goes on with whatever line follows it (the next column).
+  function offsetAtY(page, yTop, xs = null) {
     if (typeof yTop !== "number") return -1;
-    let known = false;
-    for (const line of lines) {
-      if (line.page !== page || typeof line.y !== "number" || !line.text) continue;
-      known = true;
-      if (line.y > yTop + 0.001) return line.offset;
+    const placed = lines.filter((l) => l.page === page && typeof l.y === "number" && l.text);
+    if (!placed.length) return -1;
+    const column = xs && typeof xs.from === "number" ? placed.filter((l) => inColumn(l, xs)) : [];
+    if (!column.length) { // no columns known: the first line below, anywhere across the page
+      const below = placed.find((l) => l.y > yTop + 0.001);
+      return below ? below.offset : pageOffsets[page + 1];
     }
-    return known ? pageOffsets[page + 1] : -1;
+    const below = column.find((l) => l.y > yTop + 0.001);
+    if (below) return below.offset;
+    const last = column[column.length - 1];
+    const next = placed.find((l) => l.offset > last.offset);
+    return next ? next.offset : pageOffsets[page + 1];
   }
+  // A line is in a column when they overlap by a good part of the narrower,
+  // so a box drawn a little past its column's edge does not take in the next.
+  function inColumn(line, xs) {
+    if (typeof line.x0 !== "number") return false;
+    const overlap = Math.min(line.x1, xs.to) - Math.max(line.x0, xs.from);
+    return overlap > 0.3 * Math.min(line.x1 - line.x0, xs.to - xs.from);
+  }
+
+  // Text that may extract with different spacing from how it was selected.
+  const loosely = (chars) => Array.from(chars, (c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
+  const tryLengths = (chars, lengths) => [...new Set(lengths.map((n) => Math.min(n, chars.length)))].filter((n) => n >= 8);
 
   // Where the lines begin, as an offset into the whole text.
   // First by matching their opening words on the page (shorter and shorter
   // openings, since formulas often extract differently from how they select);
   // if the opening occurs more than once, or not at all, by their position on
   // the page. Returns { offset, how }: how is "text", "position" or "none".
-  function locate(page, linesText, yTop) {
+  function locate(page, linesText, yTop, xs = null) {
     const pageText = full.slice(pageOffsets[page], pageOffsets[page + 1]);
     const chars = squash(linesText).replace(/\s/g, "");
-    const byPosition = offsetAtY(page, yTop);
-    const sizes = [...new Set([60, 40, 24, 12].map((n) => Math.min(n, chars.length)))].filter((n) => n >= 8);
-    for (const size of sizes) {
-      const pattern = Array.from(chars.slice(0, size), (c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
+    const byPosition = offsetAtY(page, yTop, xs);
+    for (const size of tryLengths(chars, [60, 40, 24, 12])) {
+      const pattern = loosely(chars.slice(0, size));
       const found = [...pageText.matchAll(new RegExp(pattern, "g"))].map((m) => pageOffsets[page] + m.index);
       if (!found.length) continue;
       if (found.length === 1 || byPosition < 0) return { offset: found[0], how: "text" };
@@ -145,6 +166,21 @@ export function createDocText(viewer) {
     }
     if (byPosition >= 0) return { offset: byPosition, how: "position" };
     return { offset: -1, how: "none" };
+  }
+
+  // Where lines that begin at `from` end, by matching their closing words
+  // (as locate matches the opening ones). A match earlier than half their
+  // length is the same words said earlier in the lines. -1 if not found.
+  function locateEnd(from, linesText) {
+    const chars = squash(linesText).replace(/\s/g, "");
+    const near = full.slice(from, from + linesText.length * 2 + 200);
+    for (const size of tryLengths(chars, [24, 12])) {
+      for (const m of near.matchAll(new RegExp(loosely(chars.slice(-size)), "g"))) {
+        const end = m.index + m[0].length;
+        if (end >= linesText.length / 2) return from + end;
+      }
+    }
+    return -1;
   }
 
   function headingBefore(offset) {
@@ -189,7 +225,7 @@ export function createDocText(viewer) {
       seen.add(key);
       // Leave out a statement when the lines ARE that statement.
       if (ownText.includes(text.slice(0, 40))) return;
-      if (own && lines[index].offset >= own.from && lines[index].offset <= own.to) return;
+      if (own && lines[index].offset >= own.from && lines[index].offset < own.to) return; // own.to: just past the lines
       if (used + text.length > maxChars) return;
       used += text.length;
       out.push({ label, page: lines[index].page, text });
@@ -215,6 +251,7 @@ export function createDocText(viewer) {
     whenAll,
     ensureThrough,
     locate,
+    locateEnd,
     offsetAtY,
     headingBefore,
     cited,

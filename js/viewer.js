@@ -134,33 +134,42 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
     return "That PDF couldn't be opened. Try another file.";
   }
 
-  // The text of one page (1-based) as lines: [{ text, h, y }]. h is the
+  // The text of one page (1-based) as lines: [{ text, h, y, x0, x1 }]. h is the
   // tallest letter height on the line (used to recognise headings). y is how
   // far down the page the line's baseline sits, as a fraction (0 top, 1
-  // bottom), or null on a rotated page.
+  // bottom); x0 and x1 where its words begin and end across the page (0 left,
+  // 1 right), which tells the columns apart. All three are null on a rotated page.
   async function getPageLines(pageNumber) {
     const page = await doc.getPage(pageNumber);
     const content = await page.getTextContent();
-    const [, bottom, , top] = page.view;
-    const upright = (page.rotate || 0) % 360 === 0 && top > bottom;
+    const [left, bottom, right, top] = page.view;
+    const upright = (page.rotate || 0) % 360 === 0 && top > bottom && right > left;
     const lines = [];
     let text = "";
     let h = 0;
     let y = null;
+    let x0 = null;
+    let x1 = null;
     for (const it of content.items) {
       text += it.str ?? "";
       if ((it.str || "").trim()) {
         if (it.height > h) h = it.height;
-        if (y === null && upright && it.transform) y = 1 - (it.transform[5] - bottom) / (top - bottom);
+        if (upright && it.transform) {
+          if (y === null) y = 1 - (it.transform[5] - bottom) / (top - bottom);
+          const from = (it.transform[4] - left) / (right - left);
+          const to = (it.transform[4] + (it.width || 0) - left) / (right - left);
+          x0 = x0 === null ? from : Math.min(x0, from);
+          x1 = x1 === null ? to : Math.max(x1, to);
+        }
       }
       if (it.hasEOL) {
-        lines.push({ text, h, y });
+        lines.push({ text, h, y, x0, x1 });
         text = "";
         h = 0;
-        y = null;
+        y = x0 = x1 = null;
       }
     }
-    if (text) lines.push({ text, h, y });
+    if (text) lines.push({ text, h, y, x0, x1 });
     return lines;
   }
 
