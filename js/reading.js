@@ -165,7 +165,7 @@ export async function readPages({ parts, viewer, provider, apiKey, option, canSe
     check();
     if (!result?.text?.trim()) throw new ProviderError("empty", "no notes came back");
     requests++;
-    if (key) await cache.put(key, result);
+    if (key && !result.cutOff) await cache.put(key, result); // half-read pages are read again next time
     return result.text.trim();
   }
 

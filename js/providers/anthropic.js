@@ -129,7 +129,8 @@ async function explain({ system, user, turns = [], parts, stable = 0, image, pag
 
   if (state.stop === "refusal") throw new ProviderError("blocked", "stop_reason refusal");
   if (!text.trim()) throw new ProviderError("empty", `stop_reason ${state.stop}`);
-  return { text: text.trim(), ...info, cutOff: state.stop === "max_tokens" };
+  // Anything else is a limit, a pause, or a stream that just stopped.
+  return { text: text.trim(), ...info, cutOff: !["end_turn", "stop_sequence"].includes(state.stop) };
 }
 
 export const anthropic = {

@@ -120,7 +120,8 @@ async function explain({ system, user, turns = [], image, pageImage, images = []
   if (!text.trim()) {
     throw new ProviderError(BLOCKED.includes(state.finishReason) ? "blocked" : "empty", `finishReason ${state.finishReason}`);
   }
-  return { text: text.trim(), ...info, cutOff: state.finishReason === "MAX_TOKENS" };
+  // Only STOP is a finished reply: not a limit, a filter, or a stream that just stopped.
+  return { text: text.trim(), ...info, cutOff: state.finishReason !== "STOP" };
 }
 
 export const gemini = {

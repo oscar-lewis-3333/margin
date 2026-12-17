@@ -63,6 +63,44 @@ export function createMarkers(container, { onOpen, onDelete }) {
   };
 }
 
+// ---- one note, changed in two tabs ----
+export const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+// base: the note as this tab last saw it saved. mine: as this tab has it now.
+// theirs: as it is stored. Each { title, answers }. A change made in only one
+// tab is kept; where both changed one explanation, so is as much as can be.
+export function mergeNote(base, mine, theirs) {
+  const answers = {};
+  for (const id of new Set([...Object.keys(theirs.answers), ...Object.keys(mine.answers)])) {
+    const merged = mergeAnswer(base.answers[id], mine.answers[id], theirs.answers[id]);
+    if (merged) answers[id] = merged;
+  }
+  // Each tab deleted a different one of the last two: a note is never left with none.
+  const none = !Object.keys(answers).length && Object.keys(theirs.answers).length;
+  return { title: mine.title !== base.title ? mine.title : theirs.title, answers: none ? { ...mine.answers } : answers };
+}
+function mergeAnswer(base, mine, theirs) {
+  if (same(mine, base)) return theirs;
+  if (same(theirs, base) || same(mine, theirs)) return mine;
+  if (!mine || !theirs) return mine || theirs; // deleted in one tab, added to in the other
+  const asked = (a) => (a.chat || []).some((x) => !x.revealed);
+  // Two different answers: the one that has been talked about stays.
+  if (mine.answer !== theirs.answer || mine.solution !== theirs.solution) return asked(theirs) && !asked(mine) ? theirs : mine;
+  const before = (base?.answer === mine.answer && base?.chat) || [];
+  const extendsIt = (a) => before.every((x, i) => same(x, a.chat?.[i]));
+  if (!extendsIt(mine)) return extendsIt(theirs) ? theirs : mine;
+  if (!extendsIt(theirs)) return mine;
+  const chat = [...(theirs.chat || [])];
+  for (const x of (mine.chat || []).slice(before.length)) {
+    if (!chat.slice(before.length).some((y) => same(x, y) || (x.revealed && y.revealed))) chat.push(x);
+  }
+  return {
+    ...mine,
+    ...(mine.rung && { rung: Math.max(mine.rung, theirs.rung || 0) }),
+    ...(chat.length && { chat }),
+  };
+}
+
 // ---- Markdown export ----
 const DATE = { day: "numeric", month: "long", year: "numeric" };
 const dateOf = (ms) => new Date(ms).toLocaleDateString("en-GB", DATE);

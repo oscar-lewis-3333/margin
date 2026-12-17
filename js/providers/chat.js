@@ -23,7 +23,7 @@ export async function chatExplain({ url, headers, body, system, user, turns = []
     const reused = usage?.prompt_tokens_details?.cached_tokens;
     if (typeof reused === "number") info.cache = `${reused.toLocaleString("en")} of ${(usage.prompt_tokens || 0).toLocaleString("en")} input tokens reused from cache`;
   };
-  const state = { finish: "none" };
+  const state = { finish: "none", done: false };
 
   const post = async (stream) => {
     const payload = { ...body, messages, stream };
@@ -56,7 +56,7 @@ export async function chatExplain({ url, headers, body, system, user, turns = []
       if (choice?.finish_reason) state.finish = choice.finish_reason;
       const delta = choice?.delta?.content;
       return typeof delta === "string" ? delta : "";
-    }, onText);
+    }, onText, () => { state.done = true; });
     if (failure) {
       const err = await classify(Number(failure.code) || 500, failure, null);
       if (text) err.partial = text; // shown marked as cut off, not as a whole answer
@@ -79,8 +79,10 @@ export async function chatExplain({ url, headers, body, system, user, turns = []
     const kind = state.finish === "content_filter" ? "blocked" : "empty";
     throw new ProviderError(kind, `finish_reason ${state.finish}` + (state.finish === "length" ? " (the reply was cut off before any answer)" : ""));
   }
-  // The reply reached its length limit before it finished.
-  return { text: text.trim(), ...info, cutOff: state.finish === "length" };
+  // Cut short by a limit, a filter or an error, or the stream just stopped. A finish
+  // reason not known here counts as finished, as models behind OpenRouter vary.
+  const cutOff = ["length", "content_filter", "error"].includes(state.finish) || (info.streamed && state.finish === "none" && !state.done);
+  return { text: text.trim(), ...info, cutOff };
 }
 
 // "status type/code: message", for the Technical details line.

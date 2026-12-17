@@ -19,6 +19,7 @@ const DELETED_ALL = "deleted-all"; // never a request's key: those are hex diges
 let known; // the DELETED_ALL id this tab knows (null: never deleted)
 let onDeleted = () => {};
 const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("margin.deleted-all") : null;
+const noteChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("margin.note-changed") : null;
 
 let opening = null;
 function db() {
@@ -66,7 +67,11 @@ async function run(storeName, mode, fn) {
 
 // A save: checked against DELETED_ALL in the transaction that writes it, so
 // no deletion can fall between the check and the write.
-async function save(storeName, record) {
+// change(stored): for a note, what to write given what is stored now, in the
+// same transaction, so no other tab's save falls in between.
+// Resolves with what was written, or null if refused.
+async function save(storeName, record, change) {
+  let written = null;
   let expected = known; // as it was when the save was asked for, not when it runs
   const d = await db();
   if (expected === undefined) expected = known;
@@ -74,17 +79,27 @@ async function save(storeName, record) {
     const tx = d.transaction([...new Set([storeName, "answers"])], "readwrite");
     let stale = false;
     let failure = null;
+    const put = (make) => {
+      try {
+        const value = make();
+        tx.objectStore(storeName).put(value);
+        written = value;
+      } catch (err) { failure = err; tx.abort(); }
+    };
     const mark = tx.objectStore("answers").get(DELETED_ALL);
     mark.onsuccess = () => {
       stale = (mark.result?.id ?? null) !== expected;
       if (stale) return;
-      try { tx.objectStore(storeName).put(record); } catch (err) { failure = err; tx.abort(); }
+      if (!change) { put(() => record); return; }
+      const stored = tx.objectStore(storeName).get(record.id);
+      stored.onsuccess = () => put(() => change(stored.result));
     };
     tx.oncomplete = () => resolve(stale);
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(failure || tx.error || new Error("storage aborted"));
   });
   if (refused) await catchUp(); // this tab had not heard of the deletion
+  return refused ? null : written;
 }
 
 // Adopts a deletion made in another tab, and has the app forget what it held.
@@ -103,8 +118,20 @@ export function watchDeletions(fn) {
 
 // ---- notes ----
 export const notesFor = (docId) => run("notes", "readonly", (s) => s.index("byDoc").getAll(docId));
-export const saveNote = (note) => save("notes", note);
-export const deleteNote = (id) => run("notes", "readwrite", (s) => s.delete(id));
+export const noteById = (id) => run("notes", "readonly", (s) => s.get(id));
+export async function saveNote(note, change) {
+  const written = await save("notes", note, change);
+  if (written) noteChannel?.postMessage(note.id);
+  return written;
+}
+export async function deleteNote(id) {
+  await run("notes", "readwrite", (s) => s.delete(id));
+  noteChannel?.postMessage(id);
+}
+// fn(id): another tab has saved or deleted that note.
+export function watchNotes(fn) {
+  if (noteChannel) noteChannel.onmessage = (e) => fn(e.data);
+}
 export const countNotes = () => run("notes", "readonly", (s) => s.count());
 
 // ---- saved answers ----

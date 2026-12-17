@@ -2,13 +2,15 @@
 import { ProviderError } from "./errors.js";
 
 // Yields each event's JSON. Comment lines (": keep-alive") and "[DONE]" are skipped.
-export async function* sseEvents(stream) {
+// onDone(): "[DONE]" arrived.
+export async function* sseEvents(stream, onDone) {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   const parse = (block) => {
     const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("");
-    if (!data || data === "[DONE]") return null;
+    if (data === "[DONE]") { onDone?.(); return null; }
+    if (!data) return null;
     try { return JSON.parse(data); } catch { return null; }
   };
   for (;;) {
@@ -33,14 +35,14 @@ export class StreamUnreadable extends Error {}
 
 // Reads a whole streamed reply. textOf(event) returns that event's new text
 // ("" for none) and throws a ProviderError for an error event.
-export async function readStream(res, textOf, onText) {
+export async function readStream(res, textOf, onText, onDone) {
   if (!res.body || typeof res.body.getReader !== "function") {
     throw new StreamUnreadable("this browser gives no readable stream");
   }
   let text = "";
   let events = 0;
   try {
-    for await (const event of sseEvents(res.body)) {
+    for await (const event of sseEvents(res.body, onDone)) {
       events++;
       const delta = textOf(event);
       if (delta) {

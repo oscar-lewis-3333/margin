@@ -13,9 +13,9 @@ import { runCompare, copyText } from "./compare.js";
 import { tidyReply } from "./math.js";
 import { APP_NAME } from "./name.js";
 import { initWelcome } from "./welcome.js";
-import { createMarkers, notesToMarkdown, download } from "./notes.js";
+import { mergeNote, same, createMarkers, notesToMarkdown, download } from "./notes.js";
 import {
-  notesFor, saveNote, deleteNote, countNotes, savedAnswer, saveAnswer, deleteEverything, watchDeletions,
+  notesFor, noteById, saveNote, deleteNote, countNotes, savedAnswer, saveAnswer, deleteEverything, watchDeletions, watchNotes,
   askToKeep, fileDigest, textDigest, newId,
 } from "./store.js";
 import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
@@ -59,12 +59,15 @@ function refreshLabels() {
 }
 // The buttons under answers already on show.
 function refreshActions() {
-  for (const entry of entries.values()) {
-    for (const [mode, k] of Object.entries(entry.kinds)) {
-      if (k.answer && !k.busy) entry.card.section(mode)?.setActions(kindActions(entry, mode));
-    }
+  for (const entry of entries.values()) refreshButtons(entry);
+}
+function refreshButtons(entry, only = () => true) {
+  for (const [mode, k] of Object.entries(entry.kinds)) {
+    if (k.answer && !k.busy && only(mode)) entry.card.section(mode)?.setActions(kindActions(entry, mode));
   }
 }
+// Each "Test it in another language" menu lists the languages the note lacks.
+const refreshMenus = (entry) => refreshButtons(entry, (mode) => !!kindLang(mode));
 const sidebar = createSidebar();
 $("mockBadge").hidden = !isMock;
 
@@ -101,6 +104,7 @@ function confirmThenDelete(entry, button) {
 }
 const nameOf = (entry) => entry.title || shorten(quoteOf(entry.selection), 60);
 function deleteNow(entry) {
+  if (entry.removed) return; // another tab deleted it while this asked
   sidebar.open(); // so the "Deleted" notice and its Undo can be seen
   removeNote(entry);
 }
@@ -229,16 +233,19 @@ function makeCard(entry, { when, open = false } = {}) {
   return card;
 }
 
+const kindFrom = (a) => ({ answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", cutOff: !!a.cutOff, style: a.style || "", styleChoice: a.styleChoice || null, solution: a.solution || "", rung: a.rung || 0, provider: a.provider, model: a.model, requestKey: a.requestKey, chat: a.chat || [] });
 function restoreCard(saved) {
   const note = migrate(saved);
   const entry = { selection: note.selection, note, title: note.title, kinds: {}, card: null, image: null }; // the picture is taken again only if needed
   makeCard(entry, { when: shortDate(note.updatedAt || note.createdAt) });
   if (note.thumb) entry.card.setThumb(note.thumb);
   for (const [mode, a] of Object.entries(note.answers)) {
-    Object.assign(kindOf(entry, mode), { answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", cutOff: !!a.cutOff, style: a.style || "", styleChoice: a.styleChoice || null, solution: a.solution || "", rung: a.rung || 0, provider: a.provider, model: a.model, requestKey: a.requestKey, chat: a.chat || [] });
+    Object.assign(kindOf(entry, mode), kindFrom(a));
     showAnswer(entry, mode);
   }
+  entry.base = contentOf(entry);
   entry.card.setActions(noteActions(entry)); // the menu lists only kinds without a fold
+  refreshMenus(entry);
   entries.set(note.id, entry);
   return entry;
 }
@@ -291,17 +298,36 @@ function deleteKind(entry, mode, button) {
   }
   confirmThen(button, `Are you sure you want to delete the “${label}” explanation in “${nameOf(entry)}”?`, "Delete explanation", () => {
     const kept = entry.kinds[mode];
+    if (entry.removed || !kept?.answer) return; // another tab got there while this asked
+    if (!Object.entries(entry.kinds).some(([m, k]) => m !== mode && k.answer)) {
+      sidebar.notice(`“${label}” is now the only explanation in “${nameOf(entry)}”, so it was not deleted.`);
+      return;
+    }
     removeKind(entry, mode);
     sidebar.notice(`Deleted the “${label}” explanation in “${nameOf(entry)}”.`, {
       label: "Undo",
-      run: () => {
-        if (!entry.card.el.isConnected) return;
-        entry.kinds[mode] = kept;
-        showAnswer(entry, mode);
-        entry.card.setActions(noteActions(entry));
-        if (entry.note) persistNote(entry);
-      },
+      run: () => putBack(entry, mode, kept),
     });
+  });
+}
+// Undo of a deleted explanation. One asked for since is stopped, or, if it
+// has arrived, changes places with it and can itself be brought back.
+function putBack(entry, mode, kept) {
+  if (!entry.card.el.isConnected) return;
+  const other = entry.kinds[mode];
+  dropJobs(entry, mode);
+  entry.card.removeSection(mode); // that one's fold, chat and draft
+  Object.assign(kept, { busy: false, chatJob: null }); // its requests were dropped with it
+  entry.kinds[mode] = kept;
+  showAnswer(entry, mode);
+  entry.card.section(mode)?.open();
+  entry.card.setActions(noteActions(entry));
+  refreshMenus(entry);
+  if (entry.note) persistNote(entry);
+  if (!other?.answer) return;
+  sidebar.notice(`Swapped the “${kindLabel(mode)}” explanation in “${nameOf(entry)}” for the one you had deleted.`, {
+    label: "Undo",
+    run: () => putBack(entry, mode, other),
   });
 }
 // Take a kind's fold out of a note (also for a kind that failed: nothing to lose).
@@ -310,6 +336,7 @@ function removeKind(entry, mode) {
   delete entry.kinds[mode];
   entry.card.removeSection(mode);
   entry.card.setActions(noteActions(entry)); // it is offered in the menu again
+  refreshMenus(entry);
   if (entry.note) persistNote(entry);
 }
 
@@ -322,8 +349,8 @@ async function restoreNotes() {
   try { list = await notesFor(doc.id); } catch { storageProblem(); return 0; }
   if (doc !== mine || began !== era) return 0;
   list.sort((a, b) => b.createdAt - a.createdAt); // newest at the top, as in a session
-  for (const note of list) restoreCard(note);
-  markers.set(list.map(markerOf));
+  for (const note of list) if (!entries.has(note.id)) restoreCard(note); // another tab's save may have brought it already
+  markers.set([...entries.values()].map((e) => markerOf(e.note)));
   refreshExport();
   return list.length;
 }
@@ -351,11 +378,35 @@ async function thumbOf(entry) {
 //   answers: { [kind]: { answer, deep, deepNote, provider, model, requestKey,
 //     chat?: [{ question, answer, provider, model }] } } }.
 let askedToKeep = false;
-async function persistNote(entry) {
+// An entry's saves, deletion and updates from other tabs run one after another.
+const inTurn = (entry, work) => (entry.saving = (entry.saving || Promise.resolve()).then(work).catch(() => storageProblem()));
+function persistNote(entry) {
+  if (forgotten(entry) || entry.removed) return Promise.resolve();
+  return inTurn(entry, () => writeNote(entry));
+}
+const recordOf = (k) => ({
+  answer: k.answer, deep: k.deep, deepNote: k.deepNote, provider: k.provider, model: k.model, requestKey: k.requestKey,
+  ...(k.cutOff && { cutOff: true }), ...(k.style && { style: k.style, styleChoice: k.styleChoice }),
+  ...(k.solution && { solution: k.solution, rung: k.rung }), ...(k.chat.length && { chat: k.chat }),
+});
+function contentOf(entry) {
+  const answers = {};
+  for (const [mode, k] of Object.entries(entry.kinds)) if (k.answer) answers[mode] = recordOf(k);
+  return { title: entry.title || "", answers };
+}
+// A stored note's content, in the form contentOf gives, so the two compare.
+function contentIn(saved) {
+  const note = migrate(saved);
+  const answers = {};
+  for (const [mode, a] of Object.entries(note.answers)) if (a.answer) answers[mode] = recordOf(kindFrom(a));
+  return { title: note.title || "", answers };
+}
+async function writeNote(entry) {
   if (forgotten(entry)) return;
   if (!doc.id) { storageProblem(); return; }
   const now = Date.now();
   const { text, firstPage, lastPage, anchor, region, box, partial, parts } = entry.selection;
+  const first = !entry.note;
   const note = entry.note
     ? { ...entry.note }
     : {
@@ -363,30 +414,89 @@ async function persistNote(entry) {
         selection: { text, firstPage, lastPage, anchor, region, box, ...(partial && { partial }), ...(parts && { parts }) },
         thumb: await thumbOf(entry),
       };
-  const answers = {};
-  for (const [mode, k] of Object.entries(entry.kinds)) {
-    if (!k.answer) continue;
-    answers[mode] = { answer: k.answer, deep: k.deep, deepNote: k.deepNote, provider: k.provider, model: k.model, requestKey: k.requestKey, ...(k.cutOff && { cutOff: true }), ...(k.style && { style: k.style, styleChoice: k.styleChoice }), ...(k.solution && { solution: k.solution, rung: k.rung }) };
-    if (k.chat.length) answers[mode].chat = k.chat;
-  }
-  Object.assign(note, { title: entry.title || "", answers, updatedAt: now });
+  const mine = contentOf(entry);
+  Object.assign(note, mine, { updatedAt: now });
   if (forgotten(entry)) return; // everything was deleted, or another PDF opened, while the thumbnail was made
-  try {
-    await saveNote(note);
-  } catch {
-    storageProblem();
-    return;
-  }
-  if (forgotten(entry)) return; // or while it was being saved
+  // Another tab may have changed it. Gone from storage: written back whole, so new work is not lost.
+  const written = await saveNote(note, (stored) =>
+    (stored && entry.base ? { ...note, ...mergeNote(entry.base, mine, contentIn(stored)) } : note));
+  if (!written) return;
+  entry.note = written; // also when deleted meanwhile, for its Undo
+  entry.base = mine;
+  if (forgotten(entry) || entry.removed) return; // or while it was being saved
   if (!askedToKeep) { askedToKeep = true; askToKeep(); }
-  const first = !entry.note;
-  entry.note = note;
   entries.set(note.id, entry);
-  entry.card.setWhen(shortDate(now));
+  adopt(entry, written); // what another tab had added
   if (first) entry.card.setActions(noteActions(entry)); // the kinds menu, without the one now answered
-  markers.add(markerOf(note));
   refreshExport();
 }
+
+// Show a note as stored. What this tab is asking, or has yet to save, is left
+// as it is, with its old base, so that saving it merges.
+function adopt(entry, saved) {
+  const theirs = contentIn(saved);
+  entry.note = { ...migrate(saved), ...theirs };
+  let changed = false;
+  for (const mode of new Set([...Object.keys(entry.base.answers), ...Object.keys(theirs.answers)])) {
+    const k = entry.kinds[mode];
+    const base = entry.base.answers[mode];
+    const shown = k?.answer ? recordOf(k) : undefined;
+    const now = theirs.answers[mode];
+    if (k?.busy || k?.chatJob || !same(shown, base)) continue;
+    if (same(now, base)) continue;
+    changed = true;
+    if (now) {
+      const into = kindOf(entry, mode);
+      const from = kindFrom(now);
+      Object.assign(into, from, (into.answer !== from.answer || (into.solution || "") !== from.solution) && { take: (into.take || 0) + 1 });
+      showAnswer(entry, mode);
+      entry.base.answers[mode] = now;
+    } else {
+      delete entry.kinds[mode];
+      delete entry.base.answers[mode];
+      entry.card.removeSection(mode);
+    }
+  }
+  if ((entry.title || "") === entry.base.title && theirs.title !== entry.base.title) {
+    entry.title = entry.base.title = theirs.title;
+    entry.card.setTitle(entry.title);
+  }
+  if (changed) {
+    entry.card.setActions(noteActions(entry));
+    refreshMenus(entry);
+  }
+  entry.card.setWhen(shortDate(saved.updatedAt || saved.createdAt));
+  markers.add(markerOf(entry.note));
+}
+
+const leaving = new Map(); // note id -> its deletion by this tab
+// Another tab saved or deleted a note.
+watchNotes(async (id) => {
+  await leaving.get(id); // or a read could find what is being deleted
+  const mine = doc;
+  const began = era;
+  const entry = entries.get(id);
+  if (!entry) {
+    const saved = await noteById(id).catch(() => null);
+    if (!saved || doc !== mine || began !== era || saved.docId !== doc.id || entries.has(id)) return;
+    restoreCard(saved);
+    markers.add(markerOf(entries.get(id).note));
+    refreshExport();
+    return;
+  }
+  await inTurn(entry, async () => {
+    const saved = await noteById(id);
+    if (forgotten(entry) || entry.removed) return;
+    if (saved) { adopt(entry, saved); return; }
+    // Deleted there. Kept while this tab has work on it, which saves it again.
+    if ([...jobs].some((job) => job.entry === entry) || !same(contentOf(entry), entry.base)) return;
+    entry.removed = true;
+    entry.card.remove();
+    entries.delete(id);
+    markers.remove(id);
+    refreshExport();
+  });
+});
 
 async function removeNote(entry) {
   const note = entry.note;
@@ -398,20 +508,29 @@ async function removeNote(entry) {
   }
   const began = era;
   dropJobs(entry); // an answer arriving later would save it again
+  entry.removed = true;
   entry.card.remove();
   entries.delete(note.id);
   markers.remove(note.id);
   refreshExport();
-  const removed = deleteNote(note.id).catch(() => { /* it may come back on reopening */ });
+  // After any save on its way, which would otherwise write it back.
+  const removed = inTurn(entry, () => deleteNote(note.id).catch(() => { /* it may come back on reopening */ }));
+  leaving.set(note.id, removed);
   sidebar.notice(note.title ? `Deleted “${note.title}”.` : "Note deleted.", {
     label: "Undo",
     run: async () => {
       await removed; // the deletion finishes before the note is put back
       if (began !== era) return; // everything has been deleted since
-      try { await saveNote(note); } catch { storageProblem(); }
-      if (began !== era) return;
-      restoreCard(note);
-      markers.add(markerOf(note));
+      const last = entry.note; // with any save that was on its way
+      let back = last;
+      try {
+        back = (await saveNote(last, (stored) => (stored
+          ? { ...last, ...mergeNote({ title: "", answers: {} }, contentIn(last), contentIn(stored)) }
+          : last))) || last;
+      } catch { storageProblem(); }
+      if (began !== era || entries.has(note.id)) return; // or another tab brought it back
+      restoreCard(back);
+      markers.add(markerOf(back));
       refreshExport();
     },
   });
@@ -836,6 +955,8 @@ document.addEventListener("pointerdown", (e) => {
   pointerDown = true;
   // A new drag on the PDF is a new highlight, even of the same lines (for
   // example after changing "Explain as"). Clicks elsewhere are not.
+  // Not a right-click (or Control-click on a Mac), which opens the menu for this highlight.
+  if (e.button !== 0 || (mac && e.ctrlKey)) return;
   if (viewerEl.contains(e.target) && !e.target.closest(".note-mark")) lastKey = null;
 }, true);
 for (const type of ["pointerup", "pointercancel"]) {
@@ -931,6 +1052,13 @@ function openKind(entry, mode) {
   if (!k.answer && !k.busy) ask(entry, mode);
 }
 
+// Chosen from a menu, which may be older than the note: one it already has is only opened.
+function addKind(entry, mode) {
+  if (!entry.card.hasSection(mode)) return ask(entry, mode);
+  entry.card.section(mode).open();
+  return openKind(entry, mode);
+}
+
 // The note's own row: a menu of the kinds not asked yet. Deleting is the ×
 // in the note's corner.
 function noteActions(entry) {
@@ -938,7 +1066,7 @@ function noteActions(entry) {
     {
       label: "Add an explanation…",
       choices: kindsNow().filter((m) => !entry.card?.hasSection(m.id)),
-      onChoose: (mode) => ask(entry, mode),
+      onChoose: (mode) => addKind(entry, mode),
     },
   ];
 }
@@ -974,7 +1102,9 @@ document.addEventListener("keydown", (e) => {
 
 function discardNote(entry) {
   dropJobs(entry);
+  entry.removed = true;
   entry.card.remove();
+  inTurn(entry, () => entry.note && deleteNote(entry.note.id)); // its first save may have been on its way
 }
 
 // The reader's own name for a note replaces the model's, and is kept.
@@ -1073,7 +1203,7 @@ function kindActions(entry, mode) {
   const others = kindLang(mode) && k.answer
     ? CODE_LANGUAGES.map((l) => ({ id: codeKind(l.id), label: codeLabel(l.id) })).filter((o) => !entry.card?.hasSection(o.id))
     : [];
-  if (others.length) list.push({ label: "Test it in another language…", choices: others, onChoose: (other) => ask(entry, other) });
+  if (others.length) list.push({ label: "Test it in another language…", choices: others, onChoose: (other) => addKind(entry, other) });
   if (testing.showTiming()) {
     // Not for Hints: its one comparable request is the hidden solution.
     if (mode !== "hints") list.push({ label: "Compare models", run: () => compare(entry, mode) });
@@ -1333,6 +1463,8 @@ const solutionShown = (k) => k.chat.some((x) => x.revealed);
 const HIDDEN_SOLUTION = "(left out here: it is hidden until every hint has been given)";
 const inTags = (text) => `<solution>\n${text}\n</solution>`;
 class NoProblem extends Error {}
+class CutShort extends Error {}
+const KEPT = "The new answer was cut off before it finished, so the one you had was kept.";
 const NO_PROBLEM =
   "There doesn't seem to be a problem to solve here, so there are no hints. Highlight the question itself, " +
   "or choose another kind of explanation, such as Intuition.";
@@ -1345,8 +1477,16 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
   const { card, selection } = entry;
   const fresh = !card.hasSection(mode);
   const section = card.section(mode); // made now, the first time this kind is asked
-  if (fresh) card.setActions(noteActions(entry)); // it leaves the "Add an explanation" menu
+  if (fresh) {
+    card.setActions(noteActions(entry)); // it leaves the "Add an explanation" menu
+    refreshMenus(entry);
+  }
   const k = kindOf(entry, mode);
+  // However this was reached: never two requests at once, nor a new answer under a chat about the old one.
+  if (k.busy || k.chatJob || (k.answer && k.chat.some((x) => !x.revealed))) {
+    section.open();
+    return;
+  }
   section.setLabel(labelOf(entry, mode));
   const provider = getProvider();
   const key = loadKey();
@@ -1376,6 +1516,9 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       section.setStatus(message);
       section.setState("done");
       inviteAnswer(entry, mode); // as in restore
+      // The answer is still there, and so are its buttons. This retry replaces their "Try again".
+      const have = new Set([...actions.map((a) => a.label), ...(deep ? ["Think harder (slower)"] : [])]);
+      actions = [...actions, ...kindActions(entry, mode).filter((a) => !have.has(a.label))];
     } else {
       section.setMessage(message, detail);
       section.setState("failed");
@@ -1537,9 +1680,14 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     if (!deep && !entry.note && !hasAnswer(entry) && requestKey) {
       const twin = [...entries.values()].find((e) => e !== entry && Object.values(e.kinds).some((x) => x.requestKey === requestKey));
       if (twin) {
+        // Kinds chosen on this card while it waited are asked on the note that takes its place.
+        const chosen = [...jobs].filter((j) => j.entry === entry && j.mode && j !== job).map((j) => j.mode);
+        dropJobs(entry);
+        entry.removed = true;
         card.remove();
         twin.card.reveal();
         if (twin.card.hasSection(mode)) twin.card.section(mode).open();
+        for (const other of new Set(chosen)) addKind(twin, other);
         return;
       }
     }
@@ -1633,6 +1781,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     const split = splitTitle(raw, wantTitle);
     const body = tidyReply(mode === "hints" ? stripRung(split.body) : split.body);
     if (!body.trim()) throw new Error("the provider returned no text");
+    if (result.cutOff && previous && (!k.cutOff || body.length < previous.length)) throw new CutShort();
     if (split.title && !entry.title) {
       entry.title = split.title;
       card.setTitle(entry.title);
@@ -1648,8 +1797,8 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       ...(mode === "hints" && { solution, rung: 1 }),
       take: (k.take || 0) + 1, // a replacement is a new take, even with the same words
       provider: provider.name, model: result.model,
-      // "Think harder" keeps the first key, so the same highlight is still recognised as a twin.
-      requestKey: deep ? k.requestKey || requestKey : requestKey,
+      // A replaced answer keeps the first key (a new highlight of the same lines asks that), so it is still a twin.
+      requestKey: previous ? k.requestKey || requestKey : requestKey,
     });
     section.setLabel(labelOf(entry, mode));
     section.setText(body);
@@ -1688,7 +1837,8 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     if (err?.kind === "key") actions.push(openSettings);
     if (suggestsSwitch(err)) actions.push(switchProvider);
     if (testing.showTiming() && k.lastSent) actions.push({ label: "What was sent", run: () => showSent(entry, mode) });
-    if (err instanceof NoProblem) failed(NO_PROBLEM, "", actions);
+    if (err instanceof CutShort) failed(KEPT, "", actions);
+    else if (err instanceof NoProblem) failed(NO_PROBLEM, "", actions);
     else if (err instanceof CannotRead) failed(err.message, "", [...actions, switchProvider]);
     else failed(friendlyMessage(err, provider.name), err?.detail || "", actions);
   } finally {
@@ -1877,7 +2027,7 @@ function clearChat(entry, mode, button) {
   confirmThen(button, `Are you sure you want to clear the chat about “${label}” in “${nameOf(entry)}”?`, "Clear chat", () => {
     const k = entry.kinds[mode];
     // A revealed Hints solution was earned on the ladder, which is kept: it stays too.
-    if (!k?.chat.some((x) => !x.revealed) || k.chatJob) return;
+    if (entry.removed || !k?.chat.some((x) => !x.revealed) || k.chatJob) return;
     const before = k.chat;
     const kept = before.filter((x) => x.revealed);
     const answered = k.answer;
@@ -1900,7 +2050,7 @@ function clearChat(entry, mode, button) {
         if (!entry.card.el.isConnected || entry.kinds[mode] !== k || k.answer !== answered || k.take !== take) return;
         // The chat belongs to this answer: bringing it back calls off replacing it.
         if (k.busy) for (const job of [...jobs]) if (job.entry === entry && job.mode === mode) stopJob(job);
-        k.chat = [...before, ...k.chat.slice(kept.length)]; // and anything asked since
+        k.chat = [...before, ...k.chat.filter((x) => !before.some((y) => same(x, y)))]; // and anything asked since, here or in another tab
         show();
       },
     });

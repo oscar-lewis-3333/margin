@@ -223,12 +223,13 @@ export function createSidebar() {
       box.maxLength = 80;
       box.setAttribute("aria-label", "Note name");
       let done = false;
+      const was = title; // another tab may rename it while the box is open
       const finish = (save) => {
         if (done) return;
         done = true;
         const text = box.value.replace(/\s+/g, " ").trim();
         box.replaceWith(name);
-        if (save && text && text !== title) {
+        if (save && text && text !== was && text !== title) {
           title = text;
           showName();
           onRename(text);

@@ -525,7 +525,8 @@ Part 5 (2026-12-13)
     note in this document shows that note instead of making a second one. A
     new drag on the PDF always counts as a new highlight, even of the same
     lines (so changing "Explain as" and highlighting again asks again); clicks
-    elsewhere do not.
+    elsewhere do not (nor does a right-click). "Try again" and "Think
+    harder" keep the note's first key, so it is still found.
 96. **Delete and export.** Each saved card has "Delete note", with Undo in
     the panel. "Export notes" (in the panel's heading, shown once there are
     notes) downloads `<document> - notes.md`: a heading per note in page
@@ -615,7 +616,10 @@ Part 7 (2026-12-16)
      connection, an error mid-reply, the length limit) is shown as far as it
      got with "Answer cut off before it finished" under it, is never put in
      saved answers, and "Try again" then repeats the request. In a chat the
-     reply ends with "[Reply cut off before it finished.]".
+     reply ends with "[Reply cut off before it finished.]". Any reply the
+     provider did not report as finished counts (a filter, or a stream that
+     just stopped). A cut-off reply never replaces a complete answer, or a
+     longer cut-off one: the answer already there is kept, and the card says so.
 111. **Undo by keyboard.** Ctrl+Z (⌘Z on a Mac) runs the Undo on show, except
      while typing in a box or with a dialog open. Notes are deleted with the
      × in their corner (it replaced the "Delete note" button), or Ctrl+X (⌘X)
