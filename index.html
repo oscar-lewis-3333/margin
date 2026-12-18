@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.18-1";
-    window.MARGIN_FINGERPRINT = "0208d4aee648e12f";
+    window.MARGIN_VERSION = "2026.12.18-2";
+    window.MARGIN_FINGERPRINT = "edbbb5e762100e15";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -361,6 +361,9 @@
         highlight something (or press Explain, if you have turned automatic explanations off).</p>
       <p>When you ask a follow-up question, the same things are sent again with your question, the explanation
         it is about and that chat so far. They go to the provider chosen at that moment.</p>
+      <p>When you check your working on a problem in Hints, the pictures you add are sent with the problem and its
+        hidden worked solution, to the provider's strongest model. Small copies of them are saved with the note, in this
+        browser only; later questions in that chat send what was read from them, not the pictures again.</p>
       <h3>Who receives it</h3>
       <p>Only the provider you chose in Settings, directly from your browser. <span data-app-name></span> has no server of its own,
         its authors receive nothing, and all of its program files come from the same place as this page.</p>

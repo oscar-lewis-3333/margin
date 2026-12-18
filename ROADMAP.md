@@ -661,7 +661,35 @@ Part 7 (2026-12-16)
      "Try again" is offered, and replaces it once the new hint arrives), and
      the export includes it. Skeleton only. Later: marking a correct route of
      the reader's own that differs from the stored one, typed or pictured
-     working, attaching lecture notes, styles for hints, the name.
+     working (pictured: see 113), attaching lecture notes, styles for hints, the name.
+113. **Check my working (Hints).** So a reader who thinks they have solved
+     it need not climb every rung to find out, they can add up to three
+     pictures of their working (picker, paste or drop; fewer if the provider
+     reads fewer) and press "Check my working". It is one request, not a chat
+     turn, to the "Think harder" model (with its usual fallback), since
+     marking needs the strongest reader of handwriting; the note under the
+     button says it is the slowest and dearest request. Providers whose strong
+     model reads no pictures (Groq) offer no button, only a note pointing to
+     Settings. Text typed in the box is not sent with it. The marker is a
+     strict, fair examiner: it first writes "Reading:" and the working
+     exactly as written (folded away as "Your working as read"), then a line
+     of marks the app reads and never shows, `[[verdict: correct | slips |
+     partly | notyet | unreadable]]`, `[[route: same | other | deadend]]` and
+     at most one `[[see hint N]]`, then feedback. The marks come before the
+     feedback so it is labelled as soon as it starts; marks left out mean no
+     label, no unlock and no pointer. A bare answer is never correct.
+     "Slips" (right method, small mistakes, quoted and corrected) is distinct
+     from "partly". For partly or notyet the feedback quotes the first wrong
+     step, says why, and stops: the marker never gives hints, it only points
+     to them. A pointer is made only when the route is the stored solution's
+     (or a dead end, which points to hint 2): "Look at Hint N again" if it has
+     been given (Hint 1 is the answer), otherwise "Hint N covers this step".
+     A correct or slips verdict earns the full solution exactly as the last
+     rung does, and is treated like the revealed solution: Clear chat keeps
+     it, and Try again replaces it. The check is kept in the chat with its
+     verdict, route, pointer, reading and small copies of the pictures; later
+     chat turns send it as words, and the export lists it. Hints for the
+     reader's own route (a ladder forked from their working) is the next stage.
 
 ## Known gaps and risks
 

@@ -83,6 +83,14 @@ export function mergeNote(base, mine, theirs) {
 // Hints: what Clear chat keeps and Try again does not count as talk: the
 // revealed solution, and a check that marked the working correct, which earns
 // the solution just as the last hint does.
+// A check's verdict in words, for its caption, the export and the chat after it.
+export const VERDICT_WORDS = {
+  correct: "correct",
+  slips: "correct, with small slips",
+  partly: "partly correct",
+  notyet: "not right yet",
+  unreadable: "couldn't be read",
+};
 export const earned = (x) => !!x?.revealed || x?.check?.verdict === "correct" || x?.check?.verdict === "slips";
 function mergeAnswer(base, mine, theirs) {
   if (same(mine, base)) return theirs;
@@ -136,10 +144,15 @@ export function notesToMarkdown(docName, notes, kinds, labelFor = (id) => kinds.
       out.push("", `### ${labelFor(kind.id, a)}`, "", a.answer.trim(), "");
       const about = [a.deep ? "Deeper answer" : null, a.cutOff ? "Answer cut off before it finished" : null, a.style ? `Style: ${a.style}` : null, [a.provider, a.model].filter(Boolean).join(", ")].filter(Boolean);
       if (about.length) out.push(`*${about.join(" · ")}*`);
-      // The chat that followed, in order; a revealed Hints solution is labelled as such.
+      // The chat that followed, in order; a revealed Hints solution and a check of the reader's working are labelled as such.
       for (const x of a.chat || []) {
         if (!x?.answer) continue;
         if (x.revealed) out.push("", "**Full solution:**", "", x.answer.trim());
+        else if (x.check) {
+          const n = x.check.pictures || 1;
+          const verdict = VERDICT_WORDS[x.check.verdict];
+          out.push("", `*Checked working (${n} picture${n === 1 ? "" : "s"})*${verdict ? `: **${verdict}**` : ""}`, "", x.answer.trim());
+        }
         else out.push("", `**You:** ${String(x.question || "").replace(/\s+/g, " ").trim()}`, "", x.answer.trim());
       }
     }

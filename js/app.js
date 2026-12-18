@@ -13,7 +13,7 @@ import { runCompare, copyText } from "./compare.js";
 import { tidyReply } from "./math.js";
 import { APP_NAME } from "./name.js";
 import { initWelcome } from "./welcome.js";
-import { mergeNote, same, earned, createMarkers, notesToMarkdown, download } from "./notes.js";
+import { mergeNote, same, earned, VERDICT_WORDS, createMarkers, notesToMarkdown, download } from "./notes.js";
 import {
   notesFor, noteById, saveNote, deleteNote, countNotes, savedAnswer, saveAnswer, deleteEverything, watchDeletions, watchNotes,
   askToKeep, fileDigest, textDigest, newId,
@@ -2003,7 +2003,7 @@ async function askFollowUp(entry, mode, question, { next = false } = {}) {
     const { system, user, parts, stable, image, pageImage, images, sent } =
       await prepare(entry, mode, { chat: questions, solution: k.solution, hintShown: solutionShown(k), hintUnlocked: unlocked(k), hintRung: rung, hintNext: nextRung && (next ? "button" : "typed"), signal: ctrl.signal, onProgress: (text) => { if (!gone()) view.loading(text); } });
     if (gone()) return;
-    const { turns, trimmed } = chatTurns({ explanation: k.answer, chat: k.chat, question, budget: chatBudget(option.contextChars) });
+    const { turns, trimmed } = chatTurns({ explanation: k.answer, chat: k.chat.map(asTalk), question, budget: chatBudget(option.contextChars) });
     lastSent = {
       provider: provider.name,
       model: option.label,
@@ -2102,14 +2102,20 @@ function checkState() {
 
 // What a check's verdict is called above it. With no verdict (the marks
 // missing), it is only said to be checked: nothing unlocks or points.
-const CHECK_CAPTIONS = {
-  correct: "Your working: correct",
-  slips: "Your working: correct, with small slips",
-  partly: "Your working: partly correct",
-  notyet: "Your working: not right yet",
-  unreadable: "Your working: couldn't be read",
-};
-const CHECKED = "Your working, checked";
+const checkCaption = (verdict) => (VERDICT_WORDS[verdict] ? `Your working: ${VERDICT_WORDS[verdict]}` : "Your working, checked");
+// A check, in a later chat turn: words only, as the pictures are not sent again.
+function asTalk(x) {
+  if (!x.check) return x;
+  const n = x.check.pictures || 1;
+  return {
+    question: `(I sent ${n} picture${n === 1 ? "" : "s"} of my working to be checked.)`,
+    answer: [
+      x.check.reading && `Reading: ${x.check.reading}`,
+      VERDICT_WORDS[x.check.verdict] && `Marked: ${VERDICT_WORDS[x.check.verdict]}.`,
+      x.answer,
+    ].filter(Boolean).join("\n\n"),
+  };
+}
 
 // One request, not a chat turn: the lines, the hidden solution and the
 // pictures, to the strongest model. Text typed in the box is not sent. The
@@ -2256,7 +2262,7 @@ async function checkWorking(entry, mode, pictures) {
     const parsed = readCheck(tidyReply(String(result?.text ?? "")));
     if (!parsed.feedback && !parsed.reading) throw new Error("the provider returned no text");
     const answer = [parsed.feedback, result.cutOff ? CHAT_CUT_OFF : ""].filter(Boolean).join("\n\n");
-    const caption = CHECK_CAPTIONS[parsed.verdict] || CHECKED;
+    const caption = checkCaption(parsed.verdict);
     const check = {
       verdict: parsed.verdict, route: parsed.route, hint: parsed.hint, reading: parsed.reading,
       pictures: count, thumbs: pictures.map((p) => p.thumb), ...(result.cutOff && { cutOff: true }),
