@@ -13,7 +13,7 @@ import { runCompare, copyText } from "./compare.js";
 import { tidyReply } from "./math.js";
 import { APP_NAME } from "./name.js";
 import { initWelcome } from "./welcome.js";
-import { mergeNote, same, createMarkers, notesToMarkdown, download } from "./notes.js";
+import { mergeNote, same, earned, createMarkers, notesToMarkdown, download } from "./notes.js";
 import {
   notesFor, noteById, saveNote, deleteNote, countNotes, savedAnswer, saveAnswer, deleteEverything, watchDeletions, watchNotes,
   askToKeep, fileDigest, textDigest, newId,
@@ -284,15 +284,39 @@ function inviteAnswer(entry, mode) {
   else chat?.setHint("");
 }
 
-// Hints, under the chat box where the reader is: the next rung, then the
-// hidden solution once every rung has been given. None while a reply arrives.
+// Hints, under the chat box where the reader is: the next rung; the hidden
+// solution once every rung has been given or their working was marked
+// correct; and after a check, the hint that covers their first wrong step.
+// None while a reply arrives.
 function hintButtons(entry, mode) {
   const k = kindOf(entry, mode);
-  const items = !k.solution || solutionShown(k) || k.chatJob ? []
-    : (k.rung || 1) < HINT_RUNGS
-    ? [{ label: `Next hint (${(k.rung || 1) + 1} of ${HINT_RUNGS})`, primary: true, run: () => askFollowUp(entry, mode, "Next hint, please.", { next: true }) }]
-    : [{ label: "Show the full solution", primary: true, run: () => showSolution(entry, mode) }];
-  entry.card.section(mode)?.chat.setNext(items);
+  const chat = entry.card.section(mode)?.chat;
+  if (!k.solution || solutionShown(k) || k.chatJob) { chat?.setNext([]); return; }
+  const rung = k.rung || 1;
+  const see = hintPointedTo(k);
+  const solution = unlocked(k) && { label: "Show the full solution", run: () => showSolution(entry, mode) };
+  const look = see && see <= rung && { label: `Look at Hint ${see} again`, run: () => showHint(entry, mode, see) };
+  const next = rung < HINT_RUNGS && { label: `Next hint (${rung + 1} of ${HINT_RUNGS})`, run: () => askFollowUp(entry, mode, "Next hint, please.", { next: true }) };
+  const items = [solution, look, next].filter(Boolean);
+  if (items.length) items[0] = { ...items[0], primary: true };
+  chat?.setNext(items, see > rung ? `Hint ${see} covers this step.` : "");
+}
+
+// The solution may be shown: every rung given, or a check marked the working correct.
+const markedCorrect = (k) => k.chat.some((x) => x.check && earned(x));
+const unlocked = (k) => (k.rung || 0) >= HINT_RUNGS || markedCorrect(k);
+// The hint a check points to, while that check is the latest thing in the chat (0 if none).
+function hintPointedTo(k) {
+  const check = k.chat[k.chat.length - 1]?.check;
+  if (!check?.hint || !["partly", "notyet"].includes(check.verdict) || !["same", "deadend"].includes(check.route)) return 0;
+  return check.hint;
+}
+// Bring a hint given earlier back into view. Hint 1 is the answer itself.
+function showHint(entry, mode, n) {
+  const section = entry.card.section(mode);
+  if (!section) return;
+  if (n === 1) { section.showAnswer(); return; }
+  if (!section.chat.showReply(`Hint ${n}`)) section.chat.say(`Hint ${n} is no longer in this chat: it was cleared.`);
 }
 
 // Delete one kind's explanation from a note (asked first, like a note). The
@@ -1226,8 +1250,8 @@ function kindActions(entry, mode) {
   const k = kindOf(entry, mode);
   const list = [];
   // A chat follows from this exact answer, so the answer is replaced only when there is no chat.
-  // A revealed solution does not count: it is replaced with the hints it followed.
-  const replaceable = k.answer && k.chat.every((x) => x.revealed) && !k.chatJob;
+  // A revealed solution (or working marked correct) does not count: it is replaced with the hints it followed.
+  const replaceable = k.answer && k.chat.every(earned) && !k.chatJob;
   // Not for Hints: its chat box is always shown, so the button would only point at it.
   if (replaceable && !k.solution) list.push({ label: "Ask a follow-up", run: () => entry.card.section(mode).chat.open() });
   // After a cut-off answer, the same request again (it was not saved), not "do better than this".
@@ -1294,7 +1318,7 @@ function showRequest(area, lastSent) {
 // How much earlier text, and whether a picture goes, depend on the model in use.
 // title: also ask for a name for the note.
 // chat: the questions of a chat about that kind's answer, the new one included.
-async function prepare(entry, mode, { title = false, unhelpful = "", chat = null, deep = false, solution = "", hintRung = 1, hintNext = false, hintShown = false, checking = 0, signal, onProgress = () => {} } = {}) {
+async function prepare(entry, mode, { title = false, unhelpful = "", chat = null, deep = false, solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, checking = 0, signal, onProgress = () => {} } = {}) {
   const code = kindLang(mode);
   const language = answerLanguage();
   // A chat goes on in the style its answer was given in, whatever Settings says now.
@@ -1361,6 +1385,7 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     hintRung,
     hintNext,
     hintShown,
+    hintUnlocked,
     checking,
   });
   const sent = [
@@ -1496,9 +1521,10 @@ const statusOf = (k) => [k.deepNote, k.cutOff ? CUT_OFF : "", hintProgress(k)].f
 // Hints: how far up the ladder, and when the hidden solution may be shown.
 const hintProgress = (k) =>
   !k.rung ? ""
-  : k.rung < HINT_RUNGS ? `Hint ${k.rung} of ${HINT_RUNGS}`
-  : solutionShown(k) ? `Hint ${HINT_RUNGS} of ${HINT_RUNGS}, full solution shown`
-  : `Hint ${HINT_RUNGS} of ${HINT_RUNGS}: the full solution can now be shown`;
+  : solutionShown(k) ? `Hint ${k.rung} of ${HINT_RUNGS}, full solution shown`
+  : k.rung >= HINT_RUNGS ? `Hint ${HINT_RUNGS} of ${HINT_RUNGS}: the full solution can now be shown`
+  : markedCorrect(k) ? `Hint ${k.rung} of ${HINT_RUNGS}: your working was marked correct, so the full solution can now be shown`
+  : `Hint ${k.rung} of ${HINT_RUNGS}`;
 const solutionShown = (k) => k.chat.some((x) => x.revealed);
 // "What was sent" must not give the solution away.
 const HIDDEN_SOLUTION = "(left out here: it is hidden until every hint has been given)";
@@ -1524,7 +1550,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
   }
   const k = kindOf(entry, mode);
   // However this was reached: never two requests at once, nor a new answer under a chat about the old one.
-  if (k.busy || k.chatJob || (k.answer && k.chat.some((x) => !x.revealed))) {
+  if (k.busy || k.chatJob || (k.answer && k.chat.some((x) => !earned(x)))) {
     section.open();
     return;
   }
@@ -1834,8 +1860,8 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       entry.title = split.title;
       card.setTitle(entry.title);
     }
-    // A revealed solution belongs to the hints being replaced. No other chat is ever dropped here.
-    if (mode === "hints" && k.chat.length && k.chat.every((x) => x.revealed)) {
+    // A revealed solution, or working marked correct, belongs to the hints being replaced. No other chat is ever dropped here.
+    if (mode === "hints" && k.chat.length && k.chat.every(earned)) {
       k.chat = [];
       section.chat.show(k.chat);
     }
@@ -1916,8 +1942,8 @@ async function askFollowUp(entry, mode, question, { next = false } = {}) {
   const openSettings = { label: "Open Settings", run: () => settings.open() };
   const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
 
-  // Every hint given: asking for the solution is the same as pressing its button, and needs no request.
-  if (!next && k.solution && k.rung >= HINT_RUNGS && !solutionShown(k) && asksForSolution(question)) {
+  // Every hint given, or working marked correct: asking for the solution is the same as pressing its button, and needs no request.
+  if (!next && k.solution && unlocked(k) && !solutionShown(k) && asksForSolution(question)) {
     view.clearBox();
     showSolution(entry, mode, question);
     return;
@@ -1975,7 +2001,7 @@ async function askFollowUp(entry, mode, question, { next = false } = {}) {
     const nextRung = !!k.solution && !solutionShown(k) && rung < HINT_RUNGS &&
       (next || asksForHint(question));
     const { system, user, parts, stable, image, pageImage, images, sent } =
-      await prepare(entry, mode, { chat: questions, solution: k.solution, hintShown: solutionShown(k), hintRung: rung, hintNext: nextRung && (next ? "button" : "typed"), signal: ctrl.signal, onProgress: (text) => { if (!gone()) view.loading(text); } });
+      await prepare(entry, mode, { chat: questions, solution: k.solution, hintShown: solutionShown(k), hintUnlocked: unlocked(k), hintRung: rung, hintNext: nextRung && (next ? "button" : "typed"), signal: ctrl.signal, onProgress: (text) => { if (!gone()) view.loading(text); } });
     if (gone()) return;
     const { turns, trimmed } = chatTurns({ explanation: k.answer, chat: k.chat, question, budget: chatBudget(option.contextChars) });
     lastSent = {
@@ -2303,10 +2329,10 @@ function clearChat(entry, mode, button) {
   const label = kindLabel(mode);
   confirmThen(button, `Are you sure you want to clear the chat about “${label}” in “${nameOf(entry)}”?`, "Clear chat", () => {
     const k = entry.kinds[mode];
-    // A revealed Hints solution was earned on the ladder, which is kept: it stays too.
-    if (entry.removed || !k?.chat.some((x) => !x.revealed) || k.chatJob) return;
+    // A revealed Hints solution, or working marked correct, was earned on the ladder, which is kept: it stays too.
+    if (entry.removed || !k?.chat.some((x) => !earned(x)) || k.chatJob) return;
     const before = k.chat;
-    const kept = before.filter((x) => x.revealed);
+    const kept = before.filter(earned);
     const answered = k.answer;
     const take = k.take;
     const show = () => {

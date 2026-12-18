@@ -1,7 +1,7 @@
 // The explanations panel on the right: open/close, resize, and the cards.
 import { renderReply } from "./math.js";
 import { copyText } from "./compare.js";
-import { createChatView } from "./chatview.js";
+import { createChatView, pointTo } from "./chatview.js";
 
 const WIDTH_KEY = "margin.sidebarWidth";
 const OPEN_KEY = "margin.sidebarOpen";
@@ -441,6 +441,11 @@ export function createSidebar() {
         timing.hidden = !text;
       },
       setActions(items = []) { fillActions(actions, items); },
+      // The answer itself, opened and pointed to (Hints: it is Hint 1).
+      showAnswer() {
+        this.open();
+        pointTo(body);
+      },
       // Where "What was sent" shows the request (development).
       sentArea: () => sent,
       // Where "Compare models" stacks its answers.

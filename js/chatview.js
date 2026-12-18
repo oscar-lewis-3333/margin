@@ -1,6 +1,17 @@
 // The chat under one explanation: what was said, and a box for the next question.
 import { renderReply } from "./math.js";
 import { readPicture, CannotUsePicture } from "./pictures.js";
+import { earned } from "./notes.js";
+
+// Bring part of the panel into view and mark it briefly ("Look at Hint 2 again").
+export function pointTo(el) {
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  el.classList.remove("part-focus");
+  void el.offsetWidth; // restart the highlight
+  el.classList.add("part-focus");
+  setTimeout(() => el.classList.remove("part-focus"), 2000);
+}
 
 const MAX_QUESTION = 2000; // it is never shortened on sending, so it is limited here
 const EDGE = 8;            // space kept above and below what is scrolled to
@@ -95,7 +106,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
   }
 
   let count = 0;      // exchanges finished
-  let clearable = 0;  // of those, what Clear chat would take (not a revealed solution)
+  let clearable = 0;  // of those, what Clear chat would take (not a revealed solution or working marked correct)
   let current = null; // the exchange being answered: { question, exchange, reply }
   let latest = "";
   let latestCheck = null;
@@ -353,7 +364,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
         items.push(live.item);
       }
       count = chat.length;
-      clearable = chat.filter((x) => !x.revealed).length;
+      clearable = chat.filter((x) => !earned(x)).length;
       if (count) el.hidden = false;
       problem.textContent = "";
       timing.hidden = true;
@@ -407,7 +418,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       draw(current.reply, answer, check);
       current.reply.removeAttribute("aria-busy");
       count++;
-      clearable++;
+      if (!earned({ check })) clearable++;
       problem.textContent = note;
       problem.classList.remove("bad");
       follow();
@@ -437,9 +448,21 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     setActions(items = []) {
       extra.replaceChildren(...items.map((a) => makeButton(a.label, a.run)));
     },
-    setNext(items = []) {
-      next.replaceChildren(...items.map((a) => makeButton(a.label, a.run, !!a.primary)));
+    // note: a line above the buttons ("Hint 4 covers this step.").
+    setNext(items = [], note = "") {
+      const line = document.createElement("p");
+      line.className = "chat-next-note";
+      line.textContent = note;
+      next.replaceChildren(...(note ? [line] : []), ...items.map((a) => makeButton(a.label, a.run, !!a.primary)));
       refresh();
+    },
+    // The reply with this caption, shown (with anything minimised) and pointed to; false if it is not here.
+    showReply(caption) {
+      const item = items.find((x) => x.caption === caption);
+      if (!item) return false;
+      fold(null);
+      pointTo(item.exchange.querySelector(".chat-reply") || item.exchange);
+      return true;
     },
     setTiming(text) {
       timing.textContent = text;

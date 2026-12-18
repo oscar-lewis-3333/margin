@@ -80,11 +80,15 @@ export function mergeNote(base, mine, theirs) {
   const none = !Object.keys(answers).length && Object.keys(theirs.answers).length;
   return { title: mine.title !== base.title ? mine.title : theirs.title, answers: none ? { ...mine.answers } : answers };
 }
+// Hints: what Clear chat keeps and Try again does not count as talk: the
+// revealed solution, and a check that marked the working correct, which earns
+// the solution just as the last hint does.
+export const earned = (x) => !!x?.revealed || x?.check?.verdict === "correct" || x?.check?.verdict === "slips";
 function mergeAnswer(base, mine, theirs) {
   if (same(mine, base)) return theirs;
   if (same(theirs, base) || same(mine, theirs)) return mine;
   if (!mine || !theirs) return mine || theirs; // deleted in one tab, added to in the other
-  const asked = (a) => (a.chat || []).some((x) => !x.revealed);
+  const asked = (a) => (a.chat || []).some((x) => !earned(x));
   // Two different answers: the one that has been talked about stays.
   if (mine.answer !== theirs.answer || mine.solution !== theirs.solution) return asked(theirs) && !asked(mine) ? theirs : mine;
   const before = (base?.answer === mine.answer && base?.chat) || [];

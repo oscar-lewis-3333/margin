@@ -445,10 +445,11 @@ const HINTS_SOLVE =
 // next hint, "button" (nothing of theirs to judge, so nothing is said about
 // it: a condition to check is one the model reports on) or "typed" (their
 // message may hold working); false: a reply at the same depth. The app keeps
-// the count, never the model.
-const HINTS_TUTOR = (solution, rung, next) => {
+// the count, never the model. freed: their checked working was marked correct,
+// so nothing is held back, as after the last hint.
+const HINTS_TUTOR = (solution, rung, next, freed = false) => {
   const giving = next || !rung;
-  const done = !giving && rung >= HINT_RUNGS;
+  const done = !giving && (rung >= HINT_RUNGS || freed);
   const step = STEPS[Math.min(rung, HINT_RUNGS - 1)];
   return "You are a patient tutor helping someone revise. They are stuck on the problem in the lines given " +
     'below under "Lines". Guide them to solve it themselves, one hint at a time, each going a little further ' +
@@ -468,11 +469,13 @@ const HINTS_TUTOR = (solution, rung, next) => {
         (done ? "" : " without going past what the hints so far have said") +
         ". If it is right, say so plainly and stop. A correct route different from yours is fine: follow theirs. " +
         (done
-          ? "If they ask a question, answer it.\n- Every hint has been given: fill in any step they are stuck on.\n" +
+          ? "If they ask a question, answer it.\n- " +
+            (rung >= HINT_RUNGS ? "Every hint has been given" : "Their own working has been checked and marked correct") +
+            ": fill in any step they are stuck on.\n" +
             "- If they ask for the solution, in any words or language, give all of it, step by step, from your own below.\n"
           : "If they ask a question, answer it without going past the hints so far.\n" +
             "- If they ask for the solution, say only that it comes once every hint has been given.\n")) +
-    ((giving ? rung + 1 : rung) >= HINT_RUNGS ? "" : "- One to three sentences.\n") +
+    (done || (giving ? rung + 1 : rung) >= HINT_RUNGS ? "" : "- One to three sentences.\n") +
     HINT_LABELS + (done ? "" : HINT_LIMIT) + EVERY_SYMBOL +
     "- If your solution below says the lines hold no problem to solve, say that in one sentence instead.\n" +
     "\nYour own worked solution, which the reader cannot see. Follow its method and " +
@@ -785,7 +788,8 @@ const CODE_FORMAT =
 // shows, when there is one for each. notes: notes read in parts, in place of the lines.
 // chat: the instruction for follow-up questions about that kind's answer.
 // solution, hintRung, hintNext: for a Hints chat, the hidden worked solution,
-// the rung reached, and whether this reply is the next hint.
+// the rung reached, and whether this reply is the next hint. hintUnlocked:
+// the solution may be shown before the last rung (working marked correct).
 // checking (Hints): how many pictures of the reader's working, sent last, are
 // to be marked against that solution (see readCheck).
 // style, styleNote: the teaching style (an id from STYLES) and, for "other",
@@ -795,14 +799,14 @@ const CODE_FORMAT =
 // `user`; the first `stable` of them are whole earlier pages, which stay the
 // same from one highlight to the next, so they come first and a provider
 // that caches can reuse them.
-export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false, hintShown = false, checking = 0 }) {
+export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, checking = 0 }) {
   const picture = boxed && hasImage;
   const code = kindLang(mode); // "Test it in ..." kinds name their language
   const summary = mode === "summary";
   const hints = mode === "hints";
   const marking = hints && checking > 0;
   const task = marking ? HINTS_MARK(solution, checking) : chat
-    ? (summary ? SUMMARY_CHAT : hints ? (hintShown ? HINTS_SHOWN(solution) : HINTS_TUTOR(solution, hintRung, hintNext)) : chatTask(mode))
+    ? (summary ? SUMMARY_CHAT : hints ? (hintShown ? HINTS_SHOWN(solution) : HINTS_TUTOR(solution, hintRung, hintNext, hintUnlocked)) : chatTask(mode))
     : summary ? summaryTask(lines, { boxed, pages }) : hints ? HINTS_SOLVE : code ? codeTask(code) : TASKS[mode] || TASKS.intuition;
   // Everything after the task. Hints has neither the picture rules (they ask
   // for a description first) nor, on its hidden solve request, the title.
