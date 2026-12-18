@@ -1,6 +1,6 @@
 # Known bugs not yet fixed
 
-As of `2c0b748` ("bug fixes (vii)"), 2026-12-17. Bugs 1–47, 49, 52–56, 58 and 59 are fixed and are not listed (52–56, 58 and 59 are awaiting a browser check). 51 has a fix still to be confirmed.
+As of `2c0b748` ("bug fixes (vii)"), 2026-12-17. Bugs 1–49 and 52–59 are fixed and are not listed (48, 52–56, 57, 58 and 59 are awaiting a browser check). 51 has a fix still to be confirmed.
 
 How far each entry has been checked:
 
@@ -10,19 +10,14 @@ How far each entry has been checked:
 
 ## Smaller bugs found by reading
 
-All unverified.
-
-| # | Bug | Where |
-|-|-|-|
-| 48 | Highlighting the same lines in two tabs at the same moment can create two notes. Deferred | `js/app.js` (duplicate check in `ask`) |
+None left open.
 
 ## Found by reading the code on 2026-12-18
 
-Found by reading `js/` at `31d63bd`; none reproduced in a browser. 53, 54 and 58 are **reproduced by a unit test** (`sh tests/run.sh`; each is a test marked `todo`, which turns green when the bug is fixed). The rest are unverified. I read `app.js`, `store.js`, `context.js`, `doctext.js`, `viewer.js`, `boxselect.js`, `reading.js`, `notes.js`, `settings.js`, `welcome.js`, `sw.js`, `tools/stamp.mjs` and every provider except the practice one. I only skimmed `prompt.js`, `math.js` and `chatview.js`, and did not read `sidebar.js`, `thumbs.js`, `compare.js`, `mock.js`, `index.html` or the CSS. "Not found" in those files means "not looked at".
+Found by reading `js/` at `31d63bd`; none reproduced in a browser. 53, 54 and 58 were reproduced by unit tests and are now fixed. The rest are unverified. I read `app.js`, `store.js`, `context.js`, `doctext.js`, `viewer.js`, `boxselect.js`, `reading.js`, `notes.js`, `settings.js`, `welcome.js`, `sw.js`, `tools/stamp.mjs` and every provider except the practice one. I only skimmed `prompt.js`, `math.js` and `chatview.js`, and did not read `sidebar.js`, `thumbs.js`, `compare.js`, `mock.js`, `index.html` or the CSS. "Not found" in those files means "not looked at".
 
 | # | Suspected bug | How it would show | Where |
 |-|-|-|-|
-| 57 | Offline use: PDF.js loads character maps and standard fonts only when a document needs them, and they are kept only once fetched. A PDF that needs one (many CJK PDFs, or PDFs using unembedded standard fonts) can fail to display offline even if the app opened offline before | Go offline after a first visit, open a PDF with unembedded fonts | `sw.js`, `js/viewer.js` |
 
 ## Suspected, needing a real account
 
@@ -35,6 +30,8 @@ Found by reading `js/` at `31d63bd`; none reproduced in a browser. 53, 54 and 58
 
 | # | Fix | To check |
 |-|-|-|
+| 48 | After a note is first saved, `settleTwins` (`js/twins.js`) compares it with storage. Of two identical plain notes (same kinds, same requests, no chat) the earlier is kept and the other deleted, so two tabs agree without talking | Open the same PDF in two tabs, both with `?mock=slow`. Highlight the same lines in both within a few seconds and ask Intuition in each. After both answers: one note in each tab, the same one |
+| 57 | `tools/stamp.mjs` writes `data-files.json` beside PDF.js (204 files: character maps, fonts, wasm, colour profiles). Five seconds after the first-visit caching, the page sends the list to the service worker, which keeps them, four at a time, unless Data Saver is on. About 4 MB, once | Open Margin online, wait a minute, go offline (DevTools > Network > Offline), reload, and open a PDF using a CJK font or an unembedded standard font. Cache Storage `margin-shell-1` should hold the `cmaps/` files |
 | 52 | `e.key?.toLowerCase()` in both keydown handlers | Autofill a field with a password manager: no console error; Ctrl+X on a note and Ctrl+Z still work |
 | 53 | OpenRouter's credit wording is trusted only on a 400 (402 is always credit) | Unit tests only |
 | 54 | `statusOfCode` in `chat.js` turns OpenAI's string codes into statuses | Unit tests only |

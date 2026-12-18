@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.18-11";
-    window.MARGIN_FINGERPRINT = "1d61582ebb4a3fa6";
+    window.MARGIN_VERSION = "2026.12.18-14";
+    window.MARGIN_FINGERPRINT = "ea4b8c3ef9c285d6";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -65,6 +65,7 @@
       "strong.js",
       "testing.js",
       "thumbs.js",
+      "twins.js",
       "viewer.js",
       "welcome.js"
     ];
@@ -439,6 +440,17 @@
             }
             urls.push(new URL("sample/why-averaging-smooths.pdf", document.baseURI).href);
             if (registration.active) registration.active.postMessage({ keep: urls });
+            // Then, on its own and unless the person saves data, the files PDF.js reads only
+            // for some documents (character maps, fonts): about 4 MB, once, so those open offline.
+            var lean = navigator.connection && navigator.connection.saveData;
+            if (registration.active && !lean) {
+              setTimeout(function () {
+                fetch(PDFJS_DIR + "/data-files.json").then(function (r) { return r.ok ? r.json() : []; }).then(function (names) {
+                  var base = new URL(PDFJS_DIR + "/", document.baseURI);
+                  if (names.length) registration.active.postMessage({ keepData: names.map(function (n) { return new URL(n, base).href; }) });
+                }).catch(function () { /* kept at the next visit */ });
+              }, 5000);
+            }
           }, 1500);
         });
       });

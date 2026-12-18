@@ -3,7 +3,8 @@
 // is settled in store.js (one transaction per save) and notes.js (the merge); this is the part that
 // knows the page's cards. What it needs from the rest of the app comes in through ctx. era and doc
 // are read from ctx when used, as both change: "Delete all" starts a new era, and another PDF can be opened.
-import { newId, saveNote, noteById, deleteNote, watchNotes, askToKeep } from "./store.js";
+import { newId, saveNote, noteById, deleteNote, notesFor, watchNotes, askToKeep } from "./store.js";
+import { settleTwins } from "./twins.js";
 import { mergeNote, same } from "./notes.js";
 import { migrate, recordOf, kindOf, kindFrom, contentOf, contentIn } from "./notemodel.js";
 import { shortDate } from "./replyutil.js";
@@ -72,8 +73,29 @@ export function createPersistence(ctx) {
     if (!askedToKeep) { askedToKeep = true; askToKeep(); }
     entries.set(note.id, entry);
     adopt(entry, written); // what another tab had added
+    if (first && ![...jobs].some((job) => job.entry === entry)) await settleTwin(entry, written);
+    if (entry.removed) return;
     if (first) entry.card.setActions(noteActions(entry)); // the kinds menu, without the one now answered
     refreshExport();
+  }
+
+  // Another tab may have made the same note at the same moment (see twins.js). If this one is the
+  // one that goes, its card goes and the other tab's note is shown instead.
+  async function settleTwin(entry, note) {
+    let winner;
+    try { winner = await settleTwins(note, { notesFor, deleteNote }); } catch { return; } // kept as it is
+    if (!winner) return;
+    entry.removed = true;
+    entry.card.remove();
+    entries.delete(note.id);
+    markers.remove(note.id);
+    refreshExport();
+    if (ctx.doc !== entry.doc) return;
+    if (!entries.has(winner.id)) {
+      restoreCard(winner);
+      markers.add(markerOf(winner));
+    }
+    entries.get(winner.id)?.card.reveal();
   }
 
   // Show a note as stored. What this tab is asking, or has yet to save, is left

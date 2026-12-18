@@ -63,10 +63,43 @@ async function page() {
   return response;
 }
 
+// Fetches and keeps each address of the app's own that is not kept yet, a few at a time.
+async function keepAll(cache, urls) {
+  const wanted = [];
+  for (const href of urls) {
+    let url;
+    try { url = new URL(href); } catch { continue; }
+    const ours = url.origin === HOME.origin && url.pathname.startsWith(HOME.pathname) && !url.pathname.slice(HOME.pathname.length).startsWith("tests/");
+    if (!ours) continue;
+    if (await cache.match(url.href, { ignoreVary: true })) continue;
+    wanted.push(url.href);
+  }
+  const one = async (href) => {
+    try {
+      const response = await fetch(href);
+      // Stored as a plain, complete copy: Safari will not replay some
+      // library responses offline when they are stored as received.
+      if (response.ok) {
+        await cache.put(href, new Response(await response.arrayBuffer(), {
+          status: 200,
+          headers: { "Content-Type": response.headers.get("Content-Type") || "application/octet-stream" },
+        }));
+      }
+    } catch { /* not kept this time */ }
+  };
+  for (let i = 0; i < wanted.length; i += 4) await Promise.all(wanted.slice(i, i + 4).map(one));
+}
+
 // The page sends the addresses it loaded before this worker took over, so a
-// first visit is enough to open offline next time.
+// first visit is enough to open offline next time. It later sends the data files
+// PDF.js reads only for some documents (character maps, fonts), so those open offline too.
 self.addEventListener("message", (event) => {
   const urls = event.data && event.data.keep;
+  const data = event.data && event.data.keepData;
+  if (Array.isArray(data)) {
+    event.waitUntil((async () => keepAll(await caches.open(CACHE), data))());
+    return;
+  }
   if (!Array.isArray(urls)) return;
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
@@ -74,24 +107,7 @@ self.addEventListener("message", (event) => {
       const home = await fetch(HOME.href, { cache: "no-cache" });
       if (home.ok) await cache.put(HOME.href, home);
     } catch { /* not kept this time */ }
-    for (const href of urls) {
-      let url;
-      try { url = new URL(href); } catch { continue; }
-      const ours = url.origin === HOME.origin && url.pathname.startsWith(HOME.pathname) && !url.pathname.slice(HOME.pathname.length).startsWith("tests/");
-      if (!ours) continue;
-      if (await cache.match(url.href, { ignoreVary: true })) continue;
-      try {
-        const response = await fetch(url.href);
-        // Stored as a plain, complete copy: Safari will not replay some
-        // library responses offline when they are stored as received.
-        if (response.ok) {
-          await cache.put(url.href, new Response(await response.arrayBuffer(), {
-            status: 200,
-            headers: { "Content-Type": response.headers.get("Content-Type") || "application/octet-stream" },
-          }));
-        }
-      } catch { /* not kept this time */ }
-    }
+    await keepAll(cache, urls);
   })());
 });
 
