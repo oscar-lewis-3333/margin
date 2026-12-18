@@ -205,7 +205,7 @@ function makeCard(entry, { when, open = false } = {}) {
       send: (mode, text) => askFollowUp(entry, mode, text),
       stop: (mode) => stopJob(kindOf(entry, mode).chatJob),
       clear: (mode, button) => clearChat(entry, mode, button),
-      check: (mode, pictures) => hints.checkWorking(entry, mode, pictures),
+      check: (mode, pictures, typed) => hints.checkWorking(entry, mode, pictures, typed),
       checkState: hints.checkState,
       openSettings: () => settings.open("provider"),
     },
@@ -825,7 +825,7 @@ function dismissPending() {
 document.addEventListener("keydown", (e) => {
   // Not the Escape that switched Draw a box off (boxselect.js): one thing per press.
   if (e.key !== "Escape" || e.defaultPrevented || $("pending").hidden || document.querySelector("dialog[open]")) return;
-  if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  if (e.target.closest?.("input, textarea, select, math-field, [contenteditable]")) return;
   dismissPending();
 });
 
@@ -904,7 +904,7 @@ document.addEventListener("keydown", (e) => {
   if (!entry?.card?.el.isConnected) return;
   // Typing, a dialog, or text chosen in the note to cut: the browser's own Ctrl+X.
   const t = e.target;
-  if (t.isContentEditable || t.closest?.("input, textarea, select") || document.querySelector("dialog[open]")) return;
+  if (t.isContentEditable || t.closest?.("input, textarea, select, math-field") || document.querySelector("dialog[open]")) return;
   const sel = document.getSelection();
   if (sel && !sel.isCollapsed && entry.card.el.contains(sel.anchorNode)) return;
   e.preventDefault();
@@ -1039,7 +1039,7 @@ function showRequest(area, lastSent) {
 // How much earlier text, and whether a picture goes, depend on the model in use.
 // title: also ask for a name for the note.
 // chat: the questions of a chat about that kind's answer, the new one included.
-async function prepare(entry, mode, { title = false, unhelpful = "", chat = null, deep = false, solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, hintOwn = false, checking = 0, forking = "", signal, onProgress = () => {} } = {}) {
+async function prepare(entry, mode, { title = false, unhelpful = "", chat = null, deep = false, solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, hintOwn = false, checking = 0, typed = "", forking = "", signal, onProgress = () => {} } = {}) {
   const code = kindLang(mode);
   const language = answerLanguage();
   // A chat goes on in the style its answer was given in, whatever Settings says now.
@@ -1109,6 +1109,7 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     hintUnlocked,
     hintOwn,
     checking,
+    typed,
     forking,
   });
   const sent = [
@@ -1123,6 +1124,7 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     `mode ${mode}`,
     ...(chat ? [`follow-up ${chat.length}`] : []),
     ...(checking ? [`checking ${checking} picture${checking === 1 ? "" : "s"} of working`] : []),
+    ...(typed ? [`checking typed working (${typed.length.toLocaleString("en")} characters)`] : []),
     ...(forking ? ["solving along the reader's method"] : []),
     ...(title ? ["title asked for"] : []),
     ...(unhelpful ? ["try again (earlier answer sent)"] : []),

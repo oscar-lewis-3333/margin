@@ -363,7 +363,7 @@ export function createSidebar() {
       // Hints: pictures of the reader's working can be checked against its hidden solution.
       attach: kind.id === "hints" && chat.check ? {
         state: () => chat.checkState(),
-        onCheck: (pictures) => chat.check(kind.id, pictures),
+        onCheck: (pictures, typed) => chat.check(kind.id, pictures, typed),
         openSettings: () => chat.openSettings(),
       } : null,
     });
@@ -505,7 +505,7 @@ export function createSidebar() {
     if (!undo || e.key?.toLowerCase() !== "z" || e.shiftKey || e.altKey || !(mac ? e.metaKey : e.ctrlKey)) return;
     // Typing (a question, a note's name, a key in Settings) keeps the browser's own undo.
     const t = e.target;
-    if (t.isContentEditable || t.closest?.("input, textarea, select") || document.querySelector("dialog[open]")) return;
+    if (t.isContentEditable || t.closest?.("input, textarea, select, math-field") || document.querySelector("dialog[open]")) return;
     e.preventDefault();
     undo();
   });

@@ -1,6 +1,7 @@
 // Saved notes on the page: a small marker in the right margin of a PDF page
 // beside each explained passage, and the Markdown export.
 import { APP_NAME } from "./name.js";
+import { workingSent, workingMarkdown } from "./working.js";
 
 // Markers live inside PDF.js's page elements, which it empties when it
 // redraws a page (zooming, or scrolling far away and back), so they are put
@@ -162,9 +163,10 @@ export function notesToMarkdown(docName, notes, kinds, labelFor = (id) => kinds.
         if (!x?.answer) continue;
         if (x.revealed) out.push("", "**Full solution:**", "", x.answer.trim());
         else if (x.check) {
-          const n = x.check.pictures || 1;
           const verdict = VERDICT_WORDS[x.check.verdict];
-          out.push("", `*Checked working (${n} picture${n === 1 ? "" : "s"})*${verdict ? `: **${verdict}**` : ""}`, "", x.answer.trim());
+          out.push("", `*Checked working (${workingSent(x.check)})*${verdict ? `: **${verdict}**` : ""}`);
+          if (x.check.working) out.push("", workingMarkdown(x.check.working));
+          out.push("", x.answer.trim());
           if (x.check.forked) out.push("", "*From here, the hints follow your method.*");
         }
         else out.push("", `**You:** ${String(x.question || "").replace(/\s+/g, " ").trim()}`, "", x.answer.trim());

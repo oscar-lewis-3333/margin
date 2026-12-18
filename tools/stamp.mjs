@@ -93,14 +93,17 @@ const current = {
   fingerprint: JSON.parse(found("MARGIN_FINGERPRINT") || '""'),
   appFiles: JSON.parse(found("MARGIN_APP_FILES") || "[]"),
 };
-// The data files PDF.js reads only for some documents, listed for the page to keep for offline
-// use (see the end of index.html). Written beside the library, so it is part of the fingerprint.
-const pdfjsDir = (page.match(/PDFJS_DIR = "([^"]+)"/) || [])[1];
-const dataListPath = join(ROOT, pdfjsDir, "data-files.json");
+// The files a library reads only when a document needs them (PDF.js character maps and fonts),
+// listed for the page to keep for offline use (see the end
+// of index.html). Paths are from the app's folder. Written in vendor/, so it is in the fingerprint.
+const libDir = (name) => (page.match(new RegExp(name + ' = "([^"]+)"')) || [])[1];
+const pdfjsDir = libDir("PDFJS_DIR");
+const dataListPath = join(ROOT, "vendor", "data-files.json");
 const dataList = JSON.stringify(
-  ["cmaps", "iccs", "standard_fonts", "wasm"].flatMap((d) => files(join(pdfjsDir, d)).map((p) => relative(pdfjsDir, p).split(sep).join("/"))).sort(),
+  ["cmaps", "iccs", "standard_fonts", "wasm"].flatMap((d) => files(join(pdfjsDir, d))).map((p) => p.split(sep).join("/")).sort(),
   null, 1) + "\n";
 const dataListCurrent = existsSync(dataListPath) && readFileSync(dataListPath, "utf8") === dataList;
+
 // Before the fingerprint is taken, so the list is part of it. --check only compares.
 if (!dataListCurrent && !process.argv.includes("--check")) writeFileSync(dataListPath, dataList);
 const now = fingerprint();

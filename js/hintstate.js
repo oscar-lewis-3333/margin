@@ -39,9 +39,10 @@ export const checkCaption = (verdict) => (VERDICT_WORDS[verdict] ? `Your working
 export function asTalk(x) {
   if (/^Hints for my method\.?$/.test(x.question || "")) return { ...x, question: "(I asked for hints that follow my method.)" };
   if (!x.check) return x;
-  const n = x.check.pictures || 1;
+  const n = x.check.pictures || (x.check.working ? 0 : 1);
+  const pictures = `${n} picture${n === 1 ? "" : "s"}`;
   return {
-    question: `(I sent ${n} picture${n === 1 ? "" : "s"} of my working to be checked.)`,
+    question: !x.check.working ? `(I sent ${pictures} of my working to be checked.)` : `(I sent my typed working${n ? ` and ${pictures}` : ""} to be checked.)`,
     answer: [
       x.check.reading && `Reading: ${x.check.reading}`,
       VERDICT_WORDS[x.check.verdict] && `Marked: ${VERDICT_WORDS[x.check.verdict]}.`,

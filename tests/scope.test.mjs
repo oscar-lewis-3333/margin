@@ -9,7 +9,7 @@ const free = (source) => JSON.parse(execFileSync(process.execPath, ["--expose-in
 const names = (source) => Object.keys(free(source)).sort();
 
 // What the browser provides. Anything else a file uses must be declared in that file or imported.
-const PLATFORM = new Set(`AbortController Array Blob Boolean BroadcastChannel DOMException Date Error Event File Image Infinity IntersectionObserver JSON Map Math Node Number
+const PLATFORM = new Set(`getSelection getComputedStyle parseFloat AbortController Array Blob Boolean BroadcastChannel DOMException Date Error Event File Image Infinity IntersectionObserver JSON Map Math Node Number
   Object Option Promise Range RegExp Request ResizeObserver Response Set String TextDecoder TextEncoder URL URLSearchParams Uint8Array btoa caches cancelAnimationFrame
   clearInterval clearTimeout createImageBitmap crypto document fetch globalThis history indexedDB localStorage location navigator performance requestAnimationFrame self
   sessionStorage setInterval setTimeout undefined window`.split(/\s+/));

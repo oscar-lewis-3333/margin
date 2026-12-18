@@ -70,6 +70,16 @@ Optional further splits, not part of the idea: the picture dialog and zoom, sele
 
 Still to confirm by hand: deleting a note, and two tabs open on the same PDF (these go through `persistence.js`).
 
+## 8. Typed working with a maths keypad (Feature): built, being tried
+
+Under Hints, the follow-up box is now a plain text box where maths goes between dollar signs (`js/composer.js`), so typing, selecting and Ctrl+Z are the browser's own. The maths you have written is typeset underneath as you type. Typing `$` opens a pair and puts you between them; typing `$` again steps out. Text and Maths buttons show which you are in and switch. A Maths keypad (`js/keyboard.js`: tabs 123, f(x), Sets & logic, αβγ) inserts LaTeX at the caret, wrapping it in `$…$` when you are in text; Tab jumps to the next empty `{}`. Enter starts a new line; Ctrl+Enter sends the box as a question; "Check my working" marks it, with or without pictures, so it works with providers that cannot read pictures.
+
+An earlier version put MathLive maths fields inside the text. They could not be made to show their contents or to flow with the text, so MathLive was removed.
+
+**Possible next step:** show each finished `$…$` typeset in place, and as source only while the caret is in it (as Obsidian does), instead of underneath.
+
+**Later:** the reader's own shortcuts (for example `x/y` becomes `\\frac{x}{y}`), kept in `localStorage`. Not wanted: automatic calculation (typing `sqrt(4)=` and getting `2`).
+
 ## Not yet worked out
 
 Worth discussing, but I have not looked into them enough to size them:

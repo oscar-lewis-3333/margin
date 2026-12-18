@@ -2,6 +2,8 @@
 import { renderReply } from "./math.js";
 import { readPicture, CannotUsePicture } from "./pictures.js";
 import { earned } from "./notes.js";
+import { createComposer } from "./composer.js";
+import { workingLines, workingText, tooLong } from "./working.js";
 
 // Bring part of the panel into view and mark it briefly ("Look at Hint 2 again").
 export function pointTo(el) {
@@ -40,15 +42,22 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
   const problem = document.createElement("div");
   problem.className = "chat-problem";
   problem.setAttribute("role", "status");
-  const box = document.createElement("textarea");
-  box.className = "chat-box";
-  box.rows = 1;
-  box.maxLength = MAX_QUESTION;
-  box.dir = "auto";
-  const ASK = "Ask a follow-up question";
+  // Under Hints the box takes text with maths in it, between dollar signs (see composer.js), for typing
+  // working or a question; elsewhere it is a plain box. Enter starts a new line in the first, and sends in the second.
+  const composer = attach ? createComposer({ makeButton }) : null;
+  const box = composer ? composer.root : document.createElement("textarea");
+  if (!composer) {
+    box.className = "chat-box";
+    box.rows = 1;
+    box.maxLength = MAX_QUESTION;
+    box.dir = "auto";
+  }
+  // The box's lines, cleaned for sending as working ("" without the composer).
+  const typedWorking = () => (composer ? workingText(box.value.split("\n")) : "");
+  const ASK = composer ? "Type your working, or ask a follow-up question" : "Ask a follow-up question";
   box.placeholder = ASK;
-  box.title = "Enter sends. Shift+Enter starts a new line.";
-  box.setAttribute("aria-label", `Ask a follow-up question about “${label}”`);
+  box.title = composer ? "Type a $ for maths in the middle of a line. Enter starts a new line. Ctrl+Enter sends it as a question." : "Enter sends. Shift+Enter starts a new line.";
+  box.setAttribute("aria-label", `${composer ? "Your working, or a follow-up question" : "Ask a follow-up question"} about “${label}”`);
   const row = document.createElement("div");
   row.className = "chat-buttons";
   const sendButton = makeButton("Send", send, true);
@@ -83,7 +92,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
   // Below the box: what carries the chat on without typing (Hints: the next hint).
   const next = document.createElement("div");
   next.className = "chat-buttons chat-next";
-  el.append(log, problem, box, ...(attach ? [tray, picker] : []), row, ...(attach ? [attachNote] : []), next, timing, sent);
+  el.append(log, problem, box, ...(attach ? [composer.preview, composer.bar, composer.pad, tray, picker] : []), row, ...(attach ? [attachNote] : []), next, timing, sent);
 
   // Any reply can be minimised, and everything after it with it, so the
   // reader can stop at the hint that was enough and work on alone. The
@@ -137,9 +146,12 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
   // read pictures with its strongest model, only the note saying so.
   function refreshAttach() {
     const { available, note } = attach.state();
-    checkButton.hidden = addButton.hidden = !!current || !available;
-    checkButton.disabled = !pictures.length;
-    checkButton.classList.toggle("primary", pictures.length > 0);
+    // Typed working needs no picture reading, so only the pictures depend on the provider.
+    const typed = typedWorking();
+    checkButton.hidden = !!current;
+    addButton.hidden = !!current || !available;
+    checkButton.disabled = !pictures.length && !typed;
+    checkButton.classList.toggle("primary", pictures.length > 0 || !!typed);
     tray.hidden = !pictures.length || !available;
     attachNote.replaceChildren(note, ...(available ? [] : [" ", settingsButton]));
     attachNote.hidden = !!current;
@@ -181,8 +193,9 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     }));
   }
   function check() {
-    if (!pictures.length || current) return;
-    attach.onCheck(pictures.slice());
+    const typed = typedWorking();
+    if ((!pictures.length && !typed) || current) return;
+    attach.onCheck(pictures.slice(), typed);
   }
   // A line under the box: a problem (bad) or a plain note; "" clears it.
   function say(text, bad = false) {
@@ -229,10 +242,16 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     box.focus({ preventScroll: true }); // the Send button is about to be hidden
     onSend(text);
   }
-  box.addEventListener("input", () => { fit(); refresh(); });
+  box.addEventListener("input", () => {
+    fit();
+    refresh();
+    const over = !!composer && tooLong(box.value.split("\n"));
+    if (composer) say(over ? "That is a lot to check: only the first part of it will be sent." : "", over);
+  });
   box.addEventListener("keydown", (e) => {
     // Enter also confirms a word in Chinese or Japanese input (Safari marks that only by code 229).
-    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+    if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+    if (composer ? !(e.ctrlKey || e.metaKey) : e.shiftKey) return;
     e.preventDefault();
     send();
   });
@@ -251,7 +270,10 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
   // check: a checked reply's { reading } goes first, folded away: it is there
   // to spot a misreading of the working, not to read.
   function draw(body, text, check = null) {
-    if (!check?.reading) {
+    // A check's saved reading ends with what was typed, which is exact and already shown with the question.
+    let seenText = check?.reading || "";
+    if (check?.working && seenText.endsWith(check.working)) seenText = seenText.slice(0, -check.working.length).trim();
+    if (!seenText) {
       renderReply(body, text, { seen: false });
       decorate(body);
       return;
@@ -262,22 +284,32 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     const summary = document.createElement("summary");
     summary.textContent = "Your working as read";
     const reading = document.createElement("div");
-    renderReply(reading, check.reading, { seen: false });
+    renderReply(reading, seenText, { seen: false });
     fold.append(summary, ...reading.childNodes);
     const rest = document.createElement("div");
     renderReply(rest, text, { seen: false });
     body.replaceChildren(fold, ...rest.childNodes);
     decorate(body);
   }
+  // Lines of the reader's own text with maths between dollar signs, each set on its own line.
+  function typedLines(target, text) {
+    for (const line of workingLines(text)) {
+      const one = document.createElement("div");
+      one.dir = "auto";
+      renderReply(one, line, { seen: false });
+      target.append(one);
+    }
+  }
   // caption: what the reply is, shown above it ("Hint 3"), or "".
   // thumbs: small pictures sent with it (a check of the reader's working).
-  function addExchange(question, caption = "", { thumbs = [], verdict = "" } = {}) {
+  function addExchange(question, caption = "", { thumbs = [], verdict = "", working = "" } = {}) {
     const exchange = document.createElement("div");
     exchange.className = "chat-exchange";
     const asked = message("you", "You asked:");
     const reply = message("reply", "Reply:");
     asked.body.dir = "auto";
-    asked.body.textContent = question; // as typed: a question is not a model's reply to be tidied
+    if (composer && question.includes("$")) typedLines(asked.body, question); // text with maths in it
+    else asked.body.textContent = question; // as typed: a question is not a model's reply to be tidied
     if (thumbs.length) {
       const row = document.createElement("div");
       row.className = "chat-thumbs";
@@ -288,6 +320,13 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
         return img;
       }));
       asked.body.append(row);
+    }
+    if (working) {
+      // The typed working, as the reader wrote it: a line for each step, with its maths set.
+      const typed = document.createElement("div");
+      typed.className = "chat-working";
+      typedLines(typed, working);
+      asked.body.append(typed);
     }
     const tag = document.createElement("p");
     tag.className = "chat-caption";
@@ -365,7 +404,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       foldFrom = null;
       log.textContent = "";
       for (const { question, answer, caption, check } of chat) {
-        const added = addExchange(question, caption, { thumbs: check?.thumbs, verdict: check?.verdict });
+        const added = addExchange(question, caption, { thumbs: check?.thumbs, verdict: check?.verdict, working: check?.working });
         draw(added.reply, answer, check);
         if (check?.forked) added.exchange.append(forkLine());
       }
@@ -383,8 +422,8 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       refresh();
     },
     // typed: it came from the box, not from a button, which leaves any draft there.
-    // thumbs: pictures sent with it, shown with the question.
-    start(question, waiting, { typed = true, thumbs = [] } = {}) {
+    // thumbs: pictures sent with it, shown with the question. working: typed working, shown as maths.
+    start(question, waiting, { typed = true, thumbs = [], working = "" } = {}) {
       problem.textContent = "";
       timing.hidden = true;
       sent.hidden = true;
@@ -392,7 +431,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       if (typed) box.value = "";
       fit();
       fold(null); // a reply on its way is seen, with all before it
-      current = { ...addExchange(question, "", { thumbs }), typed };
+      current = { ...addExchange(question, "", { thumbs, working }), typed };
       current.reply.setAttribute("aria-busy", "true");
       this.loading(waiting ? "Waiting for the request before it to finish" : "Thinking");
       refresh();
@@ -487,10 +526,11 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     sentArea: () => sent,
     // A line under the box, outside any exchange (bad: a problem).
     say(text, bad = false) { say(text, bad); },
-    // The pictures waiting to be checked have gone with a check.
-    clearPictures() {
+    // The pictures and typed lines waiting to be checked have gone with a check.
+    clearWorking() {
       pictures.length = 0;
       drawTray();
+      if (composer) box.value = "";
       refresh();
     },
   };

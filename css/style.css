@@ -992,3 +992,35 @@ dialog h2 + .settings-section { margin-top: 4px; padding-top: 0; border-top: 0; 
 #settingsForm .dialog-foot { margin-top: 18px; }
 #settingsForm .version { margin-top: 10px; }
 #answerLanguage { font: inherit; font-size: 14px; } /* a language name, not a key */
+
+/* The box under Hints (composer.js): a plain text box, the maths in it typeset underneath, and a keypad. */
+.composer-preview { margin-top: 6px; padding: 6px 9px; font-size: 15px; line-height: 1.6; color: var(--ink); background: var(--panel-2, transparent); border-left: 3px solid var(--line-strong); border-radius: 2px; overflow-wrap: anywhere; }
+.composer-preview[hidden] { display: none; }
+.composer-preview-line { min-height: 1.6em; }
+.composer-wait { color: var(--muted); font-family: ui-monospace, monospace; font-size: 13px; }
+.composer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.composer-modes { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; }
+.composer-modes .btn { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.composer-modes .btn + .btn { border-left: 1px solid var(--line-strong); }
+.composer-modes .btn.on, .composer-tabs .btn.on, .composer-bar > .btn.on { background: var(--accent); color: #fff; }
+.composer-pad { margin-top: 6px; padding: 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); }
+.composer-pad[hidden] { display: none; }
+.composer-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.composer-keys { display: flex; flex-direction: column; gap: 4px; }
+.composer-keyrow { display: flex; flex-wrap: wrap; gap: 4px; }
+.composer-key {
+  flex: 1 1 0;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 4px;
+  font-size: 15px;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.composer-key:hover { background: var(--hover, rgba(128, 128, 128, 0.15)); }
+.composer-key:active { background: var(--accent); color: #fff; }
+.chat-working { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; align-items: flex-end; text-align: left; }
+@media (pointer: coarse) { .composer-key { height: 42px; min-width: 38px; font-size: 16px; } }

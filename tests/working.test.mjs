@@ -1,0 +1,131 @@
+import "./setup.mjs";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { cleanWorking, workingText, workingLines, tooLong, workingMarkdown, workingSent, parseLine, lineBounds, inMaths, afterMaths, expandSnippet, nextSlot, MAX_WORKING_LINES, MAX_WORKING_CHARS } from "../js/working.js";
+import { asTalk } from "../js/hintstate.js";
+import { buildRequest, readCheck } from "../js/prompt.js";
+import { notesToMarkdown } from "../js/notes.js";
+import katex from "katex";
+
+test("cleanWorking trims, drops empty lines and squeezes spaces", () => {
+  assert.deepEqual(cleanWorking(["  2x + 3 = 11 ", "", "   ", "2x   =  8", null, undefined]), ["2x + 3 = 11", "2x = 8"]);
+  assert.equal(workingText(["a", "", "b"]), "a\nb");
+  assert.deepEqual(workingLines("a\n\n b \n"), ["a", " b "]);
+});
+test("working is limited in lines and in characters, and tooLong says so", () => {
+  const many = Array.from({ length: MAX_WORKING_LINES + 5 }, (_, i) => `x_${i}`);
+  assert.equal(cleanWorking(many).length, MAX_WORKING_LINES);
+  assert.equal(tooLong(many), true);
+  const long = ["a".repeat(MAX_WORKING_CHARS - 10), "b".repeat(20)];
+  assert.deepEqual(cleanWorking(long), [long[0]]);
+  assert.equal(tooLong(["a", "b"]), false);
+});
+test("workingSent says what a check was given, and old notes (pictures only) read as before", () => {
+  assert.equal(workingSent({ pictures: 2 }), "2 pictures");
+  assert.equal(workingSent({ pictures: 1 }), "1 picture");
+  assert.equal(workingSent({}), "1 picture");
+  assert.equal(workingSent({ pictures: 0, working: "x=1" }), "typed working");
+  assert.equal(workingSent({ pictures: 2, working: "x=1" }), "2 pictures and typed working");
+});
+test("a typed check goes back to the model as words, with or without pictures", () => {
+  const typed = asTalk({ question: "Check my working", answer: "Fine.", check: { verdict: "correct", pictures: 0, working: "x=2", reading: "x=2" } });
+  assert.equal(typed.question, "(I sent my typed working to be checked.)");
+  assert.match(typed.answer, /Reading: x=2/);
+  assert.equal(asTalk({ question: "q", answer: "a", check: { pictures: 2, working: "x=2" } }).question, "(I sent my typed working and 2 pictures to be checked.)");
+  assert.equal(asTalk({ question: "q", answer: "a", check: { pictures: 1 } }).question, "(I sent 1 picture of my working to be checked.)");
+});
+
+const base = { mode: "hints", reader: "", lines: "Solve 2x+3=11", solution: "x=4", chat: false };
+test("the marking prompt: typed working only has no Reading step and puts the working in the request", () => {
+  const r = buildRequest({ ...base, typed: "2x+3=11\n2x=8" });
+  assert.match(r.system, /typed \(one line for each step, in text with the maths between dollar signs\)/);
+  assert.doesNotMatch(r.system, /begin[s]? with "Reading:"/);
+  assert.doesNotMatch(r.system, /last \d+ attached images/);
+  assert.match(r.user, /<working>\n2x\+3=11\n2x=8\n<\/working>/);
+  assert.match(r.system, /1\. A line of its own with the marks/);
+});
+test("the marking prompt: pictures only is as before", () => {
+  const r = buildRequest({ ...base, checking: 2 });
+  assert.match(r.system, /begins "Reading:"|begin[s]? with "Reading:"|A paragraph that begins "Reading:"/);
+  assert.match(r.system, /last 2 attached images, pictures/);
+  assert.doesNotMatch(r.user, /<working>/);
+  assert.match(r.user, /The last 2 attached images are pictures/);
+});
+test("the marking prompt: pictures and typed working are marked as one piece", () => {
+  const r = buildRequest({ ...base, checking: 1, typed: "x=4" });
+  assert.match(r.system, /mark them as one piece of working/);
+  assert.match(r.system, /Leave out what they typed/);
+  assert.match(r.user, /<working>\nx=4\n<\/working>/);
+});
+test("no working at all is not a marking request", () => {
+  const r = buildRequest({ ...base, typed: "   " });
+  assert.doesNotMatch(r.system, /strict but fair examiner/);
+});
+test("a marking reply with no Reading paragraph is read: marks first, then feedback", () => {
+  const r = readCheck("[[verdict: partly]] [[route: same]] [[see hint 2]]\nYou dropped a sign in line 2.");
+  assert.equal(r.verdict, "partly");
+  assert.equal(r.reading, "");
+  assert.equal(r.hint, 2);
+  assert.equal(r.feedback, "You dropped a sign in line 2.");
+});
+test("the working as exported is display maths, and KaTeX can set it", () => {
+  assert.equal(workingMarkdown("Let $x=1$\n\ny=2"), "Let $x=1$\n\ny=2");
+  for (const line of ["\\frac{a}{b}+\\sqrt{2}", "\\text{so } x = 4", "\\int_0^1 x\\,dx"]) assert.doesNotThrow(() => katex.renderToString(line, { throwOnError: true }), line);
+});
+test("an exported note shows what a typed check was given and the working", () => {
+  const note = {
+    id: "n", docName: "d.pdf", createdAt: 1, updatedAt: 1, selection: { text: "t", firstPage: 1, lastPage: 1 },
+    answers: { hints: { answer: "Hint 1", chat: [{ question: "Check my working", answer: "Looks right.", check: { verdict: "correct", pictures: 0, working: "Suppose $x=4$" } }] } },
+  };
+  const md = notesToMarkdown("d.pdf", [note], [{ id: "hints", label: "Hints" }]);
+  assert.match(md, /Checked working \(typed working\)/);
+  assert.match(md, /Suppose \$x=4\$/);
+});
+
+test("a line is text with maths between dollar signs: parsed into pieces", () => {
+  assert.deepEqual(parseLine("Suppose $\\pi \\cdot R = c$, then $x$ holds."), [{ text: "Suppose " }, { math: "\\pi \\cdot R = c" }, { text: ", then " }, { math: "x" }, { text: " holds." }]);
+  assert.deepEqual(parseLine("plain words only"), [{ text: "plain words only" }]);
+  assert.deepEqual(parseLine(""), []);
+});
+test("a literal dollar sign is written \\$, an unmatched one stays text, and $$..$$ is maths too", () => {
+  assert.deepEqual(parseLine("It costs \\$5 and $x$"), [{ text: "It costs $5 and " }, { math: "x" }]);
+  assert.deepEqual(parseLine("only one $ here"), [{ text: "only one $ here" }]);
+  assert.deepEqual(parseLine("$$a+b$$"), [{ math: "a+b" }]);
+  assert.deepEqual(parseLine("$$"), [{ text: "$$" }]);
+  assert.deepEqual(parseLine("$a \\$ b$"), [{ math: "a \\$ b" }]);
+});
+test("lineBounds finds the line a position is on", () => {
+  assert.deepEqual(lineBounds("ab\ncde\nf", 0), [0, 2]);
+  assert.deepEqual(lineBounds("ab\ncde\nf", 4), [3, 6]);
+  assert.deepEqual(lineBounds("ab\ncde\nf", 8), [7, 8]);
+  assert.deepEqual(lineBounds("", 0), [0, 0]);
+});
+test("inMaths: odd dollar signs before the caret on its own line; \\$ does not count; other lines do not count", () => {
+  const t = "suppose $\\pi \\cdot R = c$ then";
+  assert.equal(inMaths(t, 0), false);
+  assert.equal(inMaths(t, 9), true);   // just after the opening $
+  assert.equal(inMaths(t, 20), true);
+  assert.equal(inMaths(t, t.indexOf("$", 9) + 1), false); // after the closing $
+  assert.equal(inMaths("costs \\$5 here", 10), false);
+  assert.equal(inMaths("a $b\nc d", 8), false, "an unfinished pair on the line above does not carry over");
+  assert.equal(inMaths("$$", 1), true, "between a freshly opened pair");
+});
+test("afterMaths: the caret is just after the dollar sign that closes maths", () => {
+  assert.equal(afterMaths("$x$", 3), true);
+  assert.equal(afterMaths("$x$ ", 4), false);
+  assert.equal(afterMaths("$x", 2), false);
+  assert.equal(afterMaths("a $", 3), false, "that $ opens maths");
+});
+test("expandSnippet: where the first empty place is, and what the selection becomes", () => {
+  assert.deepEqual(expandSnippet("\\frac{#0}{#?}"), { text: "\\frac{}{}", slot: 6 });
+  assert.deepEqual(expandSnippet("\\frac{#0}{#?}", "x+1"), { text: "\\frac{x+1}{}", slot: 11 });
+  assert.deepEqual(expandSnippet("\\pi"), { text: "\\pi", slot: -1 });
+  assert.deepEqual(expandSnippet("\\sqrt{#0}", "2"), { text: "\\sqrt{2}", slot: -1 });
+  assert.deepEqual(expandSnippet("\\int_{#?}^{#?}"), { text: "\\int_{}^{}", slot: 6 });
+});
+test("nextSlot: after the next empty {} on the same line", () => {
+  assert.equal(nextSlot("$\\frac{}{}$", 7), 9);
+  assert.equal(nextSlot("$x^{}$\nnext {}", 1), 4);
+  assert.equal(nextSlot("$x$\nnext {}", 1), -1, "not on another line");
+  assert.equal(nextSlot("$\\frac{a}{b}$", 1), -1);
+});

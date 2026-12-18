@@ -503,27 +503,40 @@ const HINTS_SHOWN = (solution) =>
 // before the feedback so the verdict is known as soon as the feedback starts.
 // The marker points to a hint but never gives one: hints stay on the ladder.
 // count: how many pictures of working come last among the attached images.
-const HINTS_MARK = (solution, count) =>
-  "You are a strict but fair examiner. Someone revising has worked on the problem in the lines given below " +
-  `under "Lines", and the last ${count === 1 ? "attached image is a picture" : `${count} attached images are pictures`} ` +
-  "of their own working on it" + (count === 1 ? "" : ", in order") + ". Mark it.\n\n" +
-  "Reply in exactly this order:\n" +
-  '1. A paragraph that begins "Reading:", then exactly what their working says, in order, with formulas in ' +
-  "LaTeX. Copy it as written, mistakes included: never correct or complete it. Write [unreadable] wherever you " +
-  'cannot read a word or symbol with confidence, and where something could be read two ways, give both, as in ' +
-  '"$x_1$ (or $x_l$)". It is folded away, for them to check your reading if they wish.\n' +
-  "2. A line of its own with the marks: [[verdict: V]] [[route: R]], and [[see hint N]] only where the rules " +
-  "below ask for it. The app reads them and never shows them, so write them exactly as here, and keep them and " +
-  'the word "Reading:" in English whatever language you are asked to write in.\n' +
-  "3. Your feedback to them.\n\n" +
+// typed: whether the working was also (or only) typed, in LaTeX, under "Working" in the user message.
+const HINTS_MARK = (solution, count, typed = false) => {
+  const pictures = count > 0;
+  const where = pictures && typed
+    ? `typed (one line for each step, in text with the maths between dollar signs), below under "Working", and also in the last ${count === 1 ? "attached image, a picture" : `${count} attached images, pictures`} of the rest of it` +
+      " (together they are the whole of it: mark them as one piece of working)"
+    : typed
+      ? 'typed (one line for each step, in text with the maths between dollar signs), below under "Working"'
+      : `in the last ${count === 1 ? "attached image, a picture" : `${count} attached images, pictures`}` + (count === 1 ? "" : ", in order");
+  const marks = "A line of its own with the marks: [[verdict: V]] [[route: R]], and [[see hint N]] only where the rules " +
+    "below ask for it. The app reads them and never shows them, so write them exactly as here, and keep them" +
+    (pictures ? ' and the word "Reading:"' : "") + " in English whatever language you are asked to write in.";
+  const steps = [
+    ...(pictures ? [
+      'A paragraph that begins "Reading:", then exactly what the pictures say, in order, with formulas in ' +
+      "LaTeX. Copy it as written, mistakes included: never correct or complete it. Write [unreadable] wherever you " +
+      'cannot read a word or symbol with confidence, and where something could be read two ways, give both, as in ' +
+      '"$x_1$ (or $x_l$)". ' + (typed ? "Leave out what they typed: it is already exact. " : "") +
+      "It is folded away, for them to check your reading if they wish.",
+    ] : []),
+    marks,
+    "Your feedback to them.",
+  ];
+  return "You are a strict but fair examiner. Someone revising has worked on the problem in the lines given below " +
+    `under "Lines". Their own working on it is ${where}. Mark it.\n\n` +
+    "Reply in exactly this order:\n" + steps.map((x, i) => `${i + 1}. ${x}`).join("\n") + "\n\n" +
   "The verdict V is one of:\n" +
   "- correct: a complete, correct solution, with every step it needs, reaching the answer or finishing the proof.\n" +
   "- slips: the method and reasoning are right throughout, but there are small slips that do not change the " +
   "method, such as a sign, an arithmetic or copying error, or a small missing justification, even if one changes the final value.\n" +
   "- partly: some of it is right, but there is a real error, a gap, an unjustified step, or it stops before the end.\n" +
   "- notyet: wrong from the start, or nothing in it leads towards a solution.\n" +
-  "- unreadable: the pictures show no working on this problem, or too little can be read to mark it. Then give " +
-  "no route, and say in one sentence what is wrong with the pictures (blurred, cut off, another problem) and stop.\n" +
+  "- unreadable: the working shows nothing on this problem, or too little can be read to mark it. Then give " +
+  "no route, and say in one sentence what is wrong with it (blurred or cut off pictures, another problem, nothing typed that is about it) and stop.\n" +
   "A final answer with no working, or with working that does not justify it, is never correct or slips: it is partly. " +
   "Judge only what the working shows, not what they may have meant.\n\n" +
   "The route R is one of:\n" +
@@ -548,6 +561,7 @@ const HINTS_MARK = (solution, count) =>
   "is deadend, add [[see hint 2]]. Otherwise add none.\n" +
   "\nYour own worked solution, which they cannot see. Mark against it, but accept any correct method, and never quote it:\n" +
   "<solution>\n" + solution + "\n</solution>";
+};
 
 // Hints for my method: a check found the reader's method differs from the
 // stored solution's but can still work. A hidden solution is worked out along
@@ -835,6 +849,7 @@ const CODE_FORMAT =
 // solution, hintRung, hintNext: for a Hints chat, the hidden worked solution,
 // the rung reached, and whether this reply is the next hint. hintUnlocked:
 // the solution may be shown before the last rung (working marked correct).
+// typed (Hints): the reader's working typed in LaTeX, one line a step, marked with or instead of pictures.
 // checking (Hints): how many pictures of the reader's working, sent last, are
 // to be marked against that solution (see readCheck). forking: their working
 // as read, for a solution along their own method (see readFork); hintOwn: the
@@ -846,14 +861,15 @@ const CODE_FORMAT =
 // `user`; the first `stable` of them are whole earlier pages, which stay the
 // same from one highlight to the next, so they come first and a provider
 // that caches can reuse them.
-export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, hintOwn = false, checking = 0, forking = "" }) {
+export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, hintOwn = false, checking = 0, typed = "", forking = "" }) {
   const picture = boxed && hasImage;
   const code = kindLang(mode); // "Test it in ..." kinds name their language
   const summary = mode === "summary";
   const hints = mode === "hints";
-  const marking = hints && checking > 0;
+  const typedWorking = typed.trim();
+  const marking = hints && (checking > 0 || !!typedWorking);
   const fork = hints && !!forking.trim();
-  const task = marking ? HINTS_MARK(solution, checking) : fork ? HINTS_FORK(solution) : chat
+  const task = marking ? HINTS_MARK(solution, checking, !!typedWorking) : fork ? HINTS_FORK(solution) : chat
     ? (summary ? SUMMARY_CHAT : hints ? (hintShown ? HINTS_SHOWN(solution) : HINTS_TUTOR(solution, hintRung, hintNext, hintUnlocked, hintOwn)) : chatTask(mode))
     : summary ? summaryTask(lines, { boxed, pages }) : hints ? HINTS_SOLVE : code ? codeTask(code) : TASKS[mode] || TASKS.intuition;
   // Everything after the task. Hints has neither the picture rules (they ask
@@ -921,10 +937,11 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
   if (after.trim()) {
     user += "\n\nText just after the box on the same page:\n<after>\n" + after.trim() + "\n</after>";
   }
-  if (marking) {
+  if (marking && checking > 0) {
     user += `\n\nThe last ${checking === 1 ? "attached image is a picture" : `${checking} attached images are pictures`} ` +
       "of their working, to be marked; any images before them show the problem.";
   }
+  if (marking && typedWorking) user += "\n\nWorking (typed by them, a line for each step, in text with the maths between dollar signs), to be marked:\n<working>\n" + typedWorking + "\n</working>";
   if (fork) user += "\n\nWorking (theirs, as read from pictures of it):\n<working>\n" + forking.trim() + "\n</working>";
   if (unhelpful.trim() && !hints) { // Hints tries again by solving afresh
     user +=

@@ -27,18 +27,20 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.18-14";
-    window.MARGIN_FINGERPRINT = "ea4b8c3ef9c285d6";
+    window.MARGIN_VERSION = "2026.12.18-21";
+    window.MARGIN_FINGERPRINT = "3e37567103d2adb2";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
       "chatview.js",
       "compare.js",
+      "composer.js",
       "context.js",
       "doctext.js",
       "hints.js",
       "hintstate.js",
       "jobs.js",
+      "keyboard.js",
       "math.js",
       "name.js",
       "notemodel.js",
@@ -67,7 +69,8 @@
       "thumbs.js",
       "twins.js",
       "viewer.js",
-      "welcome.js"
+      "welcome.js",
+      "working.js"
     ];
     /* stamp:end */
 
@@ -440,14 +443,13 @@
             }
             urls.push(new URL("sample/why-averaging-smooths.pdf", document.baseURI).href);
             if (registration.active) registration.active.postMessage({ keep: urls });
-            // Then, on its own and unless the person saves data, the files PDF.js reads only
-            // for some documents (character maps, fonts): about 4 MB, once, so those open offline.
+            // Then, on its own and unless the person saves data, the files read only when needed
+            // (PDF.js character maps and fonts): about 4 MB, once, so those work offline.
             var lean = navigator.connection && navigator.connection.saveData;
             if (registration.active && !lean) {
               setTimeout(function () {
-                fetch(PDFJS_DIR + "/data-files.json").then(function (r) { return r.ok ? r.json() : []; }).then(function (names) {
-                  var base = new URL(PDFJS_DIR + "/", document.baseURI);
-                  if (names.length) registration.active.postMessage({ keepData: names.map(function (n) { return new URL(n, base).href; }) });
+                fetch("vendor/data-files.json").then(function (r) { return r.ok ? r.json() : []; }).then(function (names) {
+                  if (names.length) registration.active.postMessage({ keepData: names.map(function (n) { return new URL(n, document.baseURI).href; }) });
                 }).catch(function () { /* kept at the next visit */ });
               }, 5000);
             }

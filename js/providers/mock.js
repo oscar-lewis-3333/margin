@@ -142,6 +142,16 @@ export function createMock(mode) {
           ? `${turns.length ? "" : title}Rung ${rung}: Sample hint ${rung} (no AI was used). A real one would give this hint only.`
           : `Sample reply (no AI was used) to “${turns[turns.length - 1].text}”: a real one would check your attempt or answer your question, with no new hint.`;
       }
+      // Checking the reader's working (see HINTS_MARK in prompt.js): marks, then feedback that shows what was sent.
+      if (/strict but fair examiner/.test(system)) {
+        const typed = between(user, "working");
+        const rows = typed ? typed.split("\n").filter(Boolean) : [];
+        reply =
+          (/A paragraph that begins "Reading:"/.test(system) ? `Reading: sample reading of ${images.length} picture(s) (no AI was used).\n\n` : "") +
+          "[[verdict: partly]] [[route: same]] [[see hint 2]]\n" +
+          `Sample marking (no AI was used). ${rows.length ? `I received ${rows.length} typed line${rows.length === 1 ? "" : "s"}, the first being $${rows[0]}$.` : "No typed working."} ` +
+          "A real marker would quote your first wrong step here.";
+      }
       // The teaching style asked for (see STYLES in prompt.js), so it can be checked without a key.
       const style = (system.match(/Teaching style \(([^)]*)\)/) || [])[1];
       if (style) reply += ` Taught in the ${style} style.`;

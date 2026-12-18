@@ -45,6 +45,8 @@ export function element(tag = "div") {
       return typeof p === "string" ? (...args) => element() : undefined;
     },
     set(_, p, v) { written.set(p, v); return true; },
+    // Object.defineProperties(element, { value: { get, set } }): kept as plain values, which is enough here.
+    defineProperty(_, p, desc) { written.set(p, "get" in desc ? desc.get() : desc.value); return true; },
     has: () => true,
     apply: () => element(),
     construct: () => element(),
@@ -59,6 +61,7 @@ export function installPage({ search = "?mock=1" } = {}) {
   const doc = {
     getElementById: (id) => { if (!byId.has(id)) byId.set(id, element()); return byId.get(id); },
     createElement: (tag) => element(tag),
+    createElementNS: (ns, tag) => element(tag),
     createTextNode: () => element(),
     createRange: () => element(),
     createDocumentFragment: () => element(),
@@ -72,6 +75,7 @@ export function installPage({ search = "?mock=1" } = {}) {
     title: "",
     hidden: false,
     readyState: "complete",
+    compatMode: "CSS1Compat",
     activeElement: null,
     fonts: { ready: Promise.resolve(), load: async () => [] },
   };

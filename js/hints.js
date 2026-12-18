@@ -56,7 +56,7 @@ export function createHints(ctx) {
   const MAX_CHECK_PICTURES = 3;
   const CHECK_NOTE_PAID = "Marked by the strongest model: the most expensive request, and the slowest (often up to a minute).";
   const CHECK_NOTE_FREE = "Marked by the strongest model: the slowest (often up to a minute), and it uses more of your free allowance.";
-  const CHECK_UNAVAILABLE = "Checking pictures of your working needs a provider whose strongest model reads pictures. Choose one in Settings.";
+  const CHECK_UNAVAILABLE = "Checking pictures of your working needs a provider whose strongest model reads pictures. Choose one in Settings. You can still type your working.";
 
   // Whether checking can be offered with the provider in use, and the line shown under it.
   function checkState() {
@@ -68,12 +68,13 @@ export function createHints(ctx) {
 
 
   // One request, not a chat turn: the lines, the hidden solution and the
-  // pictures, to the strongest model. Text typed in the box is not sent. The
-  // pictures stay in the tray until the marking has arrived.
-  async function checkWorking(entry, mode, pictures) {
+  // working (pictures, typed lines, or both), to the strongest model. Text typed in the
+  // follow-up box is not sent. The working stays until the marking has arrived.
+  // typed: the working typed in LaTeX, one line a step ("" if none).
+  async function checkWorking(entry, mode, pictures = [], typed = "") {
     const { card, selection } = entry;
     const k = kindOf(entry, mode);
-    if (!k.answer || !k.solution || k.chatJob || !pictures?.length) return;
+    if (!k.answer || !k.solution || k.chatJob || (!pictures?.length && !typed)) return;
     const section = card.section(mode);
     const view = section.chat;
     const provider = getProvider();
@@ -84,14 +85,14 @@ export function createHints(ctx) {
     const openSettings = { label: "Open Settings", run: () => settings.open() };
     const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
 
-    view.start("Check my working", jobs.size > 0, { typed: false, thumbs: pictures.map((p) => p.thumb) });
+    view.start("Check my working", jobs.size > 0, { typed: false, thumbs: pictures.map((p) => p.thumb), working: typed });
     if (provider.needsKey && !key) {
       view.giveUp(`To check your working, add your ${provider.free ? "free " : ""}${provider.name} key in Settings.`, { bad: true });
       view.setActions([openSettings]);
       return;
     }
     const state = checkState(); // the provider may have changed since the button was drawn
-    if (!state.available) {
+    if (!state.available && count) { // typed working needs no picture reading, so only pictures are refused
       view.giveUp(state.note, { bad: true });
       view.setActions([switchProvider]);
       return;
@@ -109,7 +110,7 @@ export function createHints(ctx) {
     ctrl.signal.addEventListener("abort", () => {
       clearInterval(ticker);
       settle();
-      view.giveUp("Stopped. Your pictures are still there to check again.");
+      view.giveUp("Stopped. Your working is still there to check again.");
     });
     k.chatJob = job;
     jobs.add(job);
@@ -141,7 +142,7 @@ export function createHints(ctx) {
       tick();
       ticker = setInterval(tick, 1000);
       const { system, user, parts, stable, image, pageImage, images, sent } = await prepare(entry, mode, {
-        deep: true, checking: count, solution: k.solution, signal: ctrl.signal,
+        deep: true, checking: count, typed, solution: k.solution, signal: ctrl.signal,
         onProgress: (text) => { progress = text; tick(); },
       });
       if (gone()) return;
@@ -158,13 +159,13 @@ export function createHints(ctx) {
         summary: sent.join(" · "),
         system: system.replace(inTags(k.solution), inTags(HIDDEN_SOLUTION)),
         user,
-        image: [shown, `your working: ${working.map((p) => `${p.width}×${p.height}`).join(", ")} JPEG`].filter(Boolean).join("; "),
+        image: [shown, working.length && `your working: ${working.map((p) => `${p.width}×${p.height}`).join(", ")} JPEG`].filter(Boolean).join("; "),
       };
       // The same lines, solution and pictures are marked the same: the pictures are known by their digests.
       const region = !selection.box ? null : selection.parts?.length > 1 ? boxPlace(selection) : selection.region;
       const digests = await Promise.all(working.map((p) => textDigest(p.base64))).catch(() => null);
       const requestKey = digests && await textDigest(JSON.stringify({
-        provider: provider.id, model: "check:" + deepModel.id, system, user, doc: ctx.doc.id, page: selection.firstPage, region, pictures: digests,
+        provider: provider.id, model: "check:" + deepModel.id, system, user, doc: ctx.doc.id, page: selection.firstPage, region, pictures: digests, typed,
       })).catch(() => null);
       const saved = requestKey ? await savedAnswer(requestKey).catch(() => null) : null;
       if (gone()) return;
@@ -196,8 +197,10 @@ export function createHints(ctx) {
       const answer = [parsed.feedback, result.cutOff ? CHAT_CUT_OFF : ""].filter(Boolean).join("\n\n");
       const caption = checkCaption(parsed.verdict);
       const check = {
-        verdict: parsed.verdict, route: parsed.route, hint: parsed.hint, reading: parsed.reading,
-        pictures: count, thumbs: pictures.map((p) => p.thumb), ...(result.cutOff && { cutOff: true }),
+        verdict: parsed.verdict, route: parsed.route, hint: parsed.hint,
+        // What the hints for the reader's own method start from: what the pictures say, then what was typed.
+        reading: [parsed.reading, typed].filter(Boolean).join("\n"),
+        pictures: count, thumbs: pictures.map((p) => p.thumb), ...(typed && { working: typed }), ...(result.cutOff && { cutOff: true }),
       };
       const done = performance.now();
       k.chat = [...k.chat, { question: "Check my working", answer, caption, check, provider: provider.name, model: result.model }];
@@ -208,7 +211,7 @@ export function createHints(ctx) {
         fellBack ? `${deepModel.model} had not started after ${Math.round(waitMs / 1000)} seconds, so this was marked by ${provider.deepFallbackLabel}.` : "",
         result.cutOff ? "The marking was cut off before it finished. Press Check my working to try again." : "",
       ].filter(Boolean).join(" "), caption, check);
-      if (!result.cutOff) view.clearPictures(); // kept to try again
+      if (!result.cutOff) view.clearWorking(); // kept to try again
       if (testing.showTiming()) {
         view.setTiming([
           ...(saved ? [`From saved answers (first asked ${shortDate(saved.savedAt)}); nothing was sent`] : []),
@@ -233,7 +236,7 @@ export function createHints(ctx) {
       if (gone() || err?.name === "AbortError") return;
       settle();
       view.giveUp(
-        (err instanceof CannotRead ? err.message : friendlyMessage(err, provider.name)) + " Your pictures are still there to check again.",
+        (err instanceof CannotRead ? err.message : friendlyMessage(err, provider.name)) + " Your working is still there to check again.",
         { detail: err?.detail, bad: true },
       );
       view.setActions([

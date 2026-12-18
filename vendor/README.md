@@ -20,7 +20,7 @@ Only the files Margin uses are copied:
   `standard_fonts/`, `wasm/` and `iccs/` folders PDF.js reads for some documents.
 - KaTeX: `dist/katex.mjs`, `dist/katex.min.css` and `dist/fonts/`.
 
-`pdfjs-dist-…-legacy/data-files.json` is not from the package: `node tools/stamp.mjs` writes it, listing the files in `cmaps/`, `iccs/`, `standard_fonts/` and `wasm/`. The page asks the service worker to keep them (about 4 MB, once) so PDFs that need them open offline.
+`data-files.json` is not from a package: `node tools/stamp.mjs` writes it, listing PDF.js's `cmaps/`, `iccs/`, `standard_fonts/` and `wasm/` files. The page asks the service worker to keep them (about 4 MB, once) so PDFs that need them work offline.
 
 ## Updating a library
 
