@@ -309,10 +309,13 @@ const unlocked = (k) => (k.rung || 0) >= HINT_RUNGS || markedCorrect(k);
 // The hint a check points to, while that check is the latest thing in the chat (0 if none).
 function hintPointedTo(k) {
   const last = k.chat[k.chat.length - 1];
-  if (last?.noRoute) return 2; // their method could not be finished after all: as for a dead end
   const check = last?.check;
-  if (!check?.hint || !["partly", "notyet"].includes(check.verdict) || !["same", "deadend"].includes(check.route)) return 0;
-  return check.hint;
+  // Their method could not be finished after all: as for a dead end.
+  const n = last?.noRoute ? 2
+    : !check?.hint || !["partly", "notyet"].includes(check.verdict) || !["same", "deadend"].includes(check.route) ? 0
+    : check.hint;
+  // After Hints for my method, the hints up to its stage were written for another method.
+  return k.branch && n <= k.branch.stage ? 0 : n;
 }
 // Bring a hint given earlier back into view. Hint 1 is the answer itself.
 function showHint(entry, mode, n) {
@@ -1527,10 +1530,11 @@ const statusOf = (k) => [k.deepNote, k.cutOff ? CUT_OFF : "", hintProgress(k)].f
 // Hints: how far up the ladder, and when the hidden solution may be shown.
 const hintProgress = (k) =>
   !k.rung ? ""
-  : solutionShown(k) ? `Hint ${k.rung} of ${HINT_RUNGS}, full solution shown`
-  : k.rung >= HINT_RUNGS ? `Hint ${HINT_RUNGS} of ${HINT_RUNGS}: the full solution can now be shown`
-  : markedCorrect(k) ? `Hint ${k.rung} of ${HINT_RUNGS}: your working was marked correct, so the full solution can now be shown`
-  : `Hint ${k.rung} of ${HINT_RUNGS}`;
+  : `Hint ${k.rung} of ${HINT_RUNGS}` + (k.branch ? ", following your method" : "") + (
+    solutionShown(k) ? ", full solution shown"
+    : k.rung >= HINT_RUNGS ? ": the full solution can now be shown"
+    : markedCorrect(k) ? ": your working was marked correct, so the full solution can now be shown"
+    : "");
 const solutionShown = (k) => k.chat.some((x) => x.revealed);
 // "What was sent" must not give the solution away.
 const HIDDEN_SOLUTION = "(left out here: it is hidden until every hint has been given)";
@@ -1874,7 +1878,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     Object.assign(k, {
       answer: body, deep, deepNote: deep ? deepNote : "", busy: false, cutOff: !!result.cutOff, style: styled, styleChoice: styled ? style : null,
       // Hints: a new first hint starts the ladder again, with its own solution.
-      ...(mode === "hints" && { solution, rung: 1 }),
+      ...(mode === "hints" && { solution, rung: 1, branch: null }),
       take: (k.take || 0) + 1, // a replacement is a new take, even with the same words
       provider: provider.name, model: result.model,
       // A replaced answer keeps the first key (a new highlight of the same lines asks that), so it is still a twin.
@@ -2113,6 +2117,7 @@ function checkState() {
 const checkCaption = (verdict) => (VERDICT_WORDS[verdict] ? `Your working: ${VERDICT_WORDS[verdict]}` : "Your working, checked");
 // A check, in a later chat turn: words only, as the pictures are not sent again.
 function asTalk(x) {
+  if (/^Hints for my method\.?$/.test(x.question || "")) return { ...x, question: "(I asked for hints that follow my method.)" };
   if (!x.check) return x;
   const n = x.check.pictures || 1;
   return {
@@ -2463,6 +2468,7 @@ async function forkHints(entry, mode) {
       original: k.branch?.original ?? k.solution,
       originalRung: k.branch?.originalRung ?? (k.rung || 1),
       stage: fork.stage || k.rung || 1,
+      provider: provider.name,
       model: result.model || (strong?.fellBack ? provider.deepFallbackLabel : deepModel.model),
     };
     k.solution = fork.solution;
@@ -2520,7 +2526,8 @@ async function askStrong({ provider, deepModel, signal, send, heard, onFallback 
 function showSolution(entry, mode, question = "Show me the full solution.") {
   const k = kindOf(entry, mode);
   if (!k.solution || solutionShown(k) || k.chatJob) return;
-  k.chat = [...k.chat, { question, answer: k.solution, revealed: true, caption: "Full solution", provider: k.provider, model: k.model }];
+  // After Hints for my method, the solution is the one worked out along their method.
+  k.chat = [...k.chat, { question, answer: k.solution, revealed: true, caption: "Full solution", provider: k.branch?.provider ?? k.provider, model: k.branch?.model ?? k.model }];
   const section = entry.card.section(mode);
   section.chat.show(k.chat);
   section.setStatus(statusOf(k));

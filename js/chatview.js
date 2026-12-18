@@ -473,7 +473,8 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     },
     // The reply with this caption, shown (with anything minimised) and pointed to; false if it is not here.
     showReply(caption) {
-      const item = items.find((x) => x.caption === caption);
+      // The latest: after Hints for my method, "Hint 3" can be given again.
+      const item = items.findLast((x) => x.caption === caption);
       if (!item) return false;
       fold(null);
       pointTo(item.exchange.querySelector(".chat-reply") || item.exchange);

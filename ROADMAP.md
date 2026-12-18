@@ -689,7 +689,31 @@ Part 7 (2026-12-16)
      it, and Try again replaces it. The check is kept in the chat with its
      verdict, route, pointer, reading and small copies of the pictures; later
      chat turns send it as words, and the export lists it. Hints for the
-     reader's own route (a ladder forked from their working) is the next stage.
+     reader's own route: see 114.
+114. **Hints for my method.** When a check finds the reader's method differs
+     from the stored solution's but can still work (route "other", verdict
+     partly or not yet), "Hints for my method" is offered while that check is
+     the latest exchange. A dead end gets no fork: it is marked wrong. The
+     marker still gives no hints. A hidden request to the "Think harder"
+     model (usual fallback) gets the problem, the stored solution as a
+     reference for facts only, and the working as read (not the pictures:
+     cheaper, and the reader has seen that reading). It writes a solution
+     that keeps their correct steps, puts right the first wrong one and
+     finishes by their method, ending `[[stage: N]]` (1 to 4: how far their
+     correct working got), or NO_ROUTE, which leaves everything as it was,
+     with a pointer to Hint 2. The new solution and rung replace the current
+     ones; the original solution and rung are kept once in `branch`, with the
+     latest fork's stage and model. The check is marked `forked` and a
+     divider follows it ("From here, the hints follow your method"). The
+     first hint along their method comes at once, in the same exchange; if it
+     fails, the fork stands and Next hint gives it. The tutor is told not to
+     refer back to earlier hints; pointers skip hints up to the fork's stage,
+     which were written for the old method; repeated captions point to the
+     latest. A later check marked "other" can fork again: the latest working
+     wins. Clear chat keeps the fork, Try again drops it. Across two tabs a
+     forked note is still the same answer, the fork (and its rung) is kept,
+     and a forked check stays forked. Going back to the original hints, and
+     forking from typed working, are later.
 
 ## Known gaps and risks
 

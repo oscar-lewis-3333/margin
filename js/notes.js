@@ -92,24 +92,37 @@ export const VERDICT_WORDS = {
   unreadable: "couldn't be read",
 };
 export const earned = (x) => !!x?.revealed || x?.check?.verdict === "correct" || x?.check?.verdict === "slips";
+// The same exchange, whether or not one copy has been forked from since.
+const unforked = (x) => (x?.check?.forked ? { ...x, check: { ...x.check, forked: undefined } } : x);
+const sameTalk = (x, y) => same(unforked(x), unforked(y));
 function mergeAnswer(base, mine, theirs) {
   if (same(mine, base)) return theirs;
   if (same(theirs, base) || same(mine, theirs)) return mine;
   if (!mine || !theirs) return mine || theirs; // deleted in one tab, added to in the other
   const asked = (a) => (a.chat || []).some((x) => !earned(x));
+  // Hints for my method replaces the solution: the hints are still the same answer's.
+  const solutionOf = (a) => a.branch?.original ?? a.solution;
   // Two different answers: the one that has been talked about stays.
-  if (mine.answer !== theirs.answer || mine.solution !== theirs.solution) return asked(theirs) && !asked(mine) ? theirs : mine;
+  if (mine.answer !== theirs.answer || solutionOf(mine) !== solutionOf(theirs)) return asked(theirs) && !asked(mine) ? theirs : mine;
   const before = (base?.answer === mine.answer && base?.chat) || [];
-  const extendsIt = (a) => before.every((x, i) => same(x, a.chat?.[i]));
+  const extendsIt = (a) => before.every((x, i) => sameTalk(x, a.chat?.[i]));
   if (!extendsIt(mine)) return extendsIt(theirs) ? theirs : mine;
   if (!extendsIt(theirs)) return mine;
-  const chat = [...(theirs.chat || [])];
+  let chat = [...(theirs.chat || [])];
   for (const x of (mine.chat || []).slice(before.length)) {
-    if (!chat.slice(before.length).some((y) => same(x, y) || (x.revealed && y.revealed))) chat.push(x);
+    if (!chat.slice(before.length).some((y) => sameTalk(x, y) || (x.revealed && y.revealed))) chat.push(x);
   }
+  // A check forked in either tab stays forked.
+  const forked = new Set([...(mine.chat || []), ...(theirs.chat || [])].filter((x) => x?.check?.forked).map((x) => JSON.stringify(unforked(x))));
+  chat = chat.map((x) => (x?.check && !x.check.forked && forked.has(JSON.stringify(unforked(x))) ? { ...x, check: { ...x.check, forked: true } } : x));
+  // A fork made in only one tab is kept; made in both, this tab's. The rung
+  // goes with it: a fork can move the hints back to an earlier one.
+  const sameFork = same(mine.branch, theirs.branch);
+  const lead = !sameFork && same(mine.branch, base?.branch) ? theirs : mine;
   return {
     ...mine,
-    ...(mine.rung && { rung: Math.max(mine.rung, theirs.rung || 0) }),
+    ...(lead !== mine && { solution: lead.solution, branch: lead.branch }),
+    ...(mine.rung && { rung: sameFork ? Math.max(mine.rung, theirs.rung || 0) : lead.rung }),
     ...(chat.length && { chat }),
   };
 }
@@ -152,6 +165,7 @@ export function notesToMarkdown(docName, notes, kinds, labelFor = (id) => kinds.
           const n = x.check.pictures || 1;
           const verdict = VERDICT_WORDS[x.check.verdict];
           out.push("", `*Checked working (${n} picture${n === 1 ? "" : "s"})*${verdict ? `: **${verdict}**` : ""}`, "", x.answer.trim());
+          if (x.check.forked) out.push("", "*From here, the hints follow your method.*");
         }
         else out.push("", `**You:** ${String(x.question || "").replace(/\s+/g, " ").trim()}`, "", x.answer.trim());
       }
