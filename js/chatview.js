@@ -13,6 +13,14 @@ export function pointTo(el) {
   setTimeout(() => el.classList.remove("part-focus"), 2000);
 }
 
+const FORKED = "From here, the hints follow your method.";
+// Inside the exchange of the check that was forked, so it is minimised with it.
+function forkLine() {
+  const line = document.createElement("p");
+  line.className = "chat-divider";
+  line.textContent = FORKED;
+  return line;
+}
 const MAX_QUESTION = 2000; // it is never shortened on sending, so it is limited here
 const EDGE = 8;            // space kept above and below what is scrolled to
 
@@ -357,7 +365,9 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       foldFrom = null;
       log.textContent = "";
       for (const { question, answer, caption, check } of chat) {
-        draw(addExchange(question, caption, { thumbs: check?.thumbs, verdict: check?.verdict }).reply, answer, check);
+        const added = addExchange(question, caption, { thumbs: check?.thumbs, verdict: check?.verdict });
+        draw(added.reply, answer, check);
+        if (check?.forked) added.exchange.append(forkLine());
       }
       if (live) {
         log.append(live.exchange);
@@ -455,6 +465,11 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       line.textContent = note;
       next.replaceChildren(...(note ? [line] : []), ...items.map((a) => makeButton(a.label, a.run, !!a.primary)));
       refresh();
+    },
+    // The exchange at this place in the chat was where the hints turned to the reader's method.
+    markFork(index) {
+      const item = items[index];
+      if (item && !item.exchange.querySelector(".chat-divider")) item.exchange.append(forkLine());
     },
     // The reply with this caption, shown (with anything minimised) and pointed to; false if it is not here.
     showReply(caption) {

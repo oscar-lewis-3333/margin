@@ -446,8 +446,9 @@ const HINTS_SOLVE =
 // it: a condition to check is one the model reports on) or "typed" (their
 // message may hold working); false: a reply at the same depth. The app keeps
 // the count, never the model. freed: their checked working was marked correct,
-// so nothing is held back, as after the last hint.
-const HINTS_TUTOR = (solution, rung, next, freed = false) => {
+// so nothing is held back, as after the last hint. own: the solution was
+// worked out along the reader's own method (Hints for my method).
+const HINTS_TUTOR = (solution, rung, next, freed = false, own = false) => {
   const giving = next || !rung;
   const done = !giving && (rung >= HINT_RUNGS || freed);
   const step = STEPS[Math.min(rung, HINT_RUNGS - 1)];
@@ -455,6 +456,8 @@ const HINTS_TUTOR = (solution, rung, next, freed = false) => {
     'below under "Lines". Guide them to solve it themselves, one hint at a time, each going a little further ' +
     "than the last, never solving it for them" + (done ? " unless they ask for the solution." : ".") +
     (rung ? ` The hints so far have covered, in order: ${STEPS.slice(0, rung).map((x) => x.covered).join("; ")}.` : "") +
+    (own ? " Your solution below continues their own method from their working. Earlier hints may have followed " +
+      "another method: do not refer back to them." : "") +
     "\n\n" +
     (giving
       // An order, not "It should say": models echo that as "The hint should point out".
@@ -545,6 +548,43 @@ const HINTS_MARK = (solution, count) =>
   "is deadend, add [[see hint 2]]. Otherwise add none.\n" +
   "\nYour own worked solution, which they cannot see. Mark against it, but accept any correct method, and never quote it:\n" +
   "<solution>\n" + solution + "\n</solution>";
+
+// Hints for my method: a check found the reader's method differs from the
+// stored solution's but can still work. A hidden solution is worked out along
+// it, from their working as read, and the hints follow that from then on. The
+// stored solution goes only as a reference for facts. stage: how far their
+// correct working got, so the hints resume after it.
+const HINTS_FORK = (solution) =>
+  'Someone revising has worked on the problem in the lines given below under "Lines" by their own method. ' +
+  "It differs from your worked solution below, but it can still lead to a correct solution. Their working, " +
+  'as read from pictures of it, is given below under "Working".\n\n' +
+  "Write a complete, correct worked solution that follows their method: keep every step of their working that " +
+  "is right, in their notation, put right the first step that is wrong, and finish by the same method, with every " +
+  "step, as a clean worked solution they could follow. Never switch to the method of your solution below: use it " +
+  "only to check facts. Give only the solution: no introduction, no remarks about it or about their working, and no heading.\n" +
+  "Then, on a line of its own at the end, write [[stage: N]], where N is how far their correct working had already " +
+  "got: " + STEPS.slice(0, HINT_RUNGS - 1).map((x, i) => `${i + 1}, ${x.covered}`).join("; ") +
+  ". Write it exactly so, in English, whatever language you are asked to write in.\n" +
+  "- If, worked through, their method cannot lead to a solution after all, reply with exactly NO_ROUTE and " +
+  "nothing else, untranslated.\n" +
+  EVERY_SYMBOL +
+  "- Use only notation and concepts already introduced in the document, their working, or more elementary ones.\n" +
+  "\nYour own worked solution, by another method, for reference only:\n<solution>\n" + solution + "\n</solution>";
+
+const STAGE_MARK = /\[\[\s*stage\s*:\s*(\d)\s*\]\][ \t]*/gi;
+// A fork reply: { solution, stage, noRoute }. stage: 1 to 4, or 0 when the mark
+// is missing or out of range (the hints then stay at the rung they were on).
+export function readFork(text) {
+  const raw = String(text || "");
+  if (raw.trim().length < 200 && /\bNO_ROUTE\b/.test(raw)) return { solution: "", stage: 0, noRoute: true };
+  const marks = [...raw.matchAll(STAGE_MARK)];
+  const n = marks.length ? Number(marks[marks.length - 1][1]) : 0;
+  return {
+    solution: raw.replace(STAGE_MARK, "").trim(),
+    stage: n >= 1 && n <= HINT_RUNGS - 1 ? n : 0,
+    noRoute: false,
+  };
+}
 
 // The marks in a checked reply. An unknown verdict is no verdict.
 export const VERDICTS = ["correct", "slips", "partly", "notyet", "unreadable"];
@@ -791,7 +831,9 @@ const CODE_FORMAT =
 // the rung reached, and whether this reply is the next hint. hintUnlocked:
 // the solution may be shown before the last rung (working marked correct).
 // checking (Hints): how many pictures of the reader's working, sent last, are
-// to be marked against that solution (see readCheck).
+// to be marked against that solution (see readCheck). forking: their working
+// as read, for a solution along their own method (see readFork); hintOwn: the
+// solution is such a one.
 // style, styleNote: the teaching style (an id from STYLES) and, for "other",
 // the reader's own description. Only Intuition, Define and Why use them.
 // Returns { system, user, parts, stable }, and for a first Hints request
@@ -799,14 +841,15 @@ const CODE_FORMAT =
 // `user`; the first `stable` of them are whole earlier pages, which stay the
 // same from one highlight to the next, so they come first and a provider
 // that caches can reuse them.
-export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, checking = 0 }) {
+export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, hintOwn = false, checking = 0, forking = "" }) {
   const picture = boxed && hasImage;
   const code = kindLang(mode); // "Test it in ..." kinds name their language
   const summary = mode === "summary";
   const hints = mode === "hints";
   const marking = hints && checking > 0;
-  const task = marking ? HINTS_MARK(solution, checking) : chat
-    ? (summary ? SUMMARY_CHAT : hints ? (hintShown ? HINTS_SHOWN(solution) : HINTS_TUTOR(solution, hintRung, hintNext, hintUnlocked)) : chatTask(mode))
+  const fork = hints && !!forking.trim();
+  const task = marking ? HINTS_MARK(solution, checking) : fork ? HINTS_FORK(solution) : chat
+    ? (summary ? SUMMARY_CHAT : hints ? (hintShown ? HINTS_SHOWN(solution) : HINTS_TUTOR(solution, hintRung, hintNext, hintUnlocked, hintOwn)) : chatTask(mode))
     : summary ? summaryTask(lines, { boxed, pages }) : hints ? HINTS_SOLVE : code ? codeTask(code) : TASKS[mode] || TASKS.intuition;
   // Everything after the task. Hints has neither the picture rules (they ask
   // for a description first) nor, on its hidden solve request, the title.
@@ -823,7 +866,7 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
     : task + rest) +
     (title && !(hints && !chat) ? "\n\n" + TITLE : "");
   // Hints, first request: the system for the first hint, once the solution is known.
-  const firstHint = hints && !chat && !marking ? (worked) => HINTS_TUTOR(worked, 0, true) + rest + (title ? "\n\n" + TITLE : "") : undefined;
+  const firstHint = hints && !chat && !marking && !fork ? (worked) => HINTS_TUTOR(worked, 0, true) + rest + (title ? "\n\n" + TITLE : "") : undefined;
 
   const parts = [];
   let user = "";
@@ -877,6 +920,7 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
     user += `\n\nThe last ${checking === 1 ? "attached image is a picture" : `${checking} attached images are pictures`} ` +
       "of their working, to be marked; any images before them show the problem.";
   }
+  if (fork) user += "\n\nWorking (theirs, as read from pictures of it):\n<working>\n" + forking.trim() + "\n</working>";
   if (unhelpful.trim() && !hints) { // Hints tries again by solving afresh
     user +=
       "\n\nThe reader was not satisfied with this earlier reply to the same lines:\n" +

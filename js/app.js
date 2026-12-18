@@ -6,7 +6,7 @@ import { createThumbs } from "./thumbs.js";
 import { readPages, waitingForLimit, labelled, CannotRead } from "./reading.js";
 import { createDocText } from "./doctext.js";
 import { buildContext } from "./context.js";
-import { buildRequest, styleUsed, stripRung, readCheck, asksForHint, asksForSolution, HINT_RUNGS, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
+import { buildRequest, styleUsed, stripRung, readCheck, readFork, asksForHint, asksForSolution, HINT_RUNGS, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
 import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
 import { runCompare, copyText } from "./compare.js";
@@ -239,7 +239,7 @@ function makeCard(entry, { when, open = false } = {}) {
   return card;
 }
 
-const kindFrom = (a) => ({ answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", cutOff: !!a.cutOff, style: a.style || "", styleChoice: a.styleChoice || null, solution: a.solution || "", rung: a.rung || 0, provider: a.provider, model: a.model, requestKey: a.requestKey, chat: a.chat || [] });
+const kindFrom = (a) => ({ answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", cutOff: !!a.cutOff, style: a.style || "", styleChoice: a.styleChoice || null, solution: a.solution || "", rung: a.rung || 0, branch: a.branch || null, provider: a.provider, model: a.model, requestKey: a.requestKey, chat: a.chat || [] });
 function restoreCard(saved) {
   const note = migrate(saved);
   const entry = { selection: note.selection, note, title: note.title, kinds: {}, card: null, image: null }; // the picture is taken again only if needed
@@ -296,10 +296,11 @@ function hintButtons(entry, mode) {
   const see = hintPointedTo(k);
   const solution = unlocked(k) && { label: "Show the full solution", run: () => showSolution(entry, mode) };
   const look = see && see <= rung && { label: `Look at Hint ${see} again`, run: () => showHint(entry, mode, see) };
+  const fork = forkable(k) && { label: "Hints for my method", run: () => forkHints(entry, mode) };
   const next = rung < HINT_RUNGS && { label: `Next hint (${rung + 1} of ${HINT_RUNGS})`, run: () => askFollowUp(entry, mode, "Next hint, please.", { next: true }) };
-  const items = [solution, look, next].filter(Boolean);
+  const items = [solution, fork, look, next].filter(Boolean);
   if (items.length) items[0] = { ...items[0], primary: true };
-  chat?.setNext(items, see > rung ? `Hint ${see} covers this step.` : "");
+  chat?.setNext(items, fork ? FORK_NOTE : see > rung ? `Hint ${see} covers this step.` : "");
 }
 
 // The solution may be shown: every rung given, or a check marked the working correct.
@@ -307,7 +308,9 @@ const markedCorrect = (k) => k.chat.some((x) => x.check && earned(x));
 const unlocked = (k) => (k.rung || 0) >= HINT_RUNGS || markedCorrect(k);
 // The hint a check points to, while that check is the latest thing in the chat (0 if none).
 function hintPointedTo(k) {
-  const check = k.chat[k.chat.length - 1]?.check;
+  const last = k.chat[k.chat.length - 1];
+  if (last?.noRoute) return 2; // their method could not be finished after all: as for a dead end
+  const check = last?.check;
   if (!check?.hint || !["partly", "notyet"].includes(check.verdict) || !["same", "deadend"].includes(check.route)) return 0;
   return check.hint;
 }
@@ -419,7 +422,7 @@ function persistNote(entry) {
 const recordOf = (k) => ({
   answer: k.answer, deep: k.deep, deepNote: k.deepNote, provider: k.provider, model: k.model, requestKey: k.requestKey,
   ...(k.cutOff && { cutOff: true }), ...(k.style && { style: k.style, styleChoice: k.styleChoice }),
-  ...(k.solution && { solution: k.solution, rung: k.rung }), ...(k.chat.length && { chat: k.chat }),
+  ...(k.solution && { solution: k.solution, rung: k.rung }), ...(k.branch && { branch: k.branch }), ...(k.chat.length && { chat: k.chat }),
 });
 function contentOf(entry) {
   const answers = {};
@@ -1318,7 +1321,7 @@ function showRequest(area, lastSent) {
 // How much earlier text, and whether a picture goes, depend on the model in use.
 // title: also ask for a name for the note.
 // chat: the questions of a chat about that kind's answer, the new one included.
-async function prepare(entry, mode, { title = false, unhelpful = "", chat = null, deep = false, solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, checking = 0, signal, onProgress = () => {} } = {}) {
+async function prepare(entry, mode, { title = false, unhelpful = "", chat = null, deep = false, solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, hintOwn = false, checking = 0, forking = "", signal, onProgress = () => {} } = {}) {
   const code = kindLang(mode);
   const language = answerLanguage();
   // A chat goes on in the style its answer was given in, whatever Settings says now.
@@ -1386,7 +1389,9 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     hintNext,
     hintShown,
     hintUnlocked,
+    hintOwn,
     checking,
+    forking,
   });
   const sent = [
     `${(system.length + user.length).toLocaleString("en")} characters sent`,
@@ -1400,6 +1405,7 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     `mode ${mode}`,
     ...(chat ? [`follow-up ${chat.length}`] : []),
     ...(checking ? [`checking ${checking} picture${checking === 1 ? "" : "s"} of working`] : []),
+    ...(forking ? ["solving along the reader's method"] : []),
     ...(title ? ["title asked for"] : []),
     ...(unhelpful ? ["try again (earlier answer sent)"] : []),
     ...(code ? [`code in ${code}`] : []),
@@ -1930,7 +1936,8 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
 // An exchange is kept once its reply is complete; otherwise the question goes
 // back in the box.
 
-async function askFollowUp(entry, mode, question, { next = false } = {}) {
+// started: the exchange is already shown (Hints for my method, whose reply is this hint).
+async function askFollowUp(entry, mode, question, { next = false, started = false } = {}) {
   const { card, selection } = entry;
   const k = kindOf(entry, mode);
   if (!k.answer || k.chatJob) return;
@@ -1948,7 +1955,8 @@ async function askFollowUp(entry, mode, question, { next = false } = {}) {
     showSolution(entry, mode, question);
     return;
   }
-  view.start(question, jobs.size > 0, { typed: !next });
+  if (started) view.loading(jobs.size > 0 ? "Waiting for the request before it to finish" : "Thinking");
+  else view.start(question, jobs.size > 0, { typed: !next });
   if (provider.needsKey && !key) {
     view.giveUp(`To ask follow-up questions, add your ${provider.free ? "free " : ""}${provider.name} key in Settings.`, { bad: true });
     view.setActions([openSettings]);
@@ -2001,7 +2009,7 @@ async function askFollowUp(entry, mode, question, { next = false } = {}) {
     const nextRung = !!k.solution && !solutionShown(k) && rung < HINT_RUNGS &&
       (next || asksForHint(question));
     const { system, user, parts, stable, image, pageImage, images, sent } =
-      await prepare(entry, mode, { chat: questions, solution: k.solution, hintShown: solutionShown(k), hintUnlocked: unlocked(k), hintRung: rung, hintNext: nextRung && (next ? "button" : "typed"), signal: ctrl.signal, onProgress: (text) => { if (!gone()) view.loading(text); } });
+      await prepare(entry, mode, { chat: questions, solution: k.solution, hintShown: solutionShown(k), hintUnlocked: unlocked(k), hintOwn: !!k.branch, hintRung: rung, hintNext: nextRung && (next ? "button" : "typed"), signal: ctrl.signal, onProgress: (text) => { if (!gone()) view.loading(text); } });
     if (gone()) return;
     const { turns, trimmed } = chatTurns({ explanation: k.answer, chat: k.chat.map(asTalk), question, budget: chatBudget(option.contextChars) });
     lastSent = {
@@ -2233,30 +2241,13 @@ async function checkWorking(entry, mode, pictures) {
     const send = (level, signal) =>
       provider.explain({ system, user, parts, stable, image, pageImage, images: all, key, deep: level, variant: option.id, deepVariant: deepModel.id, signal, onText })
         .catch(keepPartial(signal));
-    // As "Think harder" does: the quicker model if the strong one has not started after a set wait.
-    const waitMs = provider.deepFallbackAfterMs && deepModel.fallback ? (testing.deepWaitMs() ?? provider.deepFallbackAfterMs) : 0;
-    let fellBack = false;
-    const ask = async () => {
-      let inner = new AbortController();
-      const relay = () => inner.abort();
-      ctrl.signal.addEventListener("abort", relay);
-      let switched = false;
-      const timer = waitMs ? setTimeout(() => { if (!heard) { switched = true; inner.abort(); } }, waitMs) : null;
-      try {
-        return await send(true, inner.signal);
-      } catch (err) {
-        if (!switched || ctrl.signal.aborted) throw err;
-        fellBack = true;
-        asking = provider.deepFallbackLabel;
-        tick();
-        inner = new AbortController();
-        return await send("fallback", inner.signal);
-      } finally {
-        clearTimeout(timer);
-        ctrl.signal.removeEventListener("abort", relay);
-      }
-    };
-    const result = saved || await ask();
+    const strong = saved ? null : await askStrong({
+      provider, deepModel, signal: ctrl.signal, send, heard: () => heard,
+      onFallback: () => { asking = provider.deepFallbackLabel; tick(); },
+    });
+    const result = saved || strong.result;
+    const fellBack = !!strong?.fellBack;
+    const waitMs = strong?.waitMs || 0;
     if (gone()) return;
     clearInterval(ticker);
     const parsed = readCheck(tidyReply(String(result?.text ?? "")));
@@ -2314,6 +2305,213 @@ async function checkWorking(entry, mode, pictures) {
     if (active === job) active = null;
     jobs.delete(job);
     release();
+  }
+}
+
+// ---- hints for the reader's own method (Hints) ---------------------------
+// A check found their method differs from the stored solution's but can still
+// work. A hidden solution is worked out along it, from their working as read
+// (not the pictures again), and the hints follow it from then on: the first
+// of them comes at once, in the same exchange.
+
+const FORK_NOTE = "Hints for my method works out a solution that follows your working, with the strongest model: slower and dearer than a hint.";
+const NO_ROUTE_REPLY = "Worked through, your method doesn't lead to a solution after all, so the hints stay as they were. Hint 2 covers which technique applies.";
+
+// The check a fork would start from: the latest exchange, if it found a
+// different method that can still work, and the solution is still held back.
+function forkable(k) {
+  const last = k.chat[k.chat.length - 1];
+  const check = last?.check;
+  if (!check || check.forked || check.route !== "other" || !["partly", "notyet"].includes(check.verdict) || !check.reading) return null;
+  return unlocked(k) || solutionShown(k) ? null : last;
+}
+
+async function forkHints(entry, mode) {
+  const { card, selection } = entry;
+  const k = kindOf(entry, mode);
+  const from = forkable(k);
+  if (!k.answer || !k.solution || k.chatJob || !from) return;
+  const section = card.section(mode);
+  const view = section.chat;
+  const provider = getProvider();
+  const key = loadKey();
+  const option = modelChoice();
+  const deepModel = deepChoice() || { label: provider.deepLabel, model: provider.deepLabel, fallback: true };
+  const openSettings = { label: "Open Settings", run: () => settings.open() };
+  const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
+  const question = "Hints for my method";
+
+  view.start(question, jobs.size > 0, { typed: false });
+  if (provider.needsKey && !key) {
+    view.giveUp(`To get hints for your method, add your ${provider.free ? "free " : ""}${provider.name} key in Settings.`, { bad: true });
+    view.setActions([openSettings]);
+    return;
+  }
+
+  const ctrl = new AbortController();
+  const job = { ctrl, entry, mode, undo: () => {} };
+  let ticker = null;
+  const settle = () => {
+    if (k.chatJob !== job) return;
+    k.chatJob = null;
+    section.setActions(kindActions(entry, mode));
+    hintButtons(entry, mode);
+  };
+  ctrl.signal.addEventListener("abort", () => {
+    clearInterval(ticker);
+    settle();
+    view.giveUp("Stopped. The hints are as they were.");
+  });
+  k.chatJob = job;
+  jobs.add(job);
+  section.setActions(kindActions(entry, mode));
+  hintButtons(entry, mode);
+  const gone = () => ctrl.signal.aborted || !card.el.isConnected;
+  let lastSent = null;
+  const sentAction = () => (testing.showTiming() && lastSent
+    ? [{ label: "What was sent", run: () => showRequest(view.sentArea(), lastSent) }]
+    : []);
+
+  let started = performance.now();
+  let heard = false;
+  let asking = deepModel.model;
+  let progress = "";
+  const tick = () => {
+    if (gone()) return;
+    if (progress) { view.loading(progress); return; }
+    const waited = Math.round((performance.now() - started) / 1000);
+    view.loading(`Working out a solution along your method with ${asking}: ${waited} s so far. This can take a minute or more`);
+  };
+
+  let forked = false;
+  const release = await takeTurn();
+  try {
+    if (gone()) return;
+    active = job;
+    started = performance.now();
+    tick();
+    ticker = setInterval(tick, 1000);
+    const { system, user, parts, stable, image, pageImage, images, sent } = await prepare(entry, mode, {
+      deep: true, forking: from.check.reading, solution: k.solution, signal: ctrl.signal,
+      onProgress: (text) => { progress = text; tick(); },
+    });
+    if (gone()) return;
+    progress = "";
+    started = performance.now();
+    tick();
+    lastSent = {
+      provider: provider.name,
+      model: deepModel.label,
+      summary: sent.join(" · "),
+      system: system.replace(inTags(k.solution), inTags(HIDDEN_SOLUTION)),
+      user,
+      image: picturesSent({ image, pageImage, images }),
+    };
+    const region = !selection.box ? null : selection.parts?.length > 1 ? boxPlace(selection) : selection.region;
+    const requestKey = await textDigest(JSON.stringify({
+      provider: provider.id, model: "fork:" + deepModel.id, system, user, doc: doc.id, page: selection.firstPage, region,
+    })).catch(() => null);
+    const saved = requestKey ? await savedAnswer(requestKey).catch(() => null) : null;
+    if (gone()) return;
+
+    const send = (level, signal) =>
+      provider.explain({ system, user, parts, stable, image, pageImage, images, key, deep: level, variant: option.id, deepVariant: deepModel.id, signal, onText: () => { heard = true; } })
+        .catch(keepPartial(signal));
+    const strong = saved ? null : await askStrong({
+      provider, deepModel, signal: ctrl.signal, send, heard: () => heard,
+      onFallback: () => { asking = provider.deepFallbackLabel; tick(); },
+    });
+    const result = saved || strong.result;
+    if (gone()) return;
+    clearInterval(ticker);
+    const text = tidyReply(String(result?.text ?? ""));
+    if (result.cutOff || !text.trim()) {
+      throw new CannotRead("The solution along your method couldn't be finished, so the hints are as they were. Try again, or choose another model in Settings.");
+    }
+    const fork = readFork(text);
+    const timingLine = (extra) => {
+      if (!testing.showTiming()) return;
+      view.setTiming([
+        ...(saved ? [`From saved answers (first asked ${shortDate(saved.savedAt)}); nothing was sent`] : []),
+        `solved in ${seconds(performance.now() - started)}`,
+        provider.name,
+        result.model ?? "model not reported",
+        ...(strong?.fellBack ? [`fell back to ${provider.deepFallbackLabel}`] : []),
+        extra,
+        ...sent,
+      ].join(" · "));
+    };
+    if (fork.noRoute) {
+      // Not saved: a later fork looks afresh.
+      k.chat = [...k.chat, { question, answer: NO_ROUTE_REPLY, noRoute: true, provider: provider.name, model: result.model }];
+      settle();
+      section.setStatus(statusOf(k));
+      inviteAnswer(entry, mode);
+      view.finish(NO_ROUTE_REPLY);
+      timingLine("no route");
+      view.setActions(sentAction());
+      await persistNote(entry);
+      return;
+    }
+    if (requestKey && !saved) {
+      saveAnswer(requestKey, { text: result.text, model: result.model, thinking: result.thinking, provider: provider.id }).catch(() => {});
+    }
+    // The fork: the hints follow this solution now, from the stage their working reached.
+    const at = k.chat.indexOf(from);
+    k.chat = k.chat.map((x) => (x === from ? { ...x, check: { ...x.check, forked: true } } : x));
+    k.branch = {
+      original: k.branch?.original ?? k.solution,
+      originalRung: k.branch?.originalRung ?? (k.rung || 1),
+      stage: fork.stage || k.rung || 1,
+      model: result.model || (strong?.fellBack ? provider.deepFallbackLabel : deepModel.model),
+    };
+    k.solution = fork.solution;
+    k.rung = fork.stage || k.rung || 1;
+    view.markFork(at);
+    timingLine(`stage ${fork.stage || "missing"}`);
+    forked = true;
+    settle();
+    await persistNote(entry); // kept even if the hint after it fails: Next hint then gives it
+  } catch (err) {
+    if (gone() || err?.name === "AbortError") return;
+    settle();
+    view.giveUp(err instanceof CannotRead ? err.message : friendlyMessage(err, provider.name), { detail: err?.detail, bad: true });
+    view.setActions([
+      ...(err?.kind === "key" ? [openSettings] : []),
+      ...(suggestsSwitch(err) ? [switchProvider] : []),
+      ...sentAction(),
+    ]);
+  } finally {
+    clearInterval(ticker);
+    if (active === job) active = null;
+    jobs.delete(job);
+    release();
+  }
+  // The first hint along their method, in the same exchange.
+  if (forked && card.el.isConnected) askFollowUp(entry, mode, "Hints for my method.", { next: true, started: true });
+}
+
+// The "Think harder" model, or as it does, the provider's quicker model if the
+// strong one has produced nothing after a set wait. send(level, signal) makes
+// the request; heard() says whether anything has arrived.
+// Returns { result, fellBack, waitMs }.
+async function askStrong({ provider, deepModel, signal, send, heard, onFallback = () => {} }) {
+  const waitMs = provider.deepFallbackAfterMs && deepModel.fallback ? (testing.deepWaitMs() ?? provider.deepFallbackAfterMs) : 0;
+  let inner = new AbortController();
+  const relay = () => inner.abort();
+  signal.addEventListener("abort", relay);
+  let switched = false;
+  const timer = waitMs ? setTimeout(() => { if (!heard()) { switched = true; inner.abort(); } }, waitMs) : null;
+  try {
+    return { result: await send(true, inner.signal), fellBack: false, waitMs };
+  } catch (err) {
+    if (!switched || signal.aborted) throw err;
+    onFallback();
+    inner = new AbortController();
+    return { result: await send("fallback", inner.signal), fellBack: true, waitMs };
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", relay);
   }
 }
 

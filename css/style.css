@@ -894,6 +894,8 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
 .chat-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .chat-extra { display: contents; }
 .chat-next[hidden] { display: none; }
+.chat-divider { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.chat-divider::before, .chat-divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .chat-next-note { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--muted); }
 /* A hint pointed to from a check of the reader's working */
 .part-focus { border-radius: 6px; box-shadow: 0 0 0 3px var(--accent-soft); background: var(--accent-soft); }
