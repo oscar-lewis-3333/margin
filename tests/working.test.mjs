@@ -1,7 +1,7 @@
 import "./setup.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanWorking, workingText, workingLines, tooLong, workingMarkdown, workingSent, mathSpans, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths, lineBounds, inMaths, afterMaths, expandSnippet, nextSlot, MAX_WORKING_LINES, MAX_WORKING_CHARS } from "../js/working.js";
+import { cleanWorking, workingText, workingLines, tooLong, workingMarkdown, workingSent, mathSpans, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths, autoStep, lineBounds, inMaths, afterMaths, expandSnippet, nextSlot, MAX_WORKING_LINES, MAX_WORKING_CHARS } from "../js/working.js";
 import { asTalk } from "../js/hintstate.js";
 import { buildRequest, readCheck } from "../js/prompt.js";
 import { notesToMarkdown } from "../js/notes.js";
@@ -150,4 +150,45 @@ test("nextSlot: after the next empty {} on the same line", () => {
   assert.equal(nextSlot("$x^{}$\nnext {}", 1), 4);
   assert.equal(nextSlot("$x$\nnext {}", 1), -1, "not on another line");
   assert.equal(nextSlot("$\\frac{a}{b}$", 1), -1);
+});
+
+test("a typed command word gets its slash; extra letters take it back, and deleting them restores it", () => {
+  const ins = (t, c, auto = null) => autoStep(t, c, auto, "insert");
+  assert.deepEqual(ins("so $pi", 6), { text: "so $\\pi", caret: 7, auto: { at: 5, word: "pi", stripped: false } });
+  assert.equal(ins("a pi", 4), null, "not in maths");
+  assert.equal(ins("$xpi", 4), null, "part of a longer word");
+  assert.equal(ins("$pi", 2), null, "caret in the middle of a word");
+  // pivot: \pi then v
+  const gave = ins("$pi", 3);
+  const taken = ins("$\\piv", 5, gave.auto);
+  assert.deepEqual(taken, { text: "$piv", caret: 4, auto: { at: 1, word: "pi", stripped: true } });
+  assert.equal(ins("$pivo", 5, taken.auto), null, "no command: left alone");
+  // deleting back to pi restores the slash
+  assert.deepEqual(autoStep("$pi", 3, taken.auto, "delete"), { text: "$\\pi", caret: 4, auto: { at: 2, word: "pi", stripped: false } });
+  assert.equal(autoStep("$pi", 3, null, "delete"), null, "a plain pi the user chose is left alone");
+});
+test("a longer command keeps its slash: \\in then t, \\lim then inf, \\sup then set", () => {
+  const ins = (t, c, auto) => autoStep(t, c, auto, "insert");
+  let r = ins("$in", 3);
+  assert.equal(r.text, "$\\in");
+  r = ins("$\\int", 5, r.auto);
+  assert.deepEqual(r, { auto: { at: 2, word: "int", stripped: false } });
+  let u = ins("$sup", 4);
+  u = ins("$\\sups", 6, u.auto);
+  assert.equal(u.text, undefined, "sups is the start of supset: keep the slash");
+  u = ins("$\\supset", 8, u.auto);
+  assert.equal(u.text, undefined);
+  assert.equal(autoStep("$min", 4, null, "insert").text, "$\\min");
+});
+test("deleting letters off a slashed word takes the slash off once it is no longer a command", () => {
+  const gave = autoStep("$sin(x)", 4, null, "insert");
+  assert.equal(gave.text, "$\\sin(x)");
+  const si = autoStep("$\\si(x)", 4, gave.auto, "delete");
+  assert.deepEqual(si, { text: "$si(x)", caret: 3, auto: { at: 1, word: "sin", stripped: true } });
+  assert.equal(autoStep("$s(x)", 2, si.auto, "delete"), null);
+  assert.equal(autoStep("$si(x)", 3, si.auto, "insert"), null, "si is no command");
+  assert.equal(autoStep("$sin(x)", 4, si.auto, "insert").text, "$\\sin(x)", "typing n again restores it");
+  // \int back to \in keeps its slash
+  const int = autoStep("$\\in", 4, { at: 2, word: "int", stripped: false }, "delete");
+  assert.deepEqual(int, { auto: { at: 2, word: "in", stripped: false } });
 });

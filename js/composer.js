@@ -13,7 +13,7 @@
 // caret, then draw the whole box again from it.
 import katex from "katex";
 import {
-  MAX_WORKING_CHARS, mathSpans, inMaths, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths,
+  MAX_WORKING_CHARS, mathSpans, inMaths, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths, autoStep,
 } from "./working.js";
 import { KEYPAD_TABS } from "./keyboard.js";
 
@@ -234,7 +234,20 @@ export function createComposer({ makeButton }) {
 
   root.addEventListener("compositionstart", () => { composing = true; });
   root.addEventListener("compositionend", () => { composing = false; later(); });
-  root.addEventListener("input", () => { if (!composing) remember(true); later(); updateState(); });
+  let auto = null; // the last word given a slash by typing it (see autoStep)
+  root.addEventListener("input", (e) => {
+    if (!composing) {
+      remember(true);
+      const kind = e.inputType === "insertText" && /^[A-Za-z]$/.test(e.data || "") ? "insert" : e.inputType === "deleteContentBackward" ? "delete" : "";
+      const r = kind ? range() : null;
+      const step = r && r[0] === r[1] ? autoStep(valueOf(), r[0], auto, kind) : null;
+      if (step) auto = step.auto;
+      // Undo gives back the word as it was typed.
+      if (step?.text !== undefined) { remember(false); draw(step.text, step.caret); remember(false); }
+    }
+    later();
+    updateState();
+  });
   root.addEventListener("focusout", () => { if (!root.contains(document.activeElement)) settle(true); });
   document.addEventListener("selectionchange", () => { if (selection()) later(); });
 

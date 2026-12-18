@@ -141,3 +141,46 @@ export function leaveMaths(t, a) {
   if (close < 0) return { text: splice(t, end, end, "$"), caret: end + 1 };
   return { text: t, caret: a + close + (t[a + close] === "$" ? 1 : 2) };
 }
+
+// Inside maths, a word that is a LaTeX command becomes that command as soon as it is typed whole:
+// pi -> \pi, cdot -> \cdot. Only a whole run of letters counts (so "xpi" is left alone).
+// A slash added this way is taken back when the word turns out to be longer ("pivot": \pi, then
+// \piv, which is no command, so piv), and put back if the extra letters are deleted again.
+const COMMANDS = new Set((
+  "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega " +
+  "Gamma Delta Theta Lambda Xi Pi Sigma Phi Psi Omega varepsilon varphi " +
+  "sin cos tan sec csc cot arcsin arccos arctan sinh cosh tanh log ln lg exp lim liminf limsup min max inf sup arg det gcd deg dim ker " +
+  "cdot times div pm mp leq geq neq approx equiv sim propto infty partial nabla " +
+  "sqrt sum prod int oint in notin subset subseteq supset supseteq cup cap emptyset setminus " +
+  "forall exists neg land lor implies iff to mapsto ldots cdots"
+).split(" "));
+const LIST = [...COMMANDS];
+const letter = (c) => /[A-Za-z]/.test(c || "");
+// After a letter was typed (kind "insert") or something deleted ("delete") with the caret at the end of
+// a word: { text, caret, auto } when the text changes, { auto } when only what is remembered does, or
+// null. auto is the last word given a slash: { at (where its letters start), word, stripped }.
+export function autoStep(t, caret, auto, kind) {
+  if (!inMaths(t, caret) || letter(t[caret])) return null;
+  let s = caret;
+  while (s > 0 && letter(t[s - 1])) s--;
+  const run = t.slice(s, caret);
+  if (!run) return null;
+  const slashed = t[s - 1] === "\\";
+  if (!slashed) {
+    // A plain word that is a command: slash it (when typed, or when the extra letters of a stripped word go).
+    if (!COMMANDS.has(run)) return null;
+    if (kind === "delete" && !(auto?.stripped && auto.word === run && auto.at === s)) return null;
+    return { text: t.slice(0, s) + "\\" + t.slice(s), caret: caret + 1, auto: { at: s + 1, word: run, stripped: false } };
+  }
+  if (!auto || auto.at !== s || auto.stripped) return null;
+  if (kind === "delete") {
+    // Letters taken off a slashed word: still a command, the slash stays; no longer one, it goes too.
+    if (COMMANDS.has(run)) return { auto: { at: s, word: run, stripped: false } };
+    if (!auto.word.startsWith(run)) return null;
+    return { text: t.slice(0, s - 1) + t.slice(s), caret: caret - 1, auto: { at: s - 1, word: auto.word, stripped: true } };
+  }
+  if (kind !== "insert") return null;
+  if (COMMANDS.has(run) || LIST.some((c) => c.startsWith(run))) return { auto: { at: s, word: run, stripped: false } };
+  if (!auto.word || run.slice(0, -1) !== auto.word) return null;
+  return { text: t.slice(0, s - 1) + t.slice(s), caret: caret - 1, auto: { at: s - 1, word: auto.word, stripped: true } };
+}
