@@ -92,7 +92,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
   // Below the box: what carries the chat on without typing (Hints: the next hint).
   const next = document.createElement("div");
   next.className = "chat-buttons chat-next";
-  el.append(log, problem, box, ...(attach ? [composer.preview, composer.bar, composer.pad, tray, picker] : []), row, ...(attach ? [attachNote] : []), next, timing, sent);
+  el.append(log, problem, ...(attach ? [composer.peek] : []), box, ...(attach ? [composer.bar, composer.pad, tray, picker] : []), row, ...(attach ? [attachNote] : []), next, timing, sent);
 
   // Any reply can be minimised, and everything after it with it, so the
   // reader can stop at the hint that was enough and work on alone. The
@@ -233,6 +233,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     el.addEventListener("focusin", refresh);
   }
   function fit() {
+    if (composer) return; // it grows with its lines
     box.style.height = "";
     if (box.value && box.scrollHeight) box.style.height = box.scrollHeight + 2 + "px";
   }

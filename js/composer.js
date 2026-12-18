@@ -1,113 +1,388 @@
-// The box for typing working under Hints: ordinary text where maths goes between dollar signs, the
-// way a reply is written ("Suppose $\pi \cdot R = c$, then ..."). It is a plain text box, so typing,
-// selecting and undo are the browser's own. Around it:
-//   - the maths you have written is typeset underneath, as you type;
-//   - typing $ opens a pair of dollar signs and puts you between them; typing $ again steps out;
+// The box for typing working under Hints: text where maths goes between dollar signs, the way a reply
+// is written ("Suppose $\pi \cdot R = c$, then ..."). A finished formula is shown typeset, in the box,
+// in place; put the caret in it (click it, or arrow into it) and it turns back into its dollar-sign
+// source to edit, with the typeset version in a strip above. Around the box:
+//   - typing $ opens a pair and puts you between them; typing $ again closes it and typesets it;
 //   - Text and Maths buttons say which you are in, and switch;
 //   - a maths keypad inserts pieces of LaTeX (a fraction, a root, Greek letters) at the caret.
+//
+// How it works: the box is one div per line. A typeset formula is a span that cannot be edited, which
+// remembers its source in data-raw. The text of the box ("value") is the lines' text with each such
+// span replaced by its source. Ordinary typing and deleting are the browser's own. Everything else
+// (a key, Enter, paste, undo, moving into a formula) works on that text: compute the new text and
+// caret, then draw the whole box again from it.
 import katex from "katex";
-import { MAX_WORKING_CHARS, parseLine, inMaths, afterMaths, expandSnippet, nextSlot, lineBounds } from "./working.js";
+import {
+  MAX_WORKING_CHARS, mathSpans, inMaths, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths,
+} from "./working.js";
 import { KEYPAD_TABS } from "./keyboard.js";
 
-// makeButton: the side panel's own. Returns { root, preview, bar, pad }: the box, the typeset maths
-// under it, the strip of buttons, and the keypad.
+const ZW = "\u200b"; // keeps a place for the caret beside a typeset formula
+const strip = (s) => s.replace(/\u200b/g, "");
+const isFormula = (n) => !!n && n.nodeType === 1 && n.classList.contains("cm");
+const openOf = (raw) => (raw.startsWith("$$") ? 2 : 1);
+
+// A formula's HTML, or null when it is not complete enough to typeset. Remembered, since the box is
+// drawn again often.
+const typeset = (() => {
+  const cache = new Map();
+  return (raw) => {
+    if (cache.has(raw)) return cache.get(raw);
+    const o = openOf(raw);
+    let html = null;
+    try { html = katex.renderToString(raw.slice(o, raw.length - o), { throwOnError: true }); } catch { /* not complete yet */ }
+    if (cache.size > 300) cache.clear();
+    cache.set(raw, html);
+    return html;
+  };
+})();
+
+// The text of some DOM: its text, and a formula span's source. Lines (in a copied selection) are
+// joined with newlines.
+function source(parent) {
+  let s = "";
+  let first = true;
+  for (const n of parent.childNodes) {
+    if (n.nodeType === 3) s += strip(n.data);
+    else if (isFormula(n)) s += n.getAttribute("data-raw");
+    else if (n.nodeName === "DIV") { if (!first) s += "\n"; s += source(n); }
+    else if (n.nodeType === 1 && n.nodeName !== "BR") s += source(n);
+    first = false;
+  }
+  return s;
+}
+
+// makeButton: the side panel's own. Returns { root, peek, bar, pad }: the box, the strip above it
+// showing the formula being edited, the strip of buttons, and the keypad.
 export function createComposer({ makeButton }) {
-  const root = document.createElement("textarea");
+  const root = document.createElement("div");
   root.className = "chat-box composer-box";
-  root.rows = 2;
-  root.maxLength = MAX_WORKING_CHARS;
+  root.contentEditable = "true";
+  root.setAttribute("role", "textbox");
+  root.setAttribute("aria-multiline", "true");
   root.dir = "auto";
 
-  // Text put in at the caret (replacing any selection) the way typing would, so Ctrl+Z still works.
-  // caret: where the caret goes, counted from where the text began.
-  function insert(text, caret = text.length) {
-    const start = root.selectionStart;
-    root.focus();
-    let done = false;
-    try { done = document.execCommand("insertText", false, text); } catch { /* falls back below */ }
-    if (!done) {
-      root.setRangeText(text, root.selectionStart, root.selectionEnd, "end");
-      root.dispatchEvent(new Event("input", { bubbles: true }));
-    }
-    root.setSelectionRange(start + caret, start + caret);
-    update();
-  }
-  const moveTo = (pos) => { root.focus(); root.setSelectionRange(pos, pos); update(); };
+  const lines = () => [...root.children];
+  const valueOf = () => lines().map(source).join("\n");
 
-  // A $ opens a pair and puts the caret between them; inside maths it steps out past the closing one
-  // (or closes, if none is there). \$ is a dollar sign. Selected text is put inside a pair.
-  function typeDollar() {
-    const t = root.value;
-    const a = root.selectionStart;
-    const b = root.selectionEnd;
-    if (a !== b) { insert("$" + t.slice(a, b) + "$"); return; }
-    if (t[a - 1] === "\\") { insert("$"); return; }
-    if (inMaths(t, a)) {
-      if (t[a] === "$") moveTo(a + 1); else insert("$");
+  // ---- the caret, as a position in the text ----
+  const selection = () => {
+    const s = typeof getSelection === "function" ? getSelection() : null;
+    return s && s.rangeCount && root.contains(s.anchorNode) ? s : null;
+  };
+  // Where a DOM position is, counted in the text.
+  function indexAt(node, offset) {
+    if (node === root) {
+      let n = 0;
+      lines().slice(0, offset).forEach((l) => { n += source(l).length + 1; });
+      return n;
+    }
+    let line = node;
+    while (line && line.parentNode !== root) line = line.parentNode;
+    if (!line) return 0;
+    let n = 0;
+    for (const l of lines()) {
+      if (l === line) break;
+      n += source(l).length + 1;
+    }
+    const r = document.createRange();
+    r.setStart(line, 0);
+    r.setEnd(node, offset);
+    const holder = document.createElement("div");
+    holder.append(r.cloneContents());
+    return n + source(holder).length;
+  }
+  function range() {
+    const s = selection();
+    if (!s) return null;
+    const r = s.getRangeAt(0);
+    return [indexAt(r.startContainer, r.startOffset), indexAt(r.endContainer, r.endOffset)];
+  }
+
+  // ---- drawing the box from its text ----
+  function formulaEl(raw, html) {
+    const el = document.createElement("span");
+    el.className = "cm";
+    el.contentEditable = "false";
+    el.setAttribute("data-raw", raw);
+    el.innerHTML = html;
+    return el;
+  }
+  // One line: closed formulas that the caret is not inside are typeset. Returns where the caret goes.
+  function drawLine(text, caret) {
+    const line = document.createElement("div");
+    line.className = "cl";
+    if (!text) { line.append(document.createElement("br")); return { line, at: caret >= 0 ? [line, 0] : null }; }
+    let at = null;
+    const addText = (str, start) => {
+      const n = document.createTextNode(str || ZW);
+      line.append(n);
+      if (!at && caret >= start && caret <= start + str.length) at = [n, str ? caret - start : 1];
+    };
+    let done = 0;
+    for (const s of mathSpans(text)) {
+      if (caret > s.start && caret < s.end) continue; // being edited: stays source
+      const html = typeset(s.raw);
+      if (!html) continue;
+      addText(text.slice(done, s.start), done);
+      line.append(formulaEl(s.raw, html));
+      done = s.end;
+    }
+    addText(text.slice(done), done);
+    return { line, at };
+  }
+  // Draws everything again, with the caret at a position in the text (-1: none).
+  function draw(text, caret = -1) {
+    let pos = 0;
+    let place = null;
+    const out = text.split("\n").map((t) => {
+      const inLine = caret >= pos && caret <= pos + t.length;
+      const d = drawLine(t, inLine ? caret - pos : -1);
+      if (inLine && !place) place = d.at;
+      pos += t.length + 1;
+      return d.line;
+    });
+    root.replaceChildren(...out);
+    if (place && caret >= 0) {
+      getSelection().collapse(place[0], place[1]);
+      (place[0].nodeType === 3 ? place[0].parentNode : place[0]).scrollIntoView?.({ block: "nearest" });
+    }
+    updateState();
+  }
+
+  // ---- history (the browser's own cannot see changes made by drawing the box again) ----
+  let past = [{ text: "", caret: 0 }];
+  let now = 0;
+  let stamp = 0;
+  let typing = false;
+  function remember(joinTyping) {
+    const text = valueOf();
+    if (text === past[now].text) return;
+    const caret = range()?.[0] ?? text.length;
+    const t = Date.now();
+    if (joinTyping && typing && now === past.length - 1 && t - stamp < 700) past[now] = { text, caret };
+    else { past = past.slice(0, now + 1); past.push({ text, caret }); now = past.length - 1; }
+    typing = !!joinTyping;
+    stamp = t;
+  }
+  function travel(step) {
+    remember(false);
+    const to = now + step;
+    if (to < 0 || to >= past.length) return;
+    now = to;
+    typing = false;
+    draw(past[now].text, past[now].caret);
+    root.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  // Replaces the whole text and puts the caret in it.
+  function change(text, caret) {
+    if (text.length > MAX_WORKING_CHARS) return;
+    remember(false);
+    draw(text, caret);
+    remember(false);
+    root.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  // Runs an edit (from working.js) on the text and the selection.
+  function edit(fn) {
+    const text = valueOf();
+    const [a, b] = range() || [text.length, text.length];
+    const done = fn(text, a, b);
+    if (done) change(done.text, done.caret);
+    return !!done;
+  }
+  const insertText = (s) => edit((t, a, b) => ({ text: t.slice(0, a) + s + t.slice(b), caret: a + s.length }));
+  // A move of the caret that is not an edit: no history entry.
+  const moveTo = (caret) => draw(valueOf(), caret);
+
+  // Typed and deleted text is the browser's own work; afterwards the box is tidied, and any formula
+  // just finished is typeset.
+  function tidy() {
+    if (!root.firstChild || [...root.childNodes].some((n) => n.nodeName !== "DIV")) {
+      draw(valueOf(), range()?.[0] ?? -1);
       return;
     }
-    insert("$$", 1);
-  }
-  // From the keypad: a piece of LaTeX. Outside maths it is put in a pair of its own, or into the
-  // maths just before the caret, so that several keys build one formula.
-  function put(snippet) {
-    const t = root.value;
-    const pos = root.selectionStart;
-    const selected = t.slice(pos, root.selectionEnd);
-    const { text, slot } = expandSnippet(snippet, selected);
-    const inside = slot < 0 ? text.length : slot;
-    if (!selected && afterMaths(t, pos)) { root.setSelectionRange(pos - 1, pos - 1); insert(text, inside); return; }
-    if (inMaths(t, pos)) { insert(text, inside); return; }
-    insert("$" + text + "$", slot < 0 ? text.length + 2 : slot + 1);
-  }
-  root.addEventListener("keydown", (e) => {
-    if (e.isComposing || e.keyCode === 229 || e.altKey) return;
-    const t = root.value;
-    const a = root.selectionStart;
-    if (e.key === "$" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); typeDollar(); }
-    // Backspace in an empty pair takes both away.
-    else if (e.key === "Backspace" && a === root.selectionEnd && t[a - 1] === "$" && t[a] === "$" && inMaths(t, a)) {
-      e.preventDefault();
-      root.setSelectionRange(a - 1, a + 1);
-      if (!document.execCommand?.("delete")) { root.setRangeText("", a - 1, a + 1, "end"); root.dispatchEvent(new Event("input", { bubbles: true })); }
-      update();
+    for (const l of lines()) {
+      l.className = "cl";
+      if (!l.firstChild) l.append(document.createElement("br"));
     }
-    // Tab inside maths goes to the next empty {} (a fraction's denominator, say).
-    else if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && a === root.selectionEnd && inMaths(t, a)) {
-      const next = nextSlot(t, a);
-      if (next >= 0) { e.preventDefault(); moveTo(next); }
+  }
+  // Whether some closed formula that the caret is not inside is still shown as source.
+  function stale(caret) {
+    let pos = 0;
+    for (const l of lines()) {
+      const t = source(l);
+      const c = caret >= pos && caret <= pos + t.length ? caret - pos : -1;
+      const ready = mathSpans(t).filter((s) => !(c > s.start && c < s.end) && typeset(s.raw)).length;
+      if (ready !== l.querySelectorAll(".cm").length) return true;
+      pos += t.length + 1;
+    }
+    return false;
+  }
+  let composing = false;
+  let frame = 0;
+  function settle(focusLeft) {
+    frame = 0;
+    if (composing) return;
+    tidy();
+    const r = range();
+    if (focusLeft) { if (stale(-1)) draw(valueOf(), -1); }
+    else if (r && r[0] === r[1] && stale(r[0])) draw(valueOf(), r[0]);
+    updateState();
+  }
+  const later = () => { if (!frame) frame = requestAnimationFrame(() => settle(false)); };
+
+  root.addEventListener("compositionstart", () => { composing = true; });
+  root.addEventListener("compositionend", () => { composing = false; later(); });
+  root.addEventListener("input", () => { if (!composing) remember(true); later(); updateState(); });
+  root.addEventListener("focusout", () => { if (!root.contains(document.activeElement)) settle(true); });
+  document.addEventListener("selectionchange", () => { if (selection()) later(); });
+
+  // A $ is typed; Enter starts a line. Handled before the browser acts, so phones' keyboards work too.
+  root.addEventListener("beforeinput", (e) => {
+    if (e.isComposing) return;
+    const type = e.inputType || "";
+    if (type === "historyUndo") { e.preventDefault(); travel(-1); }
+    else if (type === "historyRedo") { e.preventDefault(); travel(1); }
+    else if (type === "insertText" && e.data === "$") { e.preventDefault(); edit((t, a, b) => dollarEdit(t, a, b)); }
+    else if (type === "insertParagraph" || type === "insertLineBreak") { e.preventDefault(); insertText("\n"); }
+    else if (type === "insertText" || type === "insertReplacementText") {
+      const [a, b] = range() || [0, 0];
+      if (valueOf().length - (b - a) >= MAX_WORKING_CHARS) e.preventDefault();
+    } else if (type.startsWith("format") || type === "insertFromDrop") e.preventDefault();
+  });
+
+  // The formula right beside the caret (nothing but the placeholder character between), or null.
+  function beside(dir) {
+    const s = selection();
+    if (!s || !s.isCollapsed) return null;
+    const n = s.anchorNode;
+    const o = s.anchorOffset;
+    if (n.nodeType === 3) {
+      if (strip(dir < 0 ? n.data.slice(0, o) : n.data.slice(o))) return null;
+      const next = dir < 0 ? n.previousSibling : n.nextSibling;
+      return isFormula(next) ? next : null;
+    }
+    const next = n.childNodes[dir < 0 ? o - 1 : o];
+    return isFormula(next) ? next : null;
+  }
+  // A formula's start and end in the text.
+  const where = (f) => {
+    const start = indexAt(f.parentNode, [...f.parentNode.childNodes].indexOf(f));
+    return [start, start + f.getAttribute("data-raw").length];
+  };
+
+  root.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    const key = e.key?.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && key === "z") { e.preventDefault(); travel(e.shiftKey ? 1 : -1); return; }
+    if (e.ctrlKey && !e.metaKey && !e.altKey && key === "y") { e.preventDefault(); travel(1); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.shiftKey) {
+      // Beside a typeset formula, an arrow goes into it: the source shows, the caret just inside.
+      const f = beside(e.key === "ArrowLeft" ? -1 : 1);
+      if (!f) return;
+      e.preventDefault();
+      const [start, end] = where(f);
+      moveTo(e.key === "ArrowLeft" ? end - openOf(f.getAttribute("data-raw")) : start + openOf(f.getAttribute("data-raw")));
+    } else if (e.key === "Backspace" || e.key === "Delete") {
+      // A whole typeset formula goes in one press.
+      const f = beside(e.key === "Backspace" ? -1 : 1);
+      if (f) {
+        e.preventDefault();
+        const [start, end] = where(f);
+        const t = valueOf();
+        change(t.slice(0, start) + t.slice(end), start);
+        return;
+      }
+      const r = range();
+      const done = e.key === "Backspace" && r && r[0] === r[1] ? emptyPairEdit(valueOf(), r[0]) : null;
+      if (done) { e.preventDefault(); change(done.text, done.caret); }
+    } else if (e.key === "Tab" && !e.shiftKey) {
+      const r = range();
+      const done = r && r[0] === r[1] ? tabEdit(valueOf(), r[0]) : null;
+      if (done) { e.preventDefault(); moveTo(done.caret); }
     }
   });
 
-  // ---- the maths, typeset under the box ----
-  const preview = document.createElement("div");
-  preview.className = "composer-preview";
-  preview.setAttribute("aria-hidden", "true"); // the box itself holds the same text
-  preview.hidden = true;
-  let drawing = 0;
-  function drawPreview() {
-    drawing = 0;
-    const rows = root.value.split("\n").filter((l) => l.trim()).map(parseLine);
-    if (!rows.some((segments) => segments.some((s) => s.math !== undefined))) { preview.hidden = true; return; }
-    preview.hidden = false;
-    preview.replaceChildren(...rows.map((segments) => {
-      const line = document.createElement("div");
-      line.className = "composer-preview-line";
-      for (const s of segments) {
-        const part = document.createElement("span");
-        if (s.math === undefined) { part.textContent = s.text; line.append(part); continue; }
-        try {
-          katex.render(s.math, part, { throwOnError: true });
-        } catch {
-          // Half written, say \frac{1}{: left as it is, quietly, until it can be set.
-          part.className = "composer-wait";
-          part.textContent = s.math;
-          part.title = "Not complete yet";
-        }
-        line.append(part);
-      }
-      return line;
-    }));
+  // Clicking a typeset formula opens it for editing, with the caret at its end.
+  root.addEventListener("mousedown", (e) => {
+    const f = e.target?.closest?.(".cm");
+    if (!f || !root.contains(f)) return;
+    e.preventDefault();
+    root.focus();
+    moveTo(where(f)[1] - openOf(f.getAttribute("data-raw")));
+  });
+
+  // Copying a selection that holds typeset maths gives its dollar-sign source.
+  function selectedText() {
+    const s = selection();
+    if (!s || s.isCollapsed) return "";
+    const holder = document.createElement("div");
+    holder.append(s.getRangeAt(0).cloneContents());
+    return source(holder);
+  }
+  root.addEventListener("copy", (e) => {
+    const t = selectedText();
+    if (!t) return;
+    e.preventDefault();
+    e.clipboardData.setData("text/plain", t);
+  });
+  root.addEventListener("cut", (e) => {
+    const t = selectedText();
+    if (!t) return;
+    e.preventDefault();
+    e.clipboardData.setData("text/plain", t);
+    insertText("");
+  });
+  // Pasted text goes in as plain text. A pasted picture is left for the chat to take.
+  root.addEventListener("paste", (e) => {
+    const data = e.clipboardData;
+    if (!data || [...(data.files || [])].some((f) => f.type.startsWith("image/"))) return;
+    e.preventDefault();
+    const text = data.getData("text/plain").replace(/\r\n?/g, "\n");
+    if (text) insertText(text);
+  });
+
+  // The box acts like a text box to the code around it.
+  Object.defineProperties(root, {
+    value: {
+      get: valueOf,
+      set(v) {
+        draw(String(v ?? ""), -1);
+        past = [{ text: valueOf(), caret: 0 }];
+        now = 0;
+        typing = false;
+      },
+    },
+    placeholder: {
+      get() { return root.getAttribute("data-placeholder") || ""; },
+      set(v) { root.setAttribute("data-placeholder", v); },
+    },
+  });
+
+  // ---- the strip above the box: the formula being edited, typeset ----
+  const peek = document.createElement("div");
+  peek.className = "composer-peek";
+  peek.setAttribute("aria-hidden", "true"); // the box itself holds the same text
+  peek.hidden = true;
+  let shown = "";
+  function drawPeek(r) {
+    let raw = "";
+    if (r && r[0] === r[1]) {
+      const t = valueOf();
+      const start = t.lastIndexOf("\n", r[0] - 1) + 1;
+      const end = t.indexOf("\n", start);
+      const c = r[0] - start;
+      raw = mathSpans(t.slice(start, end < 0 ? t.length : end)).find((s) => c > s.start && c < s.end)?.raw || "";
+    }
+    if (!raw) { peek.hidden = true; shown = ""; return; }
+    peek.hidden = false;
+    if (raw === shown) return;
+    shown = raw;
+    const html = typeset(raw);
+    if (html) { peek.className = "composer-peek"; peek.innerHTML = html; peek.title = ""; }
+    else { peek.className = "composer-peek wait"; peek.title = "Not complete yet"; } // keeps the last good one
   }
 
   // ---- the strip under the box: which kind of typing this is, and the keypad ----
@@ -117,20 +392,16 @@ export function createComposer({ makeButton }) {
   modes.className = "composer-modes";
   modes.setAttribute("role", "group");
   modes.setAttribute("aria-label", "What you are typing");
-  const textButton = makeButton("Text", () => {
-    const t = root.value;
-    const a = root.selectionStart;
-    if (!inMaths(t, a)) { root.focus(); return; }
-    const [, end] = lineBounds(t, a);
-    const close = t.slice(a, end).search(/(^|[^\\])\$/);
-    if (close >= 0) moveTo(a + close + (t[a + close] === "$" ? 1 : 2));
-    else { moveTo(end); insert("$"); }
+  const textButton = makeButton("Text", () => { root.focus(); edit((t, a) => leaveMaths(t, a)); });
+  const mathButton = makeButton("Maths", () => {
+    root.focus();
+    const r = range();
+    if (!r || !inMaths(valueOf(), r[0])) edit((t, a, b) => dollarEdit(t, a, b));
   });
-  const mathButton = makeButton("Maths", () => { if (!inMaths(root.value, root.selectionStart)) typeDollar(); else root.focus(); });
   const padButton = makeButton("Maths keypad", () => {
     pad.hidden = !pad.hidden;
     if (!pad.hidden && !pad.firstChild) buildPad();
-    update();
+    updateState();
   });
   padButton.title = "Buttons for maths: numbers, functions, sets and logic, Greek letters";
   for (const b of [textButton, mathButton, padButton]) b.addEventListener("pointerdown", (e) => e.preventDefault()); // keep the caret where it is
@@ -175,22 +446,24 @@ export function createComposer({ makeButton }) {
     b.setAttribute("aria-label", b.title);
     katex.render(snippet.replace(/#[?0@]/g, "\\square"), b, { throwOnError: false });
     b.addEventListener("pointerdown", (e) => e.preventDefault()); // the caret stays in the box
-    b.addEventListener("click", () => put(snippet));
+    b.addEventListener("click", () => { root.focus(); edit((t, a, z) => keyEdit(t, a, z, snippet)); });
     return b;
   }
 
-  function update() {
-    if (!drawing) drawing = requestAnimationFrame(drawPreview);
-    const maths = inMaths(root.value, root.selectionStart);
+  function updateState() {
+    const r = range();
+    const text = valueOf();
+    const maths = !!r && inMaths(text, r[0]);
+    root.toggleAttribute("data-empty", text === "");
     textButton.classList.toggle("on", !maths);
     mathButton.classList.toggle("on", maths);
     textButton.setAttribute("aria-pressed", String(!maths));
     mathButton.setAttribute("aria-pressed", String(maths));
     padButton.setAttribute("aria-pressed", String(!pad.hidden));
     padButton.classList.toggle("on", !pad.hidden);
+    drawPeek(r);
   }
-  for (const event of ["input", "keyup", "click", "focus"]) root.addEventListener(event, update);
-  document.addEventListener("selectionchange", () => { if (document.activeElement === root) update(); });
-  update();
-  return { root, preview, bar, pad };
+  root.append(drawLine("", -1).line);
+  root.setAttribute("data-empty", "");
+  return { root, peek, bar, pad };
 }

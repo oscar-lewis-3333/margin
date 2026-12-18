@@ -993,11 +993,16 @@ dialog h2 + .settings-section { margin-top: 4px; padding-top: 0; border-top: 0; 
 #settingsForm .version { margin-top: 10px; }
 #answerLanguage { font: inherit; font-size: 14px; } /* a language name, not a key */
 
-/* The box under Hints (composer.js): a plain text box, the maths in it typeset underneath, and a keypad. */
-.composer-preview { margin-top: 6px; padding: 6px 9px; font-size: 15px; line-height: 1.6; color: var(--ink); background: var(--panel-2, transparent); border-left: 3px solid var(--line-strong); border-radius: 2px; overflow-wrap: anywhere; }
-.composer-preview[hidden] { display: none; }
-.composer-preview-line { min-height: 1.6em; }
-.composer-wait { color: var(--muted); font-family: ui-monospace, monospace; font-size: 13px; }
+/* The box under Hints (composer.js): maths typeset in the text, a strip showing the formula being edited, and a keypad. */
+.composer-box { position: relative; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+.composer-box .cl { min-height: 20px; }
+.composer-box[data-empty]::before { content: attr(data-placeholder); position: absolute; left: 9px; top: 6px; right: 9px; color: var(--muted); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer-box .cm { cursor: pointer; border-radius: 3px; padding: 0 1px; }
+.composer-box .cm:hover { background: var(--hover, rgba(128, 128, 128, 0.15)); }
+.composer-box .katex { font-size: 1.05em; }
+.composer-peek { margin-bottom: 4px; padding: 4px 9px; font-size: 16px; color: var(--ink); border-left: 3px solid var(--accent); overflow-x: auto; }
+.composer-peek[hidden] { display: none; }
+.composer-peek.wait { opacity: 0.45; }
 .composer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 .composer-modes { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; }
 .composer-modes .btn { border: 0; border-radius: 0; background: transparent; box-shadow: none; }

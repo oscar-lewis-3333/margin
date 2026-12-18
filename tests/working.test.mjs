@@ -1,7 +1,7 @@
 import "./setup.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanWorking, workingText, workingLines, tooLong, workingMarkdown, workingSent, parseLine, lineBounds, inMaths, afterMaths, expandSnippet, nextSlot, MAX_WORKING_LINES, MAX_WORKING_CHARS } from "../js/working.js";
+import { cleanWorking, workingText, workingLines, tooLong, workingMarkdown, workingSent, mathSpans, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths, lineBounds, inMaths, afterMaths, expandSnippet, nextSlot, MAX_WORKING_LINES, MAX_WORKING_CHARS } from "../js/working.js";
 import { asTalk } from "../js/hintstate.js";
 import { buildRequest, readCheck } from "../js/prompt.js";
 import { notesToMarkdown } from "../js/notes.js";
@@ -82,17 +82,39 @@ test("an exported note shows what a typed check was given and the working", () =
   assert.match(md, /Suppose \$x=4\$/);
 });
 
-test("a line is text with maths between dollar signs: parsed into pieces", () => {
-  assert.deepEqual(parseLine("Suppose $\\pi \\cdot R = c$, then $x$ holds."), [{ text: "Suppose " }, { math: "\\pi \\cdot R = c" }, { text: ", then " }, { math: "x" }, { text: " holds." }]);
-  assert.deepEqual(parseLine("plain words only"), [{ text: "plain words only" }]);
-  assert.deepEqual(parseLine(""), []);
+test("mathSpans finds the closed pairs in a line, with where they lie", () => {
+  const t = "Suppose $\\pi \\cdot R = c$, then $x$ holds.";
+  assert.deepEqual(mathSpans(t).map((s) => s.raw), ["$\\pi \\cdot R = c$", "$x$"]);
+  assert.ok(mathSpans(t).every((s) => t.slice(s.start, s.end) === s.raw));
+  assert.deepEqual(mathSpans("plain words only"), []);
+  assert.deepEqual(mathSpans(""), []);
 });
 test("a literal dollar sign is written \\$, an unmatched one stays text, and $$..$$ is maths too", () => {
-  assert.deepEqual(parseLine("It costs \\$5 and $x$"), [{ text: "It costs $5 and " }, { math: "x" }]);
-  assert.deepEqual(parseLine("only one $ here"), [{ text: "only one $ here" }]);
-  assert.deepEqual(parseLine("$$a+b$$"), [{ math: "a+b" }]);
-  assert.deepEqual(parseLine("$$"), [{ text: "$$" }]);
-  assert.deepEqual(parseLine("$a \\$ b$"), [{ math: "a \\$ b" }]);
+  assert.deepEqual(mathSpans("It costs \\$5 and $x$").map((s) => s.raw), ["$x$"]);
+  assert.deepEqual(mathSpans("only one $ here"), []);
+  assert.deepEqual(mathSpans("$$a+b$$").map((s) => s.raw), ["$$a+b$$"]);
+  assert.deepEqual(mathSpans("$$"), []);
+  assert.deepEqual(mathSpans("$a \\$ b$").map((s) => s.raw), ["$a \\$ b$"]);
+  assert.deepEqual(mathSpans("$ $ and $x$").map((s) => s.raw), ["$x$"], "an empty pair is not a formula");
+});
+test("typing $ opens a pair, steps over the closing one, wraps a selection, and respects \\$", () => {
+  assert.deepEqual(dollarEdit("ab", 2), { text: "ab$$", caret: 3 });
+  assert.deepEqual(dollarEdit("a$x$", 3), { text: "a$x$", caret: 4 });
+  assert.deepEqual(dollarEdit("a$x", 3), { text: "a$x$", caret: 4 });
+  assert.deepEqual(dollarEdit("a x b", 2, 3), { text: "a $x$ b", caret: 5 });
+  assert.deepEqual(dollarEdit("cost \\", 6), { text: "cost \\$", caret: 7 });
+});
+test("keypad keys build one formula, backspace removes an empty pair, Tab and Text move on", () => {
+  assert.deepEqual(keyEdit("so ", 3, 3, "\\frac{#?}{}"), { text: "so $\\frac{}{}$", caret: 10 });
+  assert.deepEqual(keyEdit("$x$", 3, 3, "+1"), { text: "$x+1$", caret: 4 });
+  assert.deepEqual(keyEdit("$x", 2, 2, "+1"), { text: "$x+1", caret: 4 });
+  assert.deepEqual(emptyPairEdit("a$$b", 2), { text: "ab", caret: 1 });
+  assert.equal(emptyPairEdit("a$x$", 3), null);
+  assert.deepEqual(tabEdit("$\\frac{}{}$", 7), { text: "$\\frac{}{}$", caret: 9 });
+  assert.equal(tabEdit("plain {}", 2), null);
+  assert.deepEqual(leaveMaths("$x$ then", 2), { text: "$x$ then", caret: 3 });
+  assert.deepEqual(leaveMaths("$x", 2), { text: "$x$", caret: 3 });
+  assert.equal(leaveMaths("text", 2), null);
 });
 test("lineBounds finds the line a position is on", () => {
   assert.deepEqual(lineBounds("ab\ncde\nf", 0), [0, 2]);

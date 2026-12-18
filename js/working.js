@@ -33,39 +33,32 @@ export function workingSent(check) {
 }
 
 // ---- a line of working is ordinary text with maths between dollar signs ----
-// "Suppose $\pi \cdot R = c$, then ..." <-> [{ text: "Suppose " }, { math: "\pi \cdot R = c" }, { text: ", then ..." }].
-// A literal dollar sign in the text is written \$. An unmatched $ is left as text.
-export function parseLine(source) {
-  const s = String(source ?? "");
-  const segments = [];
-  let text = "";
-  const flush = () => { if (text) segments.push({ text }); text = ""; };
+// "Suppose $\pi \cdot R = c$, then ..." The closed pairs in a piece of text, with where each lies:
+// [{ start, end, raw }] where text.slice(start, end) === raw is "$...$" or "$$...$$". An escaped \$ is
+// a dollar sign, an unmatched $ is text, and an empty pair is left alone.
+export function mathSpans(text) {
+  const s = String(text ?? "");
+  const out = [];
   let i = 0;
   while (i < s.length) {
-    const c = s[i];
-    if (c === "\\" && s[i + 1] === "$") { text += "$"; i += 2; continue; }
-    if (c === "$") {
-      const display = s[i + 1] === "$";
-      const open = display ? 2 : 1;
+    if (s[i] === "\\") { i += 2; continue; }
+    if (s[i] === "$") {
+      const open = s[i + 1] === "$" ? 2 : 1;
       let j = i + open;
       let close = -1;
       while (j < s.length) {
         if (s[j] === "\\") { j += 2; continue; }
-        if (display ? s[j] === "$" && s[j + 1] === "$" : s[j] === "$") { close = j; break; }
+        if (open === 2 ? s[j] === "$" && s[j + 1] === "$" : s[j] === "$") { close = j; break; }
         j++;
       }
-      if (close >= 0) {
-        const math = s.slice(i + open, close);
-        if (math.trim()) { flush(); segments.push({ math: math.trim() }); }
-        i = close + open;
-        continue;
-      }
+      if (close < 0) { i += open; continue; } // no closing pair: the dollar signs are text
+      if (s.slice(i + open, close).trim()) out.push({ start: i, end: close + open, raw: s.slice(i, close + open) });
+      i = close + open;
+      continue;
     }
-    text += c;
     i++;
   }
-  flush();
-  return segments;
+  return out;
 }
 
 // ---- editing helpers for the box (composer.js): all on the text and a caret position ----
@@ -106,4 +99,45 @@ export function nextSlot(text, from) {
   const [, end] = lineBounds(text, from);
   const i = text.indexOf("{}", from);
   return i >= 0 && i < end ? i + 1 : -1;
+}
+
+// ---- edits on the box's text (composer.js): each takes the whole text and the selection a..b and
+// returns { text, caret } ----
+const splice = (t, a, b, s) => t.slice(0, a) + s + t.slice(b);
+// A $ typed: selected text goes inside a pair; \$ is a dollar sign; inside maths it steps over the
+// closing $ (or adds one); elsewhere it opens a pair with the caret between.
+export function dollarEdit(t, a, b = a) {
+  if (a !== b) return { text: t.slice(0, a) + "$" + t.slice(a, b) + "$" + t.slice(b), caret: b + 2 };
+  if (t[a - 1] === "\\") return { text: splice(t, a, a, "$"), caret: a + 1 };
+  if (inMaths(t, a)) return t[a] === "$" ? { text: t, caret: a + 1 } : { text: splice(t, a, a, "$"), caret: a + 1 };
+  return { text: splice(t, a, a, "$$"), caret: a + 1 };
+}
+// A key from the maths keypad. Outside maths it goes in a pair of its own; just after a finished
+// formula it goes inside that one, so that several keys build one formula.
+export function keyEdit(t, a, b, snippet) {
+  const selected = t.slice(a, b);
+  const { text, slot } = expandSnippet(snippet, selected);
+  const inside = slot < 0 ? text.length : slot;
+  if (!selected && afterMaths(t, a)) return { text: splice(t, a - 1, a - 1, text), caret: a - 1 + inside };
+  if (inMaths(t, a)) return { text: splice(t, a, b, text), caret: a + inside };
+  return { text: splice(t, a, b, "$" + text + "$"), caret: a + (slot < 0 ? text.length + 2 : slot + 1) };
+}
+// Backspace between an empty pair takes both away.
+export function emptyPairEdit(t, a) {
+  if (t[a - 1] === "$" && t[a] === "$" && inMaths(t, a)) return { text: splice(t, a - 1, a + 1, ""), caret: a - 1 };
+  return null;
+}
+// Tab inside maths: on to the next empty {}.
+export function tabEdit(t, a) {
+  if (!inMaths(t, a)) return null;
+  const next = nextSlot(t, a);
+  return next >= 0 ? { text: t, caret: next } : null;
+}
+// The Text button: out of the maths the caret is in, past its closing $ (added if missing).
+export function leaveMaths(t, a) {
+  if (!inMaths(t, a)) return null;
+  const [, end] = lineBounds(t, a);
+  const close = t.slice(a, end).search(/(^|[^\\])\$/);
+  if (close < 0) return { text: splice(t, end, end, "$"), caret: end + 1 };
+  return { text: t, caret: a + close + (t[a + close] === "$" ? 1 : 2) };
 }
