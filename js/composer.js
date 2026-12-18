@@ -13,7 +13,7 @@
 // caret, then draw the whole box again from it.
 import katex from "katex";
 import {
-  MAX_WORKING_CHARS, mathSpans, inMaths, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths, autoStep,
+  MAX_WORKING_CHARS, mathSpans, inMaths, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths, autoStep, renderPlan,
 } from "./working.js";
 import { KEYPAD_TABS } from "./keyboard.js";
 
@@ -22,20 +22,20 @@ const strip = (s) => s.replace(/\u200b/g, "");
 const isFormula = (n) => !!n && n.nodeType === 1 && n.classList.contains("cm");
 const openOf = (raw) => (raw.startsWith("$$") ? 2 : 1);
 
-// A formula's HTML, or null when it is not complete enough to typeset. Remembered, since the box is
-// drawn again often.
+// The HTML of some maths source, or null when it is not complete enough to typeset. Remembered, since
+// the box is drawn again often.
 const typeset = (() => {
   const cache = new Map();
-  return (raw) => {
-    if (cache.has(raw)) return cache.get(raw);
-    const o = openOf(raw);
+  return (math) => {
+    if (cache.has(math)) return cache.get(math);
     let html = null;
-    try { html = katex.renderToString(raw.slice(o, raw.length - o), { throwOnError: true }); } catch { /* not complete yet */ }
+    try { html = katex.renderToString(math, { throwOnError: true }); } catch { /* not complete yet */ }
     if (cache.size > 300) cache.clear();
-    cache.set(raw, html);
+    cache.set(math, html);
     return html;
   };
 })();
+const typesets = (math) => !!typeset(math);
 
 // The text of some DOM: its text, and a formula span's source. Lines (in a copied selection) are
 // joined with newlines.
@@ -100,9 +100,11 @@ export function createComposer({ makeButton }) {
   }
 
   // ---- drawing the box from its text ----
-  function formulaEl(raw, html) {
+  function formulaEl(raw, html, partial, close) {
     const el = document.createElement("span");
     el.className = "cm";
+    if (partial) el.setAttribute("data-partial", "1");
+    if (close) { el.setAttribute("data-close", "1"); el.title = "The maths is still open: type $ or press → to finish it"; }
     el.contentEditable = "false";
     el.setAttribute("data-raw", raw);
     el.innerHTML = html;
@@ -120,13 +122,10 @@ export function createComposer({ makeButton }) {
       if (!at && caret >= start && caret <= start + str.length) at = [n, str ? caret - start : 1];
     };
     let done = 0;
-    for (const s of mathSpans(text)) {
-      if (caret > s.start && caret < s.end) continue; // being edited: stays source
-      const html = typeset(s.raw);
-      if (!html) continue;
-      addText(text.slice(done, s.start), done);
-      line.append(formulaEl(s.raw, html));
-      done = s.end;
+    for (const p of renderPlan(text, caret, typesets)) {
+      addText(text.slice(done, p.start), done);
+      line.append(formulaEl(p.raw, p.close ? "" : typeset(p.math), p.partial, p.close));
+      done = p.end;
     }
     addText(text.slice(done), done);
     return { line, at };
@@ -213,8 +212,8 @@ export function createComposer({ makeButton }) {
     for (const l of lines()) {
       const t = source(l);
       const c = caret >= pos && caret <= pos + t.length ? caret - pos : -1;
-      const ready = mathSpans(t).filter((s) => !(c > s.start && c < s.end) && typeset(s.raw)).length;
-      if (ready !== l.querySelectorAll(".cm").length) return true;
+      const want = renderPlan(t, c, typesets).map((p) => p.raw).join("\u0000");
+      if (want !== [...l.querySelectorAll(".cm")].map((f) => f.getAttribute("data-raw")).join("\u0000")) return true;
       pos += t.length + 1;
     }
     return false;
@@ -279,6 +278,9 @@ export function createComposer({ makeButton }) {
     const next = n.childNodes[dir < 0 ? o - 1 : o];
     return isFormula(next) ? next : null;
   }
+  // Where the caret goes to be just inside the end of a formula: before its closing $, or, for the typeset
+  // start of one still being typed, before its last character.
+  const inside = (f, end) => (f.hasAttribute("data-partial") ? end - 1 : end - openOf(f.getAttribute("data-raw")));
   // A formula's start and end in the text.
   const where = (f) => {
     const start = indexAt(f.parentNode, [...f.parentNode.childNodes].indexOf(f));
@@ -297,15 +299,21 @@ export function createComposer({ makeButton }) {
       if (!f) return;
       e.preventDefault();
       const [start, end] = where(f);
-      moveTo(e.key === "ArrowLeft" ? end - openOf(f.getAttribute("data-raw")) : start + openOf(f.getAttribute("data-raw")));
+      if (f.hasAttribute("data-close")) { moveTo(e.key === "ArrowRight" ? end : start); return; } // over the closing $ and out
+      moveTo(e.key === "ArrowLeft" ? inside(f, end) : start + openOf(f.getAttribute("data-raw")));
     } else if (e.key === "Backspace" || e.key === "Delete") {
       // A whole typeset formula goes in one press.
       const f = beside(e.key === "Backspace" ? -1 : 1);
+      if (f?.hasAttribute("data-close")) { e.preventDefault(); return; } // the closing $ stays
       if (f) {
         e.preventDefault();
         const [start, end] = where(f);
         const t = valueOf();
-        change(t.slice(0, start) + t.slice(end), start);
+        // The typeset start of a formula being typed: one character goes, not the lot.
+        if (f.hasAttribute("data-partial")) {
+          if (e.key === "Backspace") change(t.slice(0, end - 1) + t.slice(end), end - 1);
+          else moveTo(start + openOf(f.getAttribute("data-raw")));
+        } else change(t.slice(0, start) + t.slice(end), start);
         return;
       }
       const r = range();
@@ -324,7 +332,7 @@ export function createComposer({ makeButton }) {
     if (!f || !root.contains(f)) return;
     e.preventDefault();
     root.focus();
-    moveTo(where(f)[1] - openOf(f.getAttribute("data-raw")));
+    moveTo(inside(f, where(f)[1]));
   });
 
   // Copying a selection that holds typeset maths gives its dollar-sign source.
@@ -393,7 +401,7 @@ export function createComposer({ makeButton }) {
     peek.hidden = false;
     if (raw === shown) return;
     shown = raw;
-    const html = typeset(raw);
+    const html = typeset(raw.slice(openOf(raw), raw.length - openOf(raw)));
     if (html) { peek.className = "composer-peek"; peek.innerHTML = html; peek.title = ""; }
     else { peek.className = "composer-peek wait"; peek.title = "Not complete yet"; } // keeps the last good one
   }

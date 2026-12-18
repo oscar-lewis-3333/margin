@@ -184,3 +184,48 @@ export function autoStep(t, caret, auto, kind) {
   if (!auto.word || run.slice(0, -1) !== auto.word) return null;
   return { text: t.slice(0, s - 1) + t.slice(s), caret: caret - 1, auto: { at: s - 1, word: auto.word, stripped: true } };
 }
+
+// ---- what of a line to show typeset (composer.js) ----
+// Inside a formula being typed, the finished pieces before the caret are shown typeset and only the
+// piece being typed stays source. A piece is finished after a space, one of + - = < > , or a bracket
+// that closes. content: the formula's source; caret: where the caret is in it; ok(source): whether it
+// can be typeset. Returns where the typeset part ends (0 for none).
+export function headEnd(content, caret, ok) {
+  const cuts = [];
+  let depth = 0;
+  for (let i = 0; i < caret; i++) {
+    const c = content[i];
+    if (c === "\\") { i++; continue; }
+    if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) { depth = Math.max(0, depth - 1); if (!depth) cuts.push(i + 1); }
+    else if (!depth && (c === " " || "+-=<>,".includes(c))) cuts.push(i + 1);
+  }
+  // A command that cannot grow into another (\pi, \theta, not \sin, which may become \sinh) is finished.
+  const word = /\\([A-Za-z]+)$/.exec(content.slice(0, caret));
+  if (word && !letter(content[caret]) && COMMANDS.has(word[1]) && !LIST.some((c) => c !== word[1] && c.startsWith(word[1]))) cuts.push(caret);
+  for (let k = cuts.length - 1; k >= 0; k--) {
+    const head = content.slice(0, cuts[k]);
+    if (head.trim() && ok(head)) return cuts[k];
+  }
+  return 0;
+}
+// The pieces of a line to show typeset: [{ start, end, raw, math, partial }]. A closed formula the caret
+// is outside of is shown whole; one it is inside, as far as its finished pieces go (partial: the span
+// holds the opening $ and the finished pieces, and the rest stays text).
+export function renderPlan(text, caret, ok) {
+  const out = [];
+  for (const s of mathSpans(text)) {
+    const open = text.startsWith("$$", s.start) ? 2 : 1;
+    const inner = text.slice(s.start + open, s.end - open);
+    if (!(caret > s.start && caret < s.end)) {
+      if (ok(inner)) out.push({ start: s.start, end: s.end, raw: s.raw, math: inner, partial: false });
+      continue;
+    }
+    const h = headEnd(inner, Math.min(Math.max(caret - s.start - open, 0), inner.length), ok);
+    if (h <= 0) continue;
+    out.push({ start: s.start, end: s.start + open + h, raw: text.slice(s.start, s.start + open + h), math: inner.slice(0, h), partial: true });
+    // Once typeset pieces start, the closing $ is shown as a marker, not as a stray $ of text.
+    out.push({ start: s.end - open, end: s.end, raw: text.slice(s.end - open, s.end), math: "", partial: false, close: true });
+  }
+  return out;
+}

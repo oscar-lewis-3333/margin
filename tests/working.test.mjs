@@ -1,7 +1,7 @@
 import "./setup.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanWorking, workingText, workingLines, tooLong, workingMarkdown, workingSent, mathSpans, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths, autoStep, lineBounds, inMaths, afterMaths, expandSnippet, nextSlot, MAX_WORKING_LINES, MAX_WORKING_CHARS } from "../js/working.js";
+import { cleanWorking, workingText, workingLines, tooLong, workingMarkdown, workingSent, mathSpans, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths, autoStep, headEnd, renderPlan, lineBounds, inMaths, afterMaths, expandSnippet, nextSlot, MAX_WORKING_LINES, MAX_WORKING_CHARS } from "../js/working.js";
 import { asTalk } from "../js/hintstate.js";
 import { buildRequest, readCheck } from "../js/prompt.js";
 import { notesToMarkdown } from "../js/notes.js";
@@ -191,4 +191,36 @@ test("deleting letters off a slashed word takes the slash off once it is no long
   // \int back to \in keeps its slash
   const int = autoStep("$\\in", 4, { at: 2, word: "int", stripped: false }, "delete");
   assert.deepEqual(int, { auto: { at: 2, word: "in", stripped: false } });
+});
+
+test("while a formula is typed, its finished pieces are shown typeset and the piece being typed is not", () => {
+  const ok = (m) => !/[{(]$/.test(m) && (m.match(/[{(]/g) || []).length === (m.match(/[})]/g) || []).length;
+  assert.equal(headEnd("\\pi \\sin(\\theta", 14, ok), 4, "after the space");
+  assert.equal(headEnd("\\pi \\sin(\\theta)", 16, ok), 16, "a closed bracket finishes the piece");
+  assert.equal(headEnd("xy", 2, ok), 0, "nothing finished yet");
+  assert.equal(headEnd("x = 4", 3, ok), 3, "after =");
+  assert.equal(headEnd("\\sin(a b", 9, ok), 0, "a space inside brackets does not finish a piece");
+  assert.equal(headEnd("a b", 3, () => false), 0, "what cannot be typeset is not shown");
+  const t = "so $\\pi \\sin(\\theta)$ ok";
+  const plan = renderPlan(t, 18, ok);
+  assert.deepEqual(plan.map((p) => [p.raw, p.math, p.partial]), [["$\\pi ", "\\pi ", true], ["$", "", false]]);
+  assert.equal(t.slice(plan[0].end), "\\sin(\\theta)$ ok");
+  assert.deepEqual(renderPlan(t, 25, ok).map((p) => [p.raw, p.partial]), [["$\\pi \\sin(\\theta)$", false]], "caret outside: all of it");
+  assert.deepEqual(renderPlan("$\\pi $", 2, ok), [], "caret right after the opening dollar: nothing finished before it");
+});
+test("once pieces of a formula being typed are typeset, its closing $ is a marker, not stray text", () => {
+  const ok = () => true;
+  const plan = renderPlan("$a b)$", 5, ok);
+  assert.deepEqual(plan.map((p) => [p.raw, !!p.close]), [["$a b)", false], ["$", true]]);
+  assert.equal(plan[0].end, plan[1].start);
+  assert.deepEqual(renderPlan("$a b c$", 5, ok).map((p) => [p.raw, !!p.close]), [["$a b ", false], ["$", true]], "also with text still to type");
+});
+test("a command that cannot grow is typeset at once: \\pi yes, \\sin and \\in not yet", () => {
+  const ok = () => true;
+  assert.equal(headEnd("\\pi", 3, ok), 3);
+  assert.equal(headEnd("x \\theta", 8, ok), 8);
+  assert.equal(headEnd("\\sin", 4, ok), 0, "may become \\sinh");
+  assert.equal(headEnd("\\in", 3, ok), 0, "may become \\int");
+  assert.equal(headEnd("\\pi", 2, ok), 0, "caret in the middle");
+  assert.equal(headEnd("x \\pi", 5, () => false), 0, "nothing that cannot be typeset");
 });

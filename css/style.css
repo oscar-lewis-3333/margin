@@ -999,6 +999,7 @@ dialog h2 + .settings-section { margin-top: 4px; padding-top: 0; border-top: 0; 
 .composer-box[data-empty]::before { content: attr(data-placeholder); position: absolute; left: 9px; top: 6px; right: 9px; color: var(--muted); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer-box .cm { cursor: pointer; border-radius: 3px; padding: 0 1px; }
 .composer-box .cm:hover { background: var(--hover, rgba(128, 128, 128, 0.15)); }
+.composer-box .cm[data-close] { display: inline-block; width: 3px; height: 1.1em; margin: 0 1px; vertical-align: text-bottom; background: var(--accent); opacity: 0.55; border-radius: 2px; }
 .composer-box .katex { font-size: 1.05em; }
 .composer-peek { margin-bottom: 4px; padding: 4px 9px; font-size: 16px; color: var(--ink); border-left: 3px solid var(--accent); overflow-x: auto; }
 .composer-peek[hidden] { display: none; }
