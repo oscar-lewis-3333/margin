@@ -50,7 +50,7 @@ async function keyReport(key, signal) {
 // account has never bought credit.
 const canPay = (report) => report.is_free_tier !== true && !(typeof report.limit === "number" && !(report.limit_remaining > 0));
 
-async function classify(status, error, res, key, signal) {
+export async function classify(status, error, res, key, signal) {
   const detail = detailOf(status, error);
   const message = error?.message || "";
   if (status === 401) return new ProviderError("key", detail);

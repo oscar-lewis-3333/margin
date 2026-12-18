@@ -30,7 +30,7 @@ const DEEP = DEEP_MODELS[0];
 
 const NO_CREDIT = /credit_balance_exhausted|insufficient_quota|spend_limit_exceeded|usage_limit_exceeded|billing/;
 
-function classify(status, error) {
+export function classify(status, error) {
   const detail = detailOf(status, error);
   const code = `${error?.code || ""} ${error?.type || ""}`;
   if (status === 401) return new ProviderError("key", detail);

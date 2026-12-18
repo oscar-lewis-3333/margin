@@ -35,7 +35,7 @@ const DEEP = DEEP_MODELS[0];
 // Anthropic only caches a beginning of at least 512 tokens on these models.
 const MIN_CACHE_CHARS = 2500;
 
-function classify(status, error) {
+export function classify(status, error) {
   const type = error?.type || "";
   const message = error?.message || "";
   const detail = `${status} ${type}: ${message || "no message"}`;

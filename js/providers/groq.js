@@ -31,7 +31,7 @@ const DEEP = DEEP_MODELS[0];
 // only 2 fit in 8,000 tokens a minute beside the instruction and the answer.
 const READS = { pictures: 2, bytes: 3.5e6, chars: 3000, textChars: 9000 };
 
-function classify(status, error, res) {
+export function classify(status, error, res) {
   const detail = detailOf(status, error);
   const message = error?.message || "";
   if (status === 401) return new ProviderError("key", detail);

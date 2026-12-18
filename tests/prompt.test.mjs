@@ -1,0 +1,264 @@
+import "./setup.mjs";
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, kindLang, kindLabel, codeLabel, HINT_RUNGS,
+  buildRequest, readCheck, readFork, stripRung, splitTitle, cleanName, chatTurns, chatBudget,
+  asksForHint, asksForSolution, nameRequest, readingRequest,
+} from "../js/prompt.js";
+
+// ---- kinds ----
+test("every code language is its own kind, and python keeps its old id", () => {
+  assert.equal(codeKind("python"), "python");
+  assert.equal(codeKind("julia"), "code-julia");
+  for (const l of CODE_LANGUAGES) assert.equal(kindLang(codeKind(l.id)), l.id);
+  assert.equal(kindLang("intuition"), null);
+  assert.equal(kindLang("code-cobol"), null);
+  assert.equal(kindLang(undefined), null);
+  assert.equal(new Set(ALL_KINDS.map((k) => k.id)).size, ALL_KINDS.length, "kind ids are unique");
+  assert.equal(codeLabel("wolfram"), "Test it in Mathematica");
+  assert.equal(kindLabel("hints"), "Hints");
+  assert.equal(kindLabel("not-a-kind"), "not-a-kind");
+});
+
+// ---- buildRequest ----
+const lines = "Let $f$ be continuous on $[a,b]$.";
+test("buildRequest: for every kind, parts joined are exactly user, and the first `stable` are unchanged between requests", () => {
+  for (const { id } of ALL_KINDS) {
+    const pieces = ["page one text\n", "page two text"];
+    const a = buildRequest({ mode: id, reader: "", lines, pieces, cited: [] });
+    const b = buildRequest({ mode: id, reader: "", lines: "Another line of text here", pieces, cited: [] });
+    assert.equal(a.parts.join(""), a.user, id);
+    assert.ok(a.system.length > 100, id);
+    assert.equal(a.stable, pieces.length - 1, id);
+    assert.deepEqual(a.parts.slice(0, a.stable), b.parts.slice(0, b.stable), `${id}: stable part changed with the lines`);
+    assert.notEqual(a.user, b.user);
+  }
+});
+
+test("buildRequest: earlier text and cited results go before the lines", () => {
+  const r = buildRequest({ mode: "intuition", reader: "", lines, pieces: ["EARLIER"], cited: [{ label: "Lemma 2", page: 3, text: "STATEMENT" }] });
+  assert.ok(r.user.indexOf("EARLIER") < r.user.indexOf("STATEMENT"));
+  assert.ok(r.user.indexOf("STATEMENT") < r.user.indexOf(lines));
+  assert.match(r.user, /Lemma 2 \(page 3\): STATEMENT/);
+});
+
+test("buildRequest: no earlier text, no <earlier> block", () => {
+  assert.ok(!buildRequest({ mode: "intuition", reader: "", lines, pieces: [""], cited: [] }).user.includes("<earlier>"));
+});
+
+test("buildRequest: the reader's description and language reach the system prompt", () => {
+  const r = buildRequest({ mode: "intuition", reader: "a physicist", lines, cited: [], language: "Spanish" });
+  assert.match(r.system, /The reader is a physicist\./);
+  assert.match(r.system, /Spanish/);
+  assert.ok(!/Spanish/.test(buildRequest({ mode: "intuition", reader: "", lines, cited: [], language: "English" }).system));
+});
+
+test("buildRequest: wording about a picture follows whether a picture is sent", () => {
+  const none = buildRequest({ mode: "intuition", reader: "", lines, cited: [], hasImage: false });
+  const some = buildRequest({ mode: "intuition", reader: "", lines, cited: [], hasImage: true });
+  assert.ok(!/image/i.test(none.user));
+  assert.match(some.user, /attached image/);
+  const box = buildRequest({ mode: "intuition", reader: "", lines: "", cited: [], hasImage: true, boxed: true });
+  assert.match(box.user, /shown in the attached image/);
+});
+
+test("buildRequest: a title is asked for only when wanted, and not in the hidden Hints solve", () => {
+  assert.match(buildRequest({ mode: "intuition", reader: "", lines, cited: [], title: true }).system, /Title: /);
+  assert.ok(!/Title: /.test(buildRequest({ mode: "intuition", reader: "", lines, cited: [] }).system));
+  assert.ok(!/Title: /.test(buildRequest({ mode: "hints", reader: "", lines, cited: [], title: true }).system));
+});
+
+test("buildRequest: Try again shows the earlier reply, except for Hints", () => {
+  assert.match(buildRequest({ mode: "intuition", reader: "", lines, cited: [], unhelpful: "OLD REPLY" }).user, /OLD REPLY/);
+  assert.ok(!buildRequest({ mode: "hints", reader: "", lines, cited: [], unhelpful: "OLD REPLY" }).user.includes("OLD REPLY"));
+});
+
+test("buildRequest: Hints offers firstHint, which puts the solution in the system prompt", () => {
+  const r = buildRequest({ mode: "hints", reader: "", lines, cited: [] });
+  assert.equal(typeof r.firstHint, "function");
+  assert.match(r.firstHint("THE WORKED SOLUTION"), /THE WORKED SOLUTION/);
+  assert.equal(buildRequest({ mode: "intuition", reader: "", lines, cited: [] }).firstHint, undefined);
+  assert.equal(buildRequest({ mode: "hints", reader: "", lines, cited: [], chat: true, solution: "S" }).firstHint, undefined);
+});
+
+test("buildRequest: the hidden solution is in a Hints chat's system prompt only inside <solution> tags", () => {
+  const r = buildRequest({ mode: "hints", reader: "", lines, cited: [], chat: true, solution: "SECRET STEPS", hintRung: 2 });
+  assert.match(r.system, /<solution>\nSECRET STEPS\n<\/solution>/);
+  assert.ok(!r.user.includes("SECRET STEPS"));
+});
+
+test("buildRequest: marking and forking add the reader's working", () => {
+  const m = buildRequest({ mode: "hints", reader: "", lines, cited: [], chat: true, solution: "S", checking: 2 });
+  assert.match(m.user, /2 attached images are pictures/);
+  const f = buildRequest({ mode: "hints", reader: "", lines, cited: [], solution: "S", forking: "x = 3 then y = 4" });
+  assert.match(f.user, /<working>\nx = 3 then y = 4\n<\/working>/);
+});
+
+test("buildRequest: notes read in parts replace the lines", () => {
+  const r = buildRequest({ mode: "summary", reader: "", lines: "RAW", cited: [], notes: "NOTES ON PAGES", pages: 9 });
+  assert.match(r.user, /NOTES ON PAGES/);
+  assert.ok(!r.user.includes("RAW"));
+});
+
+// ---- readCheck ----
+test("readCheck: marks, reading and feedback", () => {
+  const r = readCheck("Reading: x=2, so y=4.\n\n[[verdict: partly]] [[route: other]] [[see hint 3]]\nYou slipped in line 2.");
+  assert.equal(r.verdict, "partly");
+  assert.equal(r.route, "other");
+  assert.equal(r.hint, 3);
+  assert.equal(r.reading, "x=2, so y=4.");
+  assert.equal(r.feedback, "You slipped in line 2.");
+});
+
+test("readCheck: verdict words are forgiving; an unknown verdict is none", () => {
+  assert.equal(readCheck("[[verdict: not yet]] ok").verdict, "notyet");
+  assert.equal(readCheck("[[Verdict: Not-Yet]] ok").verdict, "notyet");
+  assert.equal(readCheck("[[verdict: brilliant]] ok").verdict, "");
+  assert.equal(readCheck("[[verdict: correct]] [[route: sideways]] [[see hint 9]] ok").route, "");
+  assert.equal(readCheck("[[verdict: correct]] [[see hint 9]] ok").hint, 0);
+});
+
+test("readCheck: with no marks the whole text is feedback, and a leading Reading: paragraph is folded away", () => {
+  assert.deepEqual(readCheck("Looks fine to me."), { reading: "", feedback: "Looks fine to me.", verdict: "", route: "", hint: 0 });
+  const r = readCheck("**Reading:** a = 1\n\nThat works.");
+  assert.equal(r.reading, "a = 1");
+  assert.equal(r.feedback, "That works.");
+});
+
+test("readCheck: while arriving, nothing is shown until the verdict mark is complete", () => {
+  assert.equal(readCheck("Reading: x = 2 so", { arriving: true }).waiting, true);
+  assert.equal(readCheck("Reading: x = 2\n\n[[verd", { arriving: true }).waiting, true);
+  const r = readCheck("Reading: x\n\n[[verdict: correct]] Well do", { arriving: true });
+  assert.ok(!r.waiting);
+  assert.equal(r.feedback, "Well do");
+  // a second mark only partly arrived is not shown
+  assert.equal(readCheck("Reading: x\n\n[[verdict: correct]] Well done [[rou", { arriving: true }).feedback, "Well done");
+});
+
+test("readCheck: marks put first still give the reading paragraph", () => {
+  const r = readCheck("[[verdict: slips]]\nReading: b = 2\n\nSmall slip.");
+  assert.equal(r.reading, "b = 2");
+  assert.equal(r.feedback, "Small slip.");
+  assert.equal(r.verdict, "slips");
+});
+
+// ---- readFork ----
+test("readFork: the stage mark is removed and range-checked; NO_ROUTE only counts in a short reply", () => {
+  assert.deepEqual(readFork("Step 1...\n[[stage: 3]]\nmore"), { solution: "Step 1...\n\nmore", stage: 3, noRoute: false });
+  assert.equal(readFork("text [[stage: 5]]").stage, 0, "the last rung is the solution itself, so a stage of 5 is out of range");
+  assert.equal(readFork("text [[stage: 0]]").stage, 0);
+  assert.equal(readFork("text").stage, 0);
+  assert.equal(readFork("text [[stage: 1]] and [[stage: 2]]").stage, 2, "the last mark wins");
+  assert.equal(readFork("NO_ROUTE").noRoute, true);
+  assert.equal(readFork("x".repeat(300) + " NO_ROUTE").noRoute, false);
+  assert.equal(HINT_RUNGS, 5);
+});
+
+// ---- stripRung ----
+test("stripRung: stray hint marks and labels are removed, real content is kept", () => {
+  assert.equal(stripRung("[[hint 2]] Try substituting."), "Try substituting.");
+  assert.equal(stripRung("[Hint n]\nTry substituting."), "Try substituting.");
+  assert.equal(stripRung("**Hint 2 of 5:** Try substituting."), "Try substituting.");
+  assert.equal(stripRung("Hint 3: Try it."), "Try it.");
+  assert.equal(stripRung("Rung 1. Look at the limit."), "Look at the limit.");
+  assert.equal(stripRung("Try Hint 2 yourself."), "Try Hint 2 yourself.");
+  assert.equal(stripRung("Hints are useful here."), "Hints are useful here.");
+  assert.equal(stripRung("Step 2 is where it goes wrong."), "Step 2 is where it goes wrong.");
+  assert.equal(stripRung("The hint 3 times larger"), "The hint 3 times larger");
+});
+
+test("stripRung: while arriving, a short start that could become a label is held back", () => {
+  for (const s of ["H", "Hi", "Hin", "Hint", "Hint 2", "**Hint 2 of", "[[hint", "Run"]) assert.equal(stripRung(s, { arriving: true }), "", s);
+  assert.equal(stripRung("Hello there", { arriving: true }), "Hello there");
+  assert.equal(stripRung("Hint 2: now", { arriving: true }), "now");
+});
+
+// ---- typed requests ----
+test("asksForHint: only when the whole last clause is the request", () => {
+  for (const s of ["hint", "Hint please", "next hint", "Can I have another hint?", "ok, give me a hint", "one more hint", "what is the next hint", "I need a hint."]) assert.ok(asksForHint(s), s);
+  for (const s of ["", "why is the hint true", "I don't want a hint", "if that's wrong, give me a hint", "Don't give me a hint", "hint about the derivative", "no hints"]) assert.ok(!asksForHint(s), s);
+});
+
+test("asksForSolution: asking for the solution, not asking about it", () => {
+  for (const s of ["show me the solution", "Can I see the full solution?", "I give up, what is the answer", "the solution please", "just give me the answer"]) assert.ok(asksForSolution(s), s);
+  for (const s of ["", "is the solution unique?", "if I'm stuck show me the solution", "I don't want the solution", "does the answer converge"]) assert.ok(!asksForSolution(s), s);
+});
+
+// ---- titles ----
+test("splitTitle", () => {
+  assert.deepEqual(splitTitle("hello", false), { title: "", body: "hello", waiting: false });
+  assert.deepEqual(splitTitle("Title: Convolution smooths rough functions\n\nBody here.", true), { title: "Convolution smooths rough functions", body: "Body here.", waiting: false });
+  assert.equal(splitTitle("**Title:** \"Quoted name\"\n\nBody", true).title, "Quoted name");
+  assert.equal(splitTitle("Title: Price is \\$5\n\nBody", true).title, "Price is $5");
+  assert.equal(splitTitle("Titl", true).waiting, true);
+  assert.equal(splitTitle("Title: still arriv", true).waiting, true);
+  assert.deepEqual(splitTitle("The answer is 4.", true), { title: "", body: "The answer is 4.", waiting: false });
+  assert.equal(splitTitle("Title: " + "x".repeat(200) + "\nBody", true).title.length, 80);
+});
+
+test("splitTitle: a long first line that starts like a title but never ends is eventually shown as the body", () => {
+  const long = "Title: " + "word ".repeat(40);
+  const r = splitTitle(long, true);
+  assert.equal(r.waiting, false);
+  assert.equal(r.body, long);
+});
+
+test("cleanName takes the first line and strips labels, quotes and a full stop", () => {
+  assert.equal(cleanName("Name: \"Fourier transform basics.\"\nextra"), "Fourier transform basics");
+  assert.equal(cleanName("**Title:** Heat equation"), "Heat equation");
+  assert.equal(cleanName(""), "");
+  assert.equal(cleanName(undefined), "");
+  assert.equal(cleanName("y".repeat(200)).length, 80);
+});
+
+test("nameRequest asks for a name in the chosen language only", () => {
+  assert.ok(!/Write it in/.test(nameRequest("l", "a").system));
+  assert.match(nameRequest("l", "a", "French").system, /Write it in French/);
+  assert.ok(!/Write it in/.test(nameRequest("l", "a", "english").system));
+  assert.ok(!nameRequest("", "ans").user.includes("<lines>"));
+});
+
+// ---- chat history ----
+const pair = (n, size = 10) => ({ question: `q${n}` + "x".repeat(size), answer: `a${n}` + "y".repeat(size) });
+test("chatTurns: explanation first, then exchanges, then the new question, alternating roles", () => {
+  const { turns, trimmed } = chatTurns({ explanation: "EXPL", chat: [pair(1), pair(2)], question: "NEW", budget: 10000 });
+  assert.equal(trimmed, false);
+  assert.deepEqual(turns.map((t) => t.role), ["assistant", "user", "assistant", "user", "assistant", "user"]);
+  assert.equal(turns[0].text, "EXPL");
+  assert.equal(turns.at(-1).text, "NEW");
+});
+
+test("chatTurns: older exchanges are dropped first, the newest is always kept, and the new question is never cut", () => {
+  const chat = [pair(1, 400), pair(2, 400), pair(3, 400)];
+  const question = "Q".repeat(500);
+  const { turns, trimmed } = chatTurns({ explanation: "E".repeat(300), chat, question, budget: 1500 });
+  assert.equal(trimmed, true);
+  assert.ok(turns.some((t) => t.text.startsWith("q3")));
+  assert.ok(!turns.some((t) => t.text.startsWith("q1")));
+  assert.equal(turns.at(-1).text.endsWith(question), true);
+  assert.match(turns.at(-1).text, /left out/);
+  for (let i = 1; i < turns.length; i++) assert.notEqual(turns[i].role, turns[i - 1].role, "roles alternate");
+});
+
+test("chatTurns: one exchange bigger than the whole budget is shortened, from the middle", () => {
+  const big = { question: "Q" + "x".repeat(5000) + "Qend", answer: "A" + "y".repeat(5000) + "Aend" };
+  const { turns, trimmed } = chatTurns({ explanation: "E", chat: [big], question: "n", budget: 3000 });
+  assert.equal(trimmed, true);
+  assert.equal(turns.length, 4);
+  assert.ok(turns[1].text.length < 3000);
+  assert.ok(turns[2].text.endsWith("Aend"));
+});
+
+test("chatBudget is bounded", () => {
+  assert.equal(chatBudget(), 24000);
+  assert.equal(chatBudget(80000), 24000);
+  assert.equal(chatBudget(3000), 2250);
+  assert.equal(chatBudget(800), 1500);
+});
+
+test("readingRequest", () => {
+  assert.match(readingRequest({ text: "T", pictured: [], pages: "pages 1 to 3" }).user, /This part is pages 1 to 3\./);
+  assert.match(readingRequest({ text: "T", pictured: [2, 3], pages: "x" }).user, /pages 2, 3/);
+  assert.match(readingRequest({ text: "T", pictured: [], pages: "x", again: true }).system, /shorten them/);
+});

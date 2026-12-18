@@ -33,7 +33,7 @@ const DEEP_MODELS = [
 const DEEP = DEEP_MODELS[0];
 const DEEP_FALLBACK = { model: "gemini-3.6-flash", thinkingLevel: "LOW" };
 
-function classify(httpStatus, error) {
+export function classify(httpStatus, error) {
   const reasons = (error?.details || []).map((d) => d.reason).filter(Boolean);
   const detail = `${httpStatus} ${error?.status || ""}: ${error?.message || "no message"}`;
   const message = error?.message || "";
