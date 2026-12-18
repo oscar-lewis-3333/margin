@@ -37,7 +37,7 @@ test("a title line is never shown as part of the body while it arrives", () => {
 });
 
 const check = "Reading: x = 2, y = 3.\n\n[[verdict: partly]] [[route: other]] [[see hint 3]]\nYou slipped in line 2.";
-test("a check's feedback does not show half a mark while it arrives (reading first, as the prompt asks)", { todo: "bug 58 in BUG_FIXES.MD" }, () => {
+test("a check's feedback does not show half a mark while it arrives (reading first, as the prompt asks)", () => {
   const final = readCheck(check).feedback;
   assert.deepEqual(flickers(check, (i) => { const r = readCheck(check.slice(0, i), { arriving: true }); return { shown: r.feedback, waiting: r.waiting, final }; }), []);
 });
@@ -48,7 +48,7 @@ test("a check's feedback is complete, and nothing is lost, once the whole reply 
   assert.equal(readCheck(check).feedback, r.feedback);
 });
 
-test("a check with the marks put first does not show the start of 'Reading:' as feedback", { todo: "bug 58 in BUG_FIXES.MD" }, () => {
+test("a check with the marks put first does not show the start of 'Reading:' as feedback", () => {
   const t = "[[verdict: correct]]\n[[route: same]]\nReading: a = 1\n\nWell done.";
   const final = readCheck(t).feedback;
   assert.deepEqual(flickers(t, (i) => { const r = readCheck(t.slice(0, i), { arriving: true }); return { shown: r.feedback, waiting: r.waiting, final }; }), []);

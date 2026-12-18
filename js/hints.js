@@ -10,6 +10,7 @@ import { loadKey, modelChoice, deepChoice } from "./settings.js";
 import { jobs, takeTurn } from "./jobs.js";
 import { kindOf } from "./notemodel.js";
 import { picturesSent, keepPartial, CHAT_CUT_OFF, statusOf, shortDate, seconds } from "./replyutil.js";
+import { askStrong } from "./strong.js";
 import { testing } from "./testing.js";
 import { textDigest, savedAnswer, saveAnswer } from "./store.js";
 import { tidyReply } from "./math.js";
@@ -434,28 +435,4 @@ export function createHints(ctx) {
   }
 
   return { hintButtons, showHint, checkState, checkWorking, forkHints, showSolution };
-}
-
-// The "Think harder" model, or as it does, the provider's quicker model if the
-// strong one has produced nothing after a set wait. send(level, signal) makes
-// the request; heard() says whether anything has arrived.
-// Returns { result, fellBack, waitMs }.
-async function askStrong({ provider, deepModel, signal, send, heard, onFallback = () => {} }) {
-  const waitMs = provider.deepFallbackAfterMs && deepModel.fallback ? (testing.deepWaitMs() ?? provider.deepFallbackAfterMs) : 0;
-  let inner = new AbortController();
-  const relay = () => inner.abort();
-  signal.addEventListener("abort", relay);
-  let switched = false;
-  const timer = waitMs ? setTimeout(() => { if (!heard()) { switched = true; inner.abort(); } }, waitMs) : null;
-  try {
-    return { result: await send(true, inner.signal), fellBack: false, waitMs };
-  } catch (err) {
-    if (!switched || signal.aborted) throw err;
-    onFallback();
-    inner = new AbortController();
-    return { result: await send("fallback", inner.signal), fellBack: true, waitMs };
-  } finally {
-    clearTimeout(timer);
-    signal.removeEventListener("abort", relay);
-  }
 }

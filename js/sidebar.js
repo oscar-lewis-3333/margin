@@ -502,7 +502,7 @@ export function createSidebar() {
   }
   $("noticeClose").addEventListener("click", () => notice(""));
   document.addEventListener("keydown", (e) => {
-    if (!undo || e.key.toLowerCase() !== "z" || e.shiftKey || e.altKey || !(mac ? e.metaKey : e.ctrlKey)) return;
+    if (!undo || e.key?.toLowerCase() !== "z" || e.shiftKey || e.altKey || !(mac ? e.metaKey : e.ctrlKey)) return;
     // Typing (a question, a note's name, a key in Settings) keeps the browser's own undo.
     const t = e.target;
     if (t.isContentEditable || t.closest?.("input, textarea, select") || document.querySelector("dialog[open]")) return;

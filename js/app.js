@@ -17,6 +17,7 @@ import { jobs, takeTurn, stopJob, dropJobs } from "./jobs.js";
 import { migrate, orderOf, kindFrom, contentOf, kindOf } from "./notemodel.js";
 import { shortDate, seconds, picturesSent, keepPartial, statusOf, CHAT_CUT_OFF } from "./replyutil.js";
 import { solutionShown, unlocked, asTalk, inTags, HIDDEN_SOLUTION } from "./hintstate.js";
+import { askStrong } from "./strong.js";
 import { createHints } from "./hints.js";
 import { createPersistence } from "./persistence.js";
 import { same, earned, createMarkers, notesToMarkdown, download } from "./notes.js";
@@ -898,7 +899,7 @@ function selectNote(entry) {
 }
 document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.(".note")) selectNote(null); });
 document.addEventListener("keydown", (e) => {
-  if (e.key.toLowerCase() !== "x" || e.shiftKey || e.altKey || !(mac ? e.metaKey : e.ctrlKey)) return;
+  if (e.key?.toLowerCase() !== "x" || e.shiftKey || e.altKey || !(mac ? e.metaKey : e.ctrlKey)) return;
   const entry = selectedNote;
   if (!entry?.card?.el.isConnected) return;
   // Typing, a dialog, or text chosen in the note to cut: the browser's own Ctrl+X.
@@ -1475,32 +1476,20 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     // provider's quicker model if the strong one has produced nothing after a set wait.
     const fetchAnswer = async () => {
       if (!deep) return explainOnce(false, ctrl.signal);
-      const waitMs = provider.deepFallbackAfterMs && deepModel.fallback ? (testing.deepWaitMs() ?? provider.deepFallbackAfterMs) : 0;
-      let inner = new AbortController();
-      const relay = () => inner.abort();
-      ctrl.signal.addEventListener("abort", relay);
-      let switched = false;
-      const timer = waitMs
-        ? setTimeout(() => { if (!heard) { switched = true; inner.abort(); } }, waitMs)
-        : null;
-      try {
-        return await explainOnce(true, inner.signal);
-      } catch (err) {
-        if (!switched || ctrl.signal.aborted) throw err;
-        // For Hints, a fallback in the solution matters more than one in the first hint.
-        if (!fellBack) {
-          fellBack = true;
-          deepNote =
-            `${deepModel.model} had not started after ${Math.round(waitMs / 1000)} seconds, ` +
-            `so ${solving ? "the solution behind these hints" : "this answer"} is from ${provider.deepFallbackLabel}`;
-        }
-        setAsking(provider.deepFallbackLabel);
-        inner = new AbortController();
-        return await explainOnce("fallback", inner.signal);
-      } finally {
-        clearTimeout(timer);
-        ctrl.signal.removeEventListener("abort", relay);
-      }
+      const { result } = await askStrong({
+        provider, deepModel, signal: ctrl.signal, send: explainOnce, heard: () => heard,
+        onFallback: (waitMs) => {
+          // For Hints, a fallback in the solution matters more than one in the first hint.
+          if (!fellBack) {
+            fellBack = true;
+            deepNote =
+              `${deepModel.model} had not started after ${Math.round(waitMs / 1000)} seconds, ` +
+              `so ${solving ? "the solution behind these hints" : "this answer"} is from ${provider.deepFallbackLabel}`;
+          }
+          setAsking(provider.deepFallbackLabel);
+        },
+      });
+      return result;
     };
 
     if (mode === "hints") {

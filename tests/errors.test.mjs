@@ -109,7 +109,13 @@ test("openrouter classify", async () => {
 });
 
 // Not a failure of the run: known problems (BUG_FIXES.MD) written as tests, so fixing one turns it green.
-test("openrouter: a 5xx whose text mentions a budget is not a credit problem (bug 53)", { todo: true }, async () => {
+test("openrouter: a 5xx whose text mentions a budget is not a credit problem (bug 53, fixed)", async () => {
   const e = await openrouter(502, { message: "Provider returned error: reasoning budget exceeded" }, null, "k");
   assert.equal(e.kind, "busy");
+});
+
+test("openrouter: a 400 about credit or a key limit is still a credit problem (bug 53)", async () => {
+  assert.equal((await openrouter(400, { message: "Insufficient credits. Add more using https://openrouter.ai/credits" }, null, "k")).kind, "credit");
+  assert.equal((await openrouter(402, {}, null, "k")).kind, "credit");
+  assert.equal((await openrouter(403, { message: "payment required by provider" }, null, "k")).kind, "access");
 });

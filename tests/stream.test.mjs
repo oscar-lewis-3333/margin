@@ -163,7 +163,7 @@ test("chatExplain: an empty reply is 'empty', or 'blocked' when filtered", async
 });
 
 // Known problem (BUG_FIXES.MD 54): a string error code in a stream becomes status 500.
-test("chatExplain: OpenAI's string error codes reach classify as their own code (bug 54)", { todo: true }, () => withFetch(
+test("chatExplain: OpenAI's string error codes reach classify as their own code (bug 54, fixed)", () => withFetch(
   () => new Response(streamOf([sse({ error: { code: "rate_limit_exceeded", message: "x" } })])),
   async () => {
     let seen;
@@ -171,3 +171,15 @@ test("chatExplain: OpenAI's string error codes reach classify as their own code 
     assert.equal(seen, 429);
   },
 ));
+
+test("statusOfCode: numbers stay, known words become their status, anything else is a server fault (bug 54)", async () => {
+  const { statusOfCode } = await import("../js/providers/chat.js");
+  assert.equal(statusOfCode(429), 429);
+  assert.equal(statusOfCode("503"), 503);
+  assert.equal(statusOfCode("rate_limit_exceeded"), 429);
+  assert.equal(statusOfCode("insufficient_quota"), 402);
+  assert.equal(statusOfCode("invalid_api_key"), 401);
+  assert.equal(statusOfCode("context_length_exceeded"), 413);
+  assert.equal(statusOfCode("something_new"), 500);
+  assert.equal(statusOfCode(undefined), 500);
+});

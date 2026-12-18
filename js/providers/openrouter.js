@@ -64,8 +64,9 @@ export async function classify(status, error, res, key, signal) {
     return new ProviderError(/per day|daily/i.test(message) ? "cap" : "rate", detail);
   }
   // No credit, or a key whose own spending limit is used up. This is about
-  // money, not about the text that was sent.
-  if (status === 402 || /key limit|credit|budget|spend|payment|\$\d/i.test(message)) return new ProviderError("credit", detail);
+  // money, not about the text that was sent. The words are only trusted on a 400:
+  // a 5xx or a 403 can mention a "budget" or "payment" for other reasons.
+  if (status === 402 || ((status === 400) && /key limit|credit|budget|spend|payment|\$\d/i.test(message))) return new ProviderError("credit", detail);
   if (status === 403) {
     const moderated = /moderat|flagged/i.test(message) || Array.isArray(error?.metadata?.reasons);
     return new ProviderError(moderated ? "blocked" : "access", detail);

@@ -1,6 +1,6 @@
 # Known bugs not yet fixed
 
-As of `2c0b748` ("bug fixes (vii)"), 2026-12-17. Bugs 1–47 and 49 are fixed and are not listed. 51 has a fix still to be confirmed.
+As of `2c0b748` ("bug fixes (vii)"), 2026-12-17. Bugs 1–47, 49, 52–56, 58 and 59 are fixed and are not listed (52–56, 58 and 59 are awaiting a browser check). 51 has a fix still to be confirmed.
 
 How far each entry has been checked:
 
@@ -22,14 +22,7 @@ Found by reading `js/` at `31d63bd`; none reproduced in a browser. 53, 54 and 58
 
 | # | Suspected bug | How it would show | Where |
 |-|-|-|-|
-| 52 | Two keydown handlers call `e.key.toLowerCase()` with no guard. Chrome's autofill (and some password managers) send a `keydown` with no `key`, which throws a `TypeError` on every such event. The handler only fails, but it throws while the key box in Settings or a chat box is being autofilled, and the Ctrl+X and Ctrl+Z shortcuts are skipped for that event | Autofill a field with a password manager; watch the console. Fix: `e.key?.toLowerCase()` | `js/app.js:1153`, `js/sidebar.js:505` |
-| 53 | OpenRouter's `classify` tests the message for `credit`, `budget`, `spend`, `payment` or `$<digit>` before it looks at the status for 403, 404, 408 and 5xx. Any other error whose text contains one of those words (a reasoning-budget error, a "payment" in a provider's 502 text) is shown as "needs credit on your account" | Needs a real OpenRouter error with such wording. Fix: apply the credit test to 400/402 only | `js/providers/openrouter.js` (`classify`) |
-| 54 | An error that arrives inside a stream or a 200 reply is classified with `Number(error.code) \|\| 500`. OpenAI's codes are strings (`rate_limit_exceeded`), so the number is 500 and the person is told the provider is busy, not that they are going too fast. (Credit codes are still found, because `classify` also reads `error.code`.) | Needs an in-stream error from OpenAI. Rare: most limit errors arrive as a 429 before the stream starts | `js/providers/chat.js` (`check` and the stream reader) |
-| 55 | The start screen calls `chooseProvider(free.id)` before testing the pasted key and never puts it back. A wrong key leaves Gemini chosen. Someone who had picked another provider but not yet entered its key has it switched to Gemini by the start screen. Pressing Enter in the key box while a test runs also starts a second test, because only the button is disabled | Choose Groq in Settings with no key, close, paste a bad Gemini key on the start screen | `js/welcome.js` (`saveAndTest`) |
-| 56 | `captureRegion` sets `scale = Math.max(1, ...)`, so a region larger than `maxSide` points (a poster, a large-format page, a long box) is drawn at scale 1 and the `maxSide` limit is not applied. `maxBase64` is `Infinity` for a single picture, so the quality loop never runs. The request may then exceed a provider's picture limit | A box over most of an A1 or A0 page with a provider that has a picture-size limit | `js/viewer.js` (`captureRegion`) |
 | 57 | Offline use: PDF.js loads character maps and standard fonts only when a document needs them, and they are kept only once fetched. A PDF that needs one (many CJK PDFs, or PDFs using unembedded standard fonts) can fail to display offline even if the app opened offline before | Go offline after a first visit, open a PDF with unembedded fonts | `sw.js`, `js/viewer.js` |
-| 58 | While a check's feedback arrives, a half-arrived mark is shown as text and then disappears. `readCheck` hides an unfinished mark only while it has no `]` yet, so `[[route: other]` (one bracket of two) or `[[see hint 3]` flashes in the card when a chunk ends there. The prompt asks for the marks on a line of their own right before the feedback, so this is the normal reply shape; it is rare because a chunk must end between the two closing brackets. If a model puts the marks before the reading, the letters of "Reading:" also show as feedback until the label is complete. Reproduced by test (`tests/streaming.test.mjs`). Probable fix: let the tail pattern end in an optional `]` | Watch a check arrive with `?timing=1` | `js/prompt.js` (`readCheck`) |
-| 59 | `askStrong` in `js/hints.js` repeats the fallback logic of `fetchAnswer` in `ask()`. A fix to one (for example how a cut-off reply is retried) will not reach the other | Not a bug yet. Make one shared function when next changing either | `js/hints.js`, `js/app.js` |
 
 ## Suspected, needing a real account
 
@@ -37,6 +30,18 @@ Found by reading `js/` at `31d63bd`; none reproduced in a browser. 53, 54 and 58
 |-|-|-|-|
 | 50 | Hints on Groq may fail on longer problems: the hidden solution has 900 output tokens, including reasoning, and fails if cut off | A long problem with a Groq key. Deferred until then | `js/providers/groq.js` |
 | 51 | OpenRouter sign-in fails unless OpenRouter returns `state`, which its documentation was not found to promise. Fixed in `2c0b748` (a missing state is accepted); remove once confirmed | One real sign-in | `js/providers/openrouter.js` |
+
+## Fixed on 2026-12-18, awaiting a check by hand
+
+| # | Fix | To check |
+|-|-|-|
+| 52 | `e.key?.toLowerCase()` in both keydown handlers | Autofill a field with a password manager: no console error; Ctrl+X on a note and Ctrl+Z still work |
+| 53 | OpenRouter's credit wording is trusted only on a 400 (402 is always credit) | Unit tests only |
+| 54 | `statusOfCode` in `chat.js` turns OpenAI's string codes into statuses | Unit tests only |
+| 55 | The start screen tests Gemini's key directly and chooses Gemini only once it works; a second test cannot start | Pick Groq with no key, enter a wrong Gemini key on the start screen: the choice stays Groq |
+| 56 | `regionScale` (`js/scale.js`) draws a large region smaller, so `maxSide` applies | Draw a box over most of a large page |
+| 58 | `readCheck` hides a mark with one of its two closing brackets, and a partial `Reading:` label | Watch a check arrive with `?timing=1` |
+| 59 | `askStrong` moved to `js/strong.js` and used by `ask()` too | `?mock=slow`, `stuck` and `hang`, with Think harder and Hints |
 
 ## Known limitations of the fixes so far
 

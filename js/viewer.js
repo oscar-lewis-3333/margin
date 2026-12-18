@@ -1,5 +1,6 @@
 // PDF viewer: wraps PDF.js so the rest of the app never touches it directly.
 import * as pdfjsLib from "pdfjs";
+import { regionScale } from "./scale.js";
 
 // The PDF.js viewer component reads the core library from a global.
 globalThis.pdfjsLib = pdfjsLib;
@@ -191,7 +192,7 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
     const y1 = Math.min(1, region.y + region.h + padY);
     const wide = (x1 - x0) * base.width;
     const tall = (y1 - y0) * base.height;
-    const scale = Math.max(1, Math.min(3, maxSide / Math.max(wide, tall)));
+    const scale = regionScale(wide, tall, maxSide);
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.ceil(wide * scale));
     canvas.height = Math.max(1, Math.ceil(tall * scale));

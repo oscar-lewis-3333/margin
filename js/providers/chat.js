@@ -8,6 +8,20 @@ import { readStream, StreamUnreadable, send, errorBody } from "./sse.js";
 // classify(status, errorObject, response) -> ProviderError.
 // systemRole: "system", or "developer" where the provider prefers it.
 // Returns { text, model, streamed, fallbackReason }.
+// An error inside a reply carries a number from some providers and a word from
+// others (OpenAI's "rate_limit_exceeded"). classify wants a status, so a known
+// word is turned into the status it stands for; an unknown one is a server fault.
+export function statusOfCode(code) {
+  if (Number(code) > 0) return Number(code);
+  const word = String(code || "").toLowerCase();
+  if (word.startsWith("rate_limit")) return 429;
+  if (word === "insufficient_quota") return 402;
+  if (word === "invalid_api_key") return 401;
+  if (word === "model_not_found") return 404;
+  if (word === "context_length_exceeded") return 413;
+  return 500;
+}
+
 export async function chatExplain({ url, headers, body, system, user, turns = [], image, pageImage, images = [], systemRole = "system", signal, onText, classify }) {
   const pictures = [image, pageImage, ...images].filter(Boolean);
   const content = pictures.length
@@ -35,7 +49,7 @@ export async function chatExplain({ url, headers, body, system, user, turns = []
   const check = async (obj) => {
     // Some providers report a failure inside an otherwise successful reply.
     const error = obj.error || obj.choices?.[0]?.error;
-    if (error) throw await classify(Number(error.code) || 500, error, null);
+    if (error) throw await classify(statusOfCode(error.code), error, null);
     if (obj.model) info.model = obj.model; // the model that actually answered
     const choice = obj.choices?.[0];
     if (choice?.finish_reason) state.finish = choice.finish_reason;
@@ -58,7 +72,7 @@ export async function chatExplain({ url, headers, body, system, user, turns = []
       return typeof delta === "string" ? delta : "";
     }, onText, () => { state.done = true; });
     if (failure) {
-      const err = await classify(Number(failure.code) || 500, failure, null);
+      const err = await classify(statusOfCode(failure.code), failure, null);
       if (text) err.partial = text; // shown marked as cut off, not as a whole answer
       throw err;
     }

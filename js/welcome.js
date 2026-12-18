@@ -27,18 +27,23 @@ export function initWelcome({ openFile, openSettings }) {
     $("setupStatus").textContent = text;
     $("setupStatus").className = "status" + (tone ? " " + tone : "");
   };
+  let testing = false;
   async function saveAndTest() {
     const key = $("setupKey").value.trim();
     if (!key) { say("Paste your key into the box first.", "bad"); $("setupKey").focus(); return; }
+    if (testing) return; // Enter pressed again while the first test runs
+    testing = true;
     $("setupSave").disabled = true;
     say("Testing the key…");
     try {
-      chooseProvider(free.id);
-      await getProvider().testKey(key);
+      // Test the free provider itself, and choose it only once its key works: a wrong key
+      // must not change which provider the person had picked.
+      await (isMock ? getProvider() : free).testKey(key);
       if (!storeKey(free, key)) {
         say("This browser wouldn't save the key. Private browsing can cause this.", "bad");
         return;
       }
+      chooseProvider(free.id);
       $("setupKey").value = "";
       say("");
       refresh();
@@ -47,6 +52,7 @@ export function initWelcome({ openFile, openSettings }) {
       say(friendlyMessage(err, free.name), "bad");
     } finally {
       $("setupSave").disabled = false;
+      testing = false;
     }
   }
   $("setupSave").addEventListener("click", saveAndTest);

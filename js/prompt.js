@@ -618,13 +618,18 @@ export function readCheck(text, { arriving = false } = {}) {
   const hint = Number(raw.match(SEE_MARK)?.[1] || 0);
   let reading = raw.slice(0, mark.index);
   let feedback = raw.slice(mark.index + mark[0].length);
-  if (arriving) feedback = feedback.replace(/\[\[?[^\]\n]{0,40}$/, ""); // a mark still arriving
+  if (arriving) feedback = feedback.replace(/\[{1,2}[^\]\n]{0,40}\]?$/, ""); // a mark still arriving, even with one of its two closing brackets
   // Marks put first: the reading is the paragraph after them.
   if (!reading.trim() && READING_LABEL.test(plain(feedback))) {
     const rest = plain(feedback).trimStart();
     const end = rest.search(/\n\s*\n/);
     reading = end < 0 ? rest : rest.slice(0, end);
     feedback = end < 0 ? "" : rest.slice(end);
+  }
+  // The letters of a "Reading:" label that has not finished arriving are not feedback.
+  if (arriving && !reading.trim()) {
+    const lead = plain(feedback).trimStart().replace(/^(?:\*\*|__|\*|_)/, "").toLowerCase();
+    if (lead && "reading:".startsWith(lead)) feedback = "";
   }
   return {
     reading: plain(reading).replace(READING_LABEL, "").trim(),
