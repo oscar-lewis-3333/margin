@@ -1,0 +1,47 @@
+// What a note is, as data: the records kept in storage, and the in-memory kinds built from them.
+// Nothing here touches the page, so it can be tested on its own.
+import { MODES, kindLang, codeKind } from "./prompt.js";
+
+// Notes saved before notes held several kinds had one answer each:
+// { mode, answer, deep, deepNote, provider, model, requestKey }.
+// Code answers were all kept under "python", with the language in `lang`.
+export function migrate(note) {
+  if (note.answers) {
+    const py = note.answers.python;
+    if (!py?.lang || py.lang === "python" || !kindLang(codeKind(py.lang))) return note;
+    const { python, ...answers } = note.answers;
+    return { ...note, answers: { [codeKind(py.lang)]: py, ...answers } };
+  }
+  const { mode, answer, deep, deepNote, provider, model, requestKey, ...rest } = note;
+  return { ...rest, title: note.title || "", answers: answer ? { [mode || MODES[0].id]: { answer, deep, deepNote, provider, model, requestKey } } : {} };
+}
+
+// Where a note sits in the list: its page, then how far down the page it starts.
+export function orderOf(selection) {
+  const tops = (selection.anchor?.marks || []).map((m) => m.y).filter((y) => y >= 0 && y < 1);
+  return selection.firstPage + (tops.length ? Math.min(...tops) : 0) * 0.999;
+}
+
+export const kindFrom = (a) => ({ answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", cutOff: !!a.cutOff, style: a.style || "", styleChoice: a.styleChoice || null, solution: a.solution || "", rung: a.rung || 0, branch: a.branch || null, provider: a.provider, model: a.model, requestKey: a.requestKey, chat: a.chat || [] });
+
+export const recordOf = (k) => ({
+  answer: k.answer, deep: k.deep, deepNote: k.deepNote, provider: k.provider, model: k.model, requestKey: k.requestKey,
+  ...(k.cutOff && { cutOff: true }), ...(k.style && { style: k.style, styleChoice: k.styleChoice }),
+  ...(k.solution && { solution: k.solution, rung: k.rung }), ...(k.branch && { branch: k.branch }), ...(k.chat.length && { chat: k.chat }),
+});
+export function contentOf(entry) {
+  const answers = {};
+  for (const [mode, k] of Object.entries(entry.kinds)) if (k.answer) answers[mode] = recordOf(k);
+  return { title: entry.title || "", answers };
+}
+// A stored note's content, in the form contentOf gives, so the two compare.
+export function contentIn(saved) {
+  const note = migrate(saved);
+  const answers = {};
+  for (const [mode, a] of Object.entries(note.answers)) if (a.answer) answers[mode] = recordOf(kindFrom(a));
+  return { title: note.title || "", answers };
+}
+
+// What a note knows about one kind of explanation.
+export const kindOf = (entry, mode) =>
+  (entry.kinds[mode] ||= { answer: "", deep: false, deepNote: "", busy: false, lastSent: null, chat: [], chatJob: null });

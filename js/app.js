@@ -6,18 +6,21 @@ import { createThumbs } from "./thumbs.js";
 import { readPages, waitingForLimit, labelled, CannotRead } from "./reading.js";
 import { createDocText } from "./doctext.js";
 import { buildContext } from "./context.js";
-import { buildRequest, styleUsed, stripRung, readCheck, readFork, asksForHint, asksForSolution, HINT_RUNGS, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
+import { buildRequest, styleUsed, stripRung, asksForHint, asksForSolution, HINT_RUNGS, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
 import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
 import { runCompare, copyText } from "./compare.js";
 import { tidyReply } from "./math.js";
 import { APP_NAME } from "./name.js";
 import { initWelcome } from "./welcome.js";
-import { mergeNote, same, earned, VERDICT_WORDS, createMarkers, notesToMarkdown, download } from "./notes.js";
-import {
-  notesFor, noteById, saveNote, deleteNote, countNotes, savedAnswer, saveAnswer, deleteEverything, watchDeletions, watchNotes,
-  askToKeep, fileDigest, textDigest, newId,
-} from "./store.js";
+import { jobs, takeTurn, stopJob, dropJobs } from "./jobs.js";
+import { migrate, orderOf, kindFrom, contentOf, kindOf } from "./notemodel.js";
+import { shortDate, seconds, picturesSent, keepPartial, statusOf, CHAT_CUT_OFF } from "./replyutil.js";
+import { solutionShown, unlocked, asTalk, inTags, HIDDEN_SOLUTION } from "./hintstate.js";
+import { createHints } from "./hints.js";
+import { createPersistence } from "./persistence.js";
+import { same, earned, createMarkers, notesToMarkdown, download } from "./notes.js";
+import { notesFor, deleteNote, countNotes, savedAnswer, saveAnswer, deleteEverything, watchDeletions, fileDigest, textDigest } from "./store.js";
 import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
 import {
   initSettings, loadKey, modelChoice, deepChoice, isAutoExplain, readerLevel, currentMode, setMode,
@@ -162,11 +165,6 @@ function placeTip(tip, anchor) {
   tip.style.setProperty("--arrow-x", centre - left + "px");
 }
 
-const shortDate = (ms) => {
-  const d = new Date(ms);
-  const sameYear = d.getFullYear() === new Date().getFullYear();
-  return d.toLocaleDateString("en-GB", sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
-};
 const markerOf = (note) => ({ id: note.id, anchor: note.selection.anchor, label: note.title || quoteOf(note.selection) });
 
 let storageWarned = false;
@@ -183,27 +181,8 @@ function refreshExport() {
   $("exportNotes").hidden = ![...entries.values()].some((e) => e.note);
 }
 
-// Notes saved before notes held several kinds had one answer each:
-// { mode, answer, deep, deepNote, provider, model, requestKey }.
-// Code answers were all kept under "python", with the language in `lang`.
-function migrate(note) {
-  if (note.answers) {
-    const py = note.answers.python;
-    if (!py?.lang || py.lang === "python" || !kindLang(codeKind(py.lang))) return note;
-    const { python, ...answers } = note.answers;
-    return { ...note, answers: { [codeKind(py.lang)]: py, ...answers } };
-  }
-  const { mode, answer, deep, deepNote, provider, model, requestKey, ...rest } = note;
-  return { ...rest, title: note.title || "", answers: answer ? { [mode || MODES[0].id]: { answer, deep, deepNote, provider, model, requestKey } } : {} };
-}
 
 // The card for a note: new (open, nothing asked yet) or saved (closed, with its answers).
-// Where a note sits in the list: its page, then how far down the page it starts.
-function orderOf(selection) {
-  const tops = (selection.anchor?.marks || []).map((m) => m.y).filter((y) => y >= 0 && y < 1);
-  return selection.firstPage + (tops.length ? Math.min(...tops) : 0) * 0.999;
-}
-
 function makeCard(entry, { when, open = false } = {}) {
   const { selection } = entry;
   entry.era = era;
@@ -225,8 +204,8 @@ function makeCard(entry, { when, open = false } = {}) {
       send: (mode, text) => askFollowUp(entry, mode, text),
       stop: (mode) => stopJob(kindOf(entry, mode).chatJob),
       clear: (mode, button) => clearChat(entry, mode, button),
-      check: (mode, pictures) => checkWorking(entry, mode, pictures),
-      checkState,
+      check: (mode, pictures) => hints.checkWorking(entry, mode, pictures),
+      checkState: hints.checkState,
       openSettings: () => settings.open("provider"),
     },
     order: orderOf(selection),
@@ -239,7 +218,6 @@ function makeCard(entry, { when, open = false } = {}) {
   return card;
 }
 
-const kindFrom = (a) => ({ answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", cutOff: !!a.cutOff, style: a.style || "", styleChoice: a.styleChoice || null, solution: a.solution || "", rung: a.rung || 0, branch: a.branch || null, provider: a.provider, model: a.model, requestKey: a.requestKey, chat: a.chat || [] });
 function restoreCard(saved) {
   const note = migrate(saved);
   const entry = { selection: note.selection, note, title: note.title, kinds: {}, card: null, image: null }; // the picture is taken again only if needed
@@ -278,52 +256,13 @@ function showAnswer(entry, mode, { text = true, chat = true } = {}) {
 function inviteAnswer(entry, mode) {
   const chat = entry.card.section(mode)?.chat;
   const k = kindOf(entry, mode);
-  hintButtons(entry, mode);
+  hints.hintButtons(entry, mode);
   if (k.rung) chat?.invite(solutionShown(k) ? "Ask about the solution" : "Tell me what you tried, or ask about the hints");
   else if (k.styleChoice?.id === "socratic") chat?.invite("Your answer to the question, or your own question");
   else chat?.setHint("");
 }
 
-// Hints, under the chat box where the reader is: the next rung; the hidden
-// solution once every rung has been given or their working was marked
-// correct; and after a check, the hint that covers their first wrong step.
-// None while a reply arrives.
-function hintButtons(entry, mode) {
-  const k = kindOf(entry, mode);
-  const chat = entry.card.section(mode)?.chat;
-  if (!k.solution || solutionShown(k) || k.chatJob) { chat?.setNext([]); return; }
-  const rung = k.rung || 1;
-  const see = hintPointedTo(k);
-  const solution = unlocked(k) && { label: "Show the full solution", run: () => showSolution(entry, mode) };
-  const look = see && see <= rung && { label: `Look at Hint ${see} again`, run: () => showHint(entry, mode, see) };
-  const fork = forkable(k) && { label: "Hints for my method", run: () => forkHints(entry, mode) };
-  const next = rung < HINT_RUNGS && { label: `Next hint (${rung + 1} of ${HINT_RUNGS})`, run: () => askFollowUp(entry, mode, "Next hint, please.", { next: true }) };
-  const items = [solution, fork, look, next].filter(Boolean);
-  if (items.length) items[0] = { ...items[0], primary: true };
-  chat?.setNext(items, fork ? FORK_NOTE : see > rung ? `Hint ${see} covers this step.` : "");
-}
 
-// The solution may be shown: every rung given, or a check marked the working correct.
-const markedCorrect = (k) => k.chat.some((x) => x.check && earned(x));
-const unlocked = (k) => (k.rung || 0) >= HINT_RUNGS || markedCorrect(k);
-// The hint a check points to, while that check is the latest thing in the chat (0 if none).
-function hintPointedTo(k) {
-  const last = k.chat[k.chat.length - 1];
-  const check = last?.check;
-  // Their method could not be finished after all: as for a dead end.
-  const n = last?.noRoute ? 2
-    : !check?.hint || !["partly", "notyet"].includes(check.verdict) || !["same", "deadend"].includes(check.route) ? 0
-    : check.hint;
-  // After Hints for my method, the hints up to its stage were written for another method.
-  return k.branch && n <= k.branch.stage ? 0 : n;
-}
-// Bring a hint given earlier back into view. Hint 1 is the answer itself.
-function showHint(entry, mode, n) {
-  const section = entry.card.section(mode);
-  if (!section) return;
-  if (n === 1) { section.showAnswer(); return; }
-  if (!section.chat.showReply(`Hint ${n}`)) section.chat.say(`Hint ${n} is no longer in this chat: it was cleared.`);
-}
 
 // Delete one kind's explanation from a note (asked first, like a note). The
 // note's only explanation takes the note with it.
@@ -391,194 +330,6 @@ async function restoreNotes() {
   markers.set([...entries.values()].map((e) => markerOf(e.note)));
   refreshExport();
   return list.length;
-}
-
-// A small picture of a boxed region, kept with its note.
-async function thumbOf(entry) {
-  if (!entry.selection.box) return null;
-  const img = await entry.image;
-  if (!img) return null;
-  const picture = new Image();
-  picture.src = img.dataUrl;
-  await picture.decode().catch(() => {});
-  const scale = Math.min(1, 480 / Math.max(picture.naturalWidth || 1, picture.naturalHeight || 1));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(picture.naturalWidth * scale));
-  canvas.height = Math.max(1, Math.round(picture.naturalHeight * scale));
-  canvas.getContext("2d").drawImage(picture, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.8);
-}
-
-// Save (or update) a note once one of its kinds has an answer.
-// selection.parts: [{ page, region, text }], what it covers on each of several pages.
-// selection.partial: some of its pages had been unloaded, so words are missing.
-// A note: { id, docId, docName, createdAt, updatedAt, selection, thumb, title,
-//   answers: { [kind]: { answer, deep, deepNote, provider, model, requestKey,
-//     chat?: [{ question, answer, provider, model }] } } }.
-let askedToKeep = false;
-// An entry's saves, deletion and updates from other tabs run one after another.
-const inTurn = (entry, work) => (entry.saving = (entry.saving || Promise.resolve()).then(work).catch(() => storageProblem()));
-function persistNote(entry) {
-  if (forgotten(entry) || entry.removed) return Promise.resolve();
-  return inTurn(entry, () => writeNote(entry));
-}
-const recordOf = (k) => ({
-  answer: k.answer, deep: k.deep, deepNote: k.deepNote, provider: k.provider, model: k.model, requestKey: k.requestKey,
-  ...(k.cutOff && { cutOff: true }), ...(k.style && { style: k.style, styleChoice: k.styleChoice }),
-  ...(k.solution && { solution: k.solution, rung: k.rung }), ...(k.branch && { branch: k.branch }), ...(k.chat.length && { chat: k.chat }),
-});
-function contentOf(entry) {
-  const answers = {};
-  for (const [mode, k] of Object.entries(entry.kinds)) if (k.answer) answers[mode] = recordOf(k);
-  return { title: entry.title || "", answers };
-}
-// A stored note's content, in the form contentOf gives, so the two compare.
-function contentIn(saved) {
-  const note = migrate(saved);
-  const answers = {};
-  for (const [mode, a] of Object.entries(note.answers)) if (a.answer) answers[mode] = recordOf(kindFrom(a));
-  return { title: note.title || "", answers };
-}
-// Whether it saves was settled when it was asked for (persistNote): a save
-// still waiting when another PDF opens is written, to its own document, but
-// nothing from before "Delete all" is.
-async function writeNote(entry) {
-  if (entry.era !== era) return;
-  const home = entry.doc; // the document it belongs to, open or not
-  if (!home.id) { storageProblem(); return; }
-  const now = Date.now();
-  const { text, firstPage, lastPage, anchor, region, box, partial, parts } = entry.selection;
-  const first = !entry.note;
-  const note = entry.note
-    ? { ...entry.note }
-    : {
-        id: newId(), docId: home.id, docName: home.name, createdAt: now,
-        selection: { text, firstPage, lastPage, anchor, region, box, ...(partial && { partial }), ...(parts && { parts }) },
-        thumb: await thumbOf(entry),
-      };
-  const mine = contentOf(entry);
-  Object.assign(note, mine, { updatedAt: now });
-  if (entry.era !== era) return; // everything was deleted while the thumbnail was made
-  // Another tab may have changed it. Gone from storage: written back whole, so new work is not lost.
-  const written = await saveNote(note, (stored) =>
-    (stored && entry.base ? { ...note, ...mergeNote(entry.base, mine, contentIn(stored)) } : note));
-  if (!written) return;
-  entry.note = written; // also when deleted meanwhile, for its Undo
-  entry.base = mine;
-  // Saved. Shown only if its document is still open and it was not deleted meanwhile.
-  if (forgotten(entry) || entry.removed) return;
-  if (!askedToKeep) { askedToKeep = true; askToKeep(); }
-  entries.set(note.id, entry);
-  adopt(entry, written); // what another tab had added
-  if (first) entry.card.setActions(noteActions(entry)); // the kinds menu, without the one now answered
-  refreshExport();
-}
-
-// Show a note as stored. What this tab is asking, or has yet to save, is left
-// as it is, with its old base, so that saving it merges.
-function adopt(entry, saved) {
-  const theirs = contentIn(saved);
-  entry.note = { ...migrate(saved), ...theirs };
-  let changed = false;
-  for (const mode of new Set([...Object.keys(entry.base.answers), ...Object.keys(theirs.answers)])) {
-    const k = entry.kinds[mode];
-    const base = entry.base.answers[mode];
-    const shown = k?.answer ? recordOf(k) : undefined;
-    const now = theirs.answers[mode];
-    if (k?.busy || k?.chatJob || !same(shown, base)) continue;
-    if (same(now, base)) continue;
-    changed = true;
-    if (now) {
-      const into = kindOf(entry, mode);
-      const from = kindFrom(now);
-      const had = into.answer ? { text: into.answer, chat: into.chat } : null; // on show, if anything
-      Object.assign(into, from, (into.answer !== from.answer || (into.solution || "") !== from.solution) && { take: (into.take || 0) + 1 });
-      showAnswer(entry, mode, { text: had?.text !== into.answer, chat: !had || !same(had.chat, into.chat) });
-      entry.base.answers[mode] = now;
-    } else {
-      delete entry.kinds[mode];
-      delete entry.base.answers[mode];
-      entry.card.removeSection(mode);
-    }
-  }
-  if ((entry.title || "") === entry.base.title && theirs.title !== entry.base.title) {
-    entry.title = entry.base.title = theirs.title;
-    entry.card.setTitle(entry.title);
-  }
-  if (changed) {
-    entry.card.setActions(noteActions(entry));
-    refreshMenus(entry);
-  }
-  entry.card.setWhen(shortDate(saved.updatedAt || saved.createdAt));
-  markers.add(markerOf(entry.note));
-}
-
-const leaving = new Map(); // note id -> its deletion by this tab
-// Another tab saved or deleted a note.
-watchNotes(async (id) => {
-  await leaving.get(id); // or a read could find what is being deleted
-  const mine = doc;
-  const began = era;
-  const entry = entries.get(id);
-  if (!entry) {
-    const saved = await noteById(id).catch(() => null);
-    if (!saved || doc !== mine || began !== era || saved.docId !== doc.id || entries.has(id)) return;
-    restoreCard(saved);
-    markers.add(markerOf(entries.get(id).note));
-    refreshExport();
-    return;
-  }
-  await inTurn(entry, async () => {
-    const saved = await noteById(id);
-    if (forgotten(entry) || entry.removed) return;
-    if (saved) { adopt(entry, saved); return; }
-    // Deleted there. Kept while this tab has work on it, which saves it again.
-    if ([...jobs].some((job) => job.entry === entry) || !same(contentOf(entry), entry.base)) return;
-    entry.removed = true;
-    entry.card.remove();
-    entries.delete(id);
-    markers.remove(id);
-    refreshExport();
-  });
-});
-
-async function removeNote(entry) {
-  const note = entry.note;
-  // Never saved (this browser refused): nothing to delete from storage or to undo.
-  if (!note) {
-    discardNote(entry);
-    sidebar.notice("Note removed.");
-    return;
-  }
-  const began = era;
-  dropJobs(entry); // an answer arriving later would save it again
-  entry.removed = true;
-  entry.card.remove();
-  entries.delete(note.id);
-  markers.remove(note.id);
-  refreshExport();
-  // After any save on its way, which would otherwise write it back.
-  const removed = inTurn(entry, () => deleteNote(note.id).catch(() => { /* it may come back on reopening */ }));
-  leaving.set(note.id, removed);
-  sidebar.notice(note.title ? `Deleted “${note.title}”.` : "Note deleted.", {
-    label: "Undo",
-    run: async () => {
-      await removed; // the deletion finishes before the note is put back
-      if (began !== era) return; // everything has been deleted since
-      const last = entry.note; // with any save that was on its way
-      let back = last;
-      try {
-        back = (await saveNote(last, (stored) => (stored
-          ? { ...last, ...mergeNote({ title: "", answers: {} }, contentIn(last), contentIn(stored)) }
-          : last))) || last;
-      } catch { storageProblem(); }
-      // Back in storage either way; shown only in its own document's panel.
-      if (began !== era || doc !== entry.doc || entries.has(note.id)) return; // or another tab brought it back
-      restoreCard(back);
-      markers.add(markerOf(back));
-      refreshExport();
-    },
-  });
 }
 
 $("exportNotes").addEventListener("click", () => {
@@ -1104,9 +855,6 @@ const takePicture = (selection) =>
     ? viewer.captureRegion(selection.anchor.page, selection.region).catch(() => null)
     : Promise.resolve(null);
 
-// What a note knows about one kind of explanation.
-const kindOf = (entry, mode) =>
-  (entry.kinds[mode] ||= { answer: "", deep: false, deepNote: "", busy: false, lastSent: null, chat: [], chatJob: null });
 
 // The reader opened a kind's fold: ask it, unless it has an answer or is on its way.
 function openKind(entry, mode) {
@@ -1193,7 +941,6 @@ async function nameNote(entry) {
   let timer = null;
   try {
     if (ctrl.signal.aborted || entry.title) return;
-    active = job;
     timer = setTimeout(() => ctrl.abort(), NAME_TIMEOUT_MS); // quietly, like any failure here
     const result = await provider.explain({ system, user, key, variant: modelChoice().id, signal: ctrl.signal, onText: () => {} });
     if (result?.cutOff) return; // a name that broke off is not a name
@@ -1205,7 +952,6 @@ async function nameNote(entry) {
   } catch { /* named next time it is opened */ } finally {
     clearTimeout(timer);
     entry.naming = false;
-    if (active === job) active = null;
     jobs.delete(job);
     release();
   }
@@ -1213,38 +959,6 @@ async function nameNote(entry) {
 
 // ---- asking the model ----------------------------------------------------
 
-// Requests run one at a time (free tiers limit requests per minute), in the
-// order asked: a later one waits its turn instead of replacing the one before.
-// A job: { ctrl, entry, undo }; undo puts its fold back when it is stopped.
-let active = null;         // the job being answered
-const jobs = new Set();    // every job asked and not finished, waiting or active
-let queue = Promise.resolve();
-// Resolves when it is this job's turn, with a function to call when it is done.
-function takeTurn() {
-  let release;
-  const done = new Promise((resolve) => { release = resolve; });
-  const ready = queue;
-  queue = queue.then(() => done);
-  return ready.then(() => release);
-}
-
-// Stop a job (the Stop button, Compare models): its fold goes back as it was.
-function stopJob(job) {
-  if (!job || job.stopped) return;
-  job.stopped = true;
-  job.ctrl.abort();
-  if (active === job) active = null;
-  job.undo();
-}
-// A note removed, or another PDF opened: its requests are dropped, quietly.
-function dropJobs(entry = null, mode = null) {
-  for (const job of jobs) {
-    if (entry && job.entry !== entry) continue;
-    if (mode && job.mode !== mode) continue;
-    job.stopped = true;
-    job.ctrl.abort();
-  }
-}
 
 // Not when "Think harder" cannot read pictures and a box on one page has no
 // text: it would get nothing to explain (a box over several pages is read in parts first).
@@ -1442,10 +1156,6 @@ function readSpread(entry, { option, deep, oneGo, signal, onProgress }) {
   });
 }
 
-const picturesSent = ({ image, pageImage, images }) =>
-  images.length
-    ? `${images.length} JPEGs, pages ${images.map((picture) => picture.page).join(", ")}`
-    : image ? `${image.width}×${image.height} JPEG` + (pageImage ? `, and the whole page ${pageImage.width}×${pageImage.height}` : "") : "";
 
 // What tells two boxes apart when their words are the same (or none).
 const boxPlace = (selection) => {
@@ -1471,7 +1181,6 @@ async function compare(entry, mode) {
   const release = await takeTurn();
   try {
     if (ctrl.signal.aborted) return;
-    active = job;
     let prepared;
     try {
       prepared = await prepare(entry, mode, { signal: ctrl.signal, onProgress: (text) => { area.hidden = false; area.textContent = text; } });
@@ -1507,38 +1216,13 @@ async function compare(entry, mode) {
       onStop: () => stopJob(job),
     });
   } finally {
-    if (active === job) active = null;
     jobs.delete(job);
     release();
   }
 }
 
-const seconds = (ms) => (ms / 1000).toFixed(1) + " s";
 const hasAnswer = (entry) => Object.values(entry.kinds).some((k) => k.answer);
 
-// A reply that broke off part-way (connection lost, an error mid-reply, or its
-// length limit) is shown as far as it got, marked as cut off, rather than lost.
-// It is never kept in saved answers, so asking again really asks again.
-const CUT_OFF = "Answer cut off before it finished. Try again for a complete one";
-const CHAT_CUT_OFF = "[Reply cut off before it finished.]";
-const keepPartial = (signal) => (err) => {
-  if (err?.partial?.trim() && !signal.aborted) return { text: err.partial, cutOff: true };
-  throw err;
-};
-// The line under an answer: which model gave a deeper one, and whether it was cut off.
-const statusOf = (k) => [k.deepNote, k.cutOff ? CUT_OFF : "", hintProgress(k)].filter(Boolean).join(". ");
-// Hints: how far up the ladder, and when the hidden solution may be shown.
-const hintProgress = (k) =>
-  !k.rung ? ""
-  : `Hint ${k.rung} of ${HINT_RUNGS}` + (k.branch ? ", following your method" : "") + (
-    solutionShown(k) ? ", full solution shown"
-    : k.rung >= HINT_RUNGS ? ": the full solution can now be shown"
-    : markedCorrect(k) ? ": your working was marked correct, so the full solution can now be shown"
-    : "");
-const solutionShown = (k) => k.chat.some((x) => x.revealed);
-// "What was sent" must not give the solution away.
-const HIDDEN_SOLUTION = "(left out here: it is hidden until every hint has been given)";
-const inTags = (text) => `<solution>\n${text}\n</solution>`;
 class NoProblem extends Error {}
 class CutShort extends Error {}
 const KEPT = "The new answer was cut off before it finished, so the one you had was kept.";
@@ -1690,7 +1374,6 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
   const release = await takeTurn();
   try {
     if (ctrl.signal.aborted) return;
-    active = job;
     if (waiting && !deep) section.loading("Thinking");
     if (!deep && !waiting) offerStopLater();
     started = performance.now(); // timings leave out the wait
@@ -1928,7 +1611,6 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
   } finally {
     clearInterval(ticker);
     clearTimeout(stopTimer);
-    if (active === job) active = null;
     jobs.delete(job);
     release();
   }
@@ -1956,7 +1638,7 @@ async function askFollowUp(entry, mode, question, { next = false, started = fals
   // Every hint given, or working marked correct: asking for the solution is the same as pressing its button, and needs no request.
   if (!next && k.solution && unlocked(k) && !solutionShown(k) && asksForSolution(question)) {
     view.clearBox();
-    showSolution(entry, mode, question);
+    hints.showSolution(entry, mode, question);
     return;
   }
   if (started) view.loading(jobs.size > 0 ? "Waiting for the request before it to finish" : "Thinking");
@@ -1982,7 +1664,7 @@ async function askFollowUp(entry, mode, question, { next = false, started = fals
     if (k.chatJob !== job) return;
     k.chatJob = null;
     section.setActions(kindActions(entry, mode));
-    hintButtons(entry, mode);
+    hints.hintButtons(entry, mode);
   };
   // On abort rather than in undo: a dropped job gets no undo, and a waiting one
   // would otherwise look busy until its turn came.
@@ -1993,7 +1675,7 @@ async function askFollowUp(entry, mode, question, { next = false, started = fals
   k.chatJob = job;
   jobs.add(job);
   section.setActions(kindActions(entry, mode));
-  hintButtons(entry, mode);
+  hints.hintButtons(entry, mode);
   // The note can go (deleted, or all notes deleted) while the question waits.
   const gone = () => ctrl.signal.aborted || !card.el.isConnected;
   let lastSent = null;
@@ -2004,7 +1686,6 @@ async function askFollowUp(entry, mode, question, { next = false, started = fals
   const release = await takeTurn();
   try {
     if (gone()) return;
-    active = job;
     view.loading("Thinking");
     const started = performance.now();
     const questions = [...k.chat.map((x) => x.question), question];
@@ -2089,452 +1770,11 @@ async function askFollowUp(entry, mode, question, { next = false, started = fals
       ...sentAction(),
     ]);
   } finally {
-    if (active === job) active = null;
     jobs.delete(job);
     release();
   }
 }
 
-// ---- checking the reader's working (Hints) ------------------------------
-// Pictures of the reader's own working are marked against the hidden
-// solution by the provider's strongest model ("Think harder").
-
-const MAX_CHECK_PICTURES = 3;
-const CHECK_NOTE_PAID = "Marked by the strongest model: the most expensive request, and the slowest (often up to a minute).";
-const CHECK_NOTE_FREE = "Marked by the strongest model: the slowest (often up to a minute), and it uses more of your free allowance.";
-const CHECK_UNAVAILABLE = "Checking pictures of your working needs a provider whose strongest model reads pictures. Choose one in Settings.";
-
-// Whether checking can be offered with the provider in use, and the line shown under it.
-function checkState() {
-  const provider = getProvider();
-  const max = Math.min(MAX_CHECK_PICTURES, provider.reads?.pictures || MAX_CHECK_PICTURES);
-  if (provider.deepImage === false) return { available: false, note: CHECK_UNAVAILABLE, max };
-  return { available: true, note: provider.free ? CHECK_NOTE_FREE : CHECK_NOTE_PAID, max };
-}
-
-// What a check's verdict is called above it. With no verdict (the marks
-// missing), it is only said to be checked: nothing unlocks or points.
-const checkCaption = (verdict) => (VERDICT_WORDS[verdict] ? `Your working: ${VERDICT_WORDS[verdict]}` : "Your working, checked");
-// A check, in a later chat turn: words only, as the pictures are not sent again.
-function asTalk(x) {
-  if (/^Hints for my method\.?$/.test(x.question || "")) return { ...x, question: "(I asked for hints that follow my method.)" };
-  if (!x.check) return x;
-  const n = x.check.pictures || 1;
-  return {
-    question: `(I sent ${n} picture${n === 1 ? "" : "s"} of my working to be checked.)`,
-    answer: [
-      x.check.reading && `Reading: ${x.check.reading}`,
-      VERDICT_WORDS[x.check.verdict] && `Marked: ${VERDICT_WORDS[x.check.verdict]}.`,
-      x.answer,
-    ].filter(Boolean).join("\n\n"),
-  };
-}
-
-// One request, not a chat turn: the lines, the hidden solution and the
-// pictures, to the strongest model. Text typed in the box is not sent. The
-// pictures stay in the tray until the marking has arrived.
-async function checkWorking(entry, mode, pictures) {
-  const { card, selection } = entry;
-  const k = kindOf(entry, mode);
-  if (!k.answer || !k.solution || k.chatJob || !pictures?.length) return;
-  const section = card.section(mode);
-  const view = section.chat;
-  const provider = getProvider();
-  const key = loadKey();
-  const option = modelChoice();
-  const deepModel = deepChoice() || { label: provider.deepLabel, model: provider.deepLabel, fallback: true };
-  const count = pictures.length;
-  const openSettings = { label: "Open Settings", run: () => settings.open() };
-  const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
-
-  view.start("Check my working", jobs.size > 0, { typed: false, thumbs: pictures.map((p) => p.thumb) });
-  if (provider.needsKey && !key) {
-    view.giveUp(`To check your working, add your ${provider.free ? "free " : ""}${provider.name} key in Settings.`, { bad: true });
-    view.setActions([openSettings]);
-    return;
-  }
-  const state = checkState(); // the provider may have changed since the button was drawn
-  if (!state.available) {
-    view.giveUp(state.note, { bad: true });
-    view.setActions([switchProvider]);
-    return;
-  }
-
-  const ctrl = new AbortController();
-  const job = { ctrl, entry, mode, undo: () => {} };
-  let ticker = null;
-  const settle = () => {
-    if (k.chatJob !== job) return;
-    k.chatJob = null;
-    section.setActions(kindActions(entry, mode));
-    hintButtons(entry, mode);
-  };
-  ctrl.signal.addEventListener("abort", () => {
-    clearInterval(ticker);
-    settle();
-    view.giveUp("Stopped. Your pictures are still there to check again.");
-  });
-  k.chatJob = job;
-  jobs.add(job);
-  section.setActions(kindActions(entry, mode));
-  hintButtons(entry, mode);
-  const gone = () => ctrl.signal.aborted || !card.el.isConnected;
-  let lastSent = null;
-  const sentAction = () => (testing.showTiming() && lastSent
-    ? [{ label: "What was sent", run: () => showRequest(view.sentArea(), lastSent) }]
-    : []);
-
-  // The wait in seconds, until the feedback starts: the strong model is slow.
-  let started = performance.now();
-  let firstAt = null;
-  let heard = false; // anything has arrived: the working is being read out
-  let asking = deepModel.model;
-  let progress = ""; // reading a box over many pages first
-  const tick = () => {
-    if (gone() || firstAt !== null) return;
-    if (progress) { view.loading(progress); return; }
-    const waited = Math.round((performance.now() - started) / 1000);
-    view.loading(`${heard ? "Reading your working" : "Checking your working"} with ${asking}: ${waited} s so far. This can take a minute or more`);
-  };
-
-  const release = await takeTurn();
-  try {
-    if (gone()) return;
-    active = job;
-    started = performance.now();
-    tick();
-    ticker = setInterval(tick, 1000);
-    const { system, user, parts, stable, image, pageImage, images, sent } = await prepare(entry, mode, {
-      deep: true, checking: count, solution: k.solution, signal: ctrl.signal,
-      onProgress: (text) => { progress = text; tick(); },
-    });
-    if (gone()) return;
-    progress = "";
-    started = performance.now(); // timings leave out reading the pages
-    tick();
-    // The working goes last, after any picture of the problem.
-    const working = pictures.map(({ mime, base64, width, height }) => ({ mime, base64, width, height }));
-    const all = [...images, ...working];
-    const shown = picturesSent({ image, pageImage, images });
-    lastSent = {
-      provider: provider.name,
-      model: deepModel.label,
-      summary: sent.join(" · "),
-      system: system.replace(inTags(k.solution), inTags(HIDDEN_SOLUTION)),
-      user,
-      image: [shown, `your working: ${working.map((p) => `${p.width}×${p.height}`).join(", ")} JPEG`].filter(Boolean).join("; "),
-    };
-    // The same lines, solution and pictures are marked the same: the pictures are known by their digests.
-    const region = !selection.box ? null : selection.parts?.length > 1 ? boxPlace(selection) : selection.region;
-    const digests = await Promise.all(working.map((p) => textDigest(p.base64))).catch(() => null);
-    const requestKey = digests && await textDigest(JSON.stringify({
-      provider: provider.id, model: "check:" + deepModel.id, system, user, doc: doc.id, page: selection.firstPage, region, pictures: digests,
-    })).catch(() => null);
-    const saved = requestKey ? await savedAnswer(requestKey).catch(() => null) : null;
-    if (gone()) return;
-
-    let streamed = "";
-    const onText = (delta) => {
-      if (gone()) return;
-      heard = true;
-      streamed += delta;
-      const parsed = readCheck(streamed, { arriving: true });
-      if (parsed.waiting) { tick(); return; } // still the reading: "Reading your working"
-      firstAt ??= performance.now();
-      view.setText(parsed.feedback, parsed);
-    };
-    const send = (level, signal) =>
-      provider.explain({ system, user, parts, stable, image, pageImage, images: all, key, deep: level, variant: option.id, deepVariant: deepModel.id, signal, onText })
-        .catch(keepPartial(signal));
-    const strong = saved ? null : await askStrong({
-      provider, deepModel, signal: ctrl.signal, send, heard: () => heard,
-      onFallback: () => { asking = provider.deepFallbackLabel; tick(); },
-    });
-    const result = saved || strong.result;
-    const fellBack = !!strong?.fellBack;
-    const waitMs = strong?.waitMs || 0;
-    if (gone()) return;
-    clearInterval(ticker);
-    const parsed = readCheck(tidyReply(String(result?.text ?? "")));
-    if (!parsed.feedback && !parsed.reading) throw new Error("the provider returned no text");
-    const answer = [parsed.feedback, result.cutOff ? CHAT_CUT_OFF : ""].filter(Boolean).join("\n\n");
-    const caption = checkCaption(parsed.verdict);
-    const check = {
-      verdict: parsed.verdict, route: parsed.route, hint: parsed.hint, reading: parsed.reading,
-      pictures: count, thumbs: pictures.map((p) => p.thumb), ...(result.cutOff && { cutOff: true }),
-    };
-    const done = performance.now();
-    k.chat = [...k.chat, { question: "Check my working", answer, caption, check, provider: provider.name, model: result.model }];
-    settle();
-    section.setStatus(statusOf(k));
-    inviteAnswer(entry, mode);
-    view.finish(answer, [
-      fellBack ? `${deepModel.model} had not started after ${Math.round(waitMs / 1000)} seconds, so this was marked by ${provider.deepFallbackLabel}.` : "",
-      result.cutOff ? "The marking was cut off before it finished. Press Check my working to try again." : "",
-    ].filter(Boolean).join(" "), caption, check);
-    if (!result.cutOff) view.clearPictures(); // kept to try again
-    if (testing.showTiming()) {
-      view.setTiming([
-        ...(saved ? [`From saved answers (first asked ${shortDate(saved.savedAt)}); nothing was sent`] : []),
-        `Feedback began ${seconds((firstAt ?? done) - started)}`,
-        `full answer ${seconds(done - started)}`,
-        provider.name,
-        result.model ?? "model not reported",
-        `verdict ${parsed.verdict || "missing"}`,
-        `route ${parsed.route || "missing"}`,
-        ...(parsed.hint ? [`see hint ${parsed.hint}`] : []),
-        ...(result.cutOff ? ["cut off"] : []),
-        ...(result.cache ? [result.cache] : []),
-        ...sent,
-      ].join(" · "));
-    }
-    view.setActions(sentAction());
-    if (requestKey && !saved && !result.cutOff) {
-      saveAnswer(requestKey, { text: result.text, model: result.model, thinking: result.thinking, provider: provider.id }).catch(() => {});
-    }
-    await persistNote(entry);
-  } catch (err) {
-    if (gone() || err?.name === "AbortError") return;
-    settle();
-    view.giveUp(
-      (err instanceof CannotRead ? err.message : friendlyMessage(err, provider.name)) + " Your pictures are still there to check again.",
-      { detail: err?.detail, bad: true },
-    );
-    view.setActions([
-      ...(err?.kind === "key" ? [openSettings] : []),
-      ...(suggestsSwitch(err) ? [switchProvider] : []),
-      ...sentAction(),
-    ]);
-  } finally {
-    clearInterval(ticker);
-    if (active === job) active = null;
-    jobs.delete(job);
-    release();
-  }
-}
-
-// ---- hints for the reader's own method (Hints) ---------------------------
-// A check found their method differs from the stored solution's but can still
-// work. A hidden solution is worked out along it, from their working as read
-// (not the pictures again), and the hints follow it from then on: the first
-// of them comes at once, in the same exchange.
-
-const FORK_NOTE = "Hints for my method works out a solution that follows your working, with the strongest model: slower and dearer than a hint.";
-const NO_ROUTE_REPLY = "Worked through, your method doesn't lead to a solution after all, so the hints stay as they were. Hint 2 covers which technique applies.";
-
-// The check a fork would start from: the latest exchange, if it found a
-// different method that can still work, and the solution is still held back.
-function forkable(k) {
-  const last = k.chat[k.chat.length - 1];
-  const check = last?.check;
-  if (!check || check.forked || check.route !== "other" || !["partly", "notyet"].includes(check.verdict) || !check.reading) return null;
-  return unlocked(k) || solutionShown(k) ? null : last;
-}
-
-async function forkHints(entry, mode) {
-  const { card, selection } = entry;
-  const k = kindOf(entry, mode);
-  const from = forkable(k);
-  if (!k.answer || !k.solution || k.chatJob || !from) return;
-  const section = card.section(mode);
-  const view = section.chat;
-  const provider = getProvider();
-  const key = loadKey();
-  const option = modelChoice();
-  const deepModel = deepChoice() || { label: provider.deepLabel, model: provider.deepLabel, fallback: true };
-  const openSettings = { label: "Open Settings", run: () => settings.open() };
-  const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
-  const question = "Hints for my method";
-
-  view.start(question, jobs.size > 0, { typed: false });
-  if (provider.needsKey && !key) {
-    view.giveUp(`To get hints for your method, add your ${provider.free ? "free " : ""}${provider.name} key in Settings.`, { bad: true });
-    view.setActions([openSettings]);
-    return;
-  }
-
-  const ctrl = new AbortController();
-  const job = { ctrl, entry, mode, undo: () => {} };
-  let ticker = null;
-  const settle = () => {
-    if (k.chatJob !== job) return;
-    k.chatJob = null;
-    section.setActions(kindActions(entry, mode));
-    hintButtons(entry, mode);
-  };
-  ctrl.signal.addEventListener("abort", () => {
-    clearInterval(ticker);
-    settle();
-    view.giveUp("Stopped. The hints are as they were.");
-  });
-  k.chatJob = job;
-  jobs.add(job);
-  section.setActions(kindActions(entry, mode));
-  hintButtons(entry, mode);
-  const gone = () => ctrl.signal.aborted || !card.el.isConnected;
-  let lastSent = null;
-  const sentAction = () => (testing.showTiming() && lastSent
-    ? [{ label: "What was sent", run: () => showRequest(view.sentArea(), lastSent) }]
-    : []);
-
-  let started = performance.now();
-  let heard = false;
-  let asking = deepModel.model;
-  let progress = "";
-  const tick = () => {
-    if (gone()) return;
-    if (progress) { view.loading(progress); return; }
-    const waited = Math.round((performance.now() - started) / 1000);
-    view.loading(`Working out a solution along your method with ${asking}: ${waited} s so far. This can take a minute or more`);
-  };
-
-  let forked = false;
-  const release = await takeTurn();
-  try {
-    if (gone()) return;
-    active = job;
-    started = performance.now();
-    tick();
-    ticker = setInterval(tick, 1000);
-    const { system, user, parts, stable, image, pageImage, images, sent } = await prepare(entry, mode, {
-      deep: true, forking: from.check.reading, solution: k.solution, signal: ctrl.signal,
-      onProgress: (text) => { progress = text; tick(); },
-    });
-    if (gone()) return;
-    progress = "";
-    started = performance.now();
-    tick();
-    lastSent = {
-      provider: provider.name,
-      model: deepModel.label,
-      summary: sent.join(" · "),
-      system: system.replace(inTags(k.solution), inTags(HIDDEN_SOLUTION)),
-      user,
-      image: picturesSent({ image, pageImage, images }),
-    };
-    const region = !selection.box ? null : selection.parts?.length > 1 ? boxPlace(selection) : selection.region;
-    const requestKey = await textDigest(JSON.stringify({
-      provider: provider.id, model: "fork:" + deepModel.id, system, user, doc: doc.id, page: selection.firstPage, region,
-    })).catch(() => null);
-    const saved = requestKey ? await savedAnswer(requestKey).catch(() => null) : null;
-    if (gone()) return;
-
-    const send = (level, signal) =>
-      provider.explain({ system, user, parts, stable, image, pageImage, images, key, deep: level, variant: option.id, deepVariant: deepModel.id, signal, onText: () => { heard = true; } })
-        .catch(keepPartial(signal));
-    const strong = saved ? null : await askStrong({
-      provider, deepModel, signal: ctrl.signal, send, heard: () => heard,
-      onFallback: () => { asking = provider.deepFallbackLabel; tick(); },
-    });
-    const result = saved || strong.result;
-    if (gone()) return;
-    clearInterval(ticker);
-    const text = tidyReply(String(result?.text ?? ""));
-    if (result.cutOff || !text.trim()) {
-      throw new CannotRead("The solution along your method couldn't be finished, so the hints are as they were. Try again, or choose another model in Settings.");
-    }
-    const fork = readFork(text);
-    const timingLine = (extra) => {
-      if (!testing.showTiming()) return;
-      view.setTiming([
-        ...(saved ? [`From saved answers (first asked ${shortDate(saved.savedAt)}); nothing was sent`] : []),
-        `solved in ${seconds(performance.now() - started)}`,
-        provider.name,
-        result.model ?? "model not reported",
-        ...(strong?.fellBack ? [`fell back to ${provider.deepFallbackLabel}`] : []),
-        extra,
-        ...sent,
-      ].join(" · "));
-    };
-    if (fork.noRoute) {
-      // Not saved: a later fork looks afresh.
-      k.chat = [...k.chat, { question, answer: NO_ROUTE_REPLY, noRoute: true, provider: provider.name, model: result.model }];
-      settle();
-      section.setStatus(statusOf(k));
-      inviteAnswer(entry, mode);
-      view.finish(NO_ROUTE_REPLY);
-      timingLine("no route");
-      view.setActions(sentAction());
-      await persistNote(entry);
-      return;
-    }
-    if (requestKey && !saved) {
-      saveAnswer(requestKey, { text: result.text, model: result.model, thinking: result.thinking, provider: provider.id }).catch(() => {});
-    }
-    // The fork: the hints follow this solution now, from the stage their working reached.
-    const at = k.chat.indexOf(from);
-    k.chat = k.chat.map((x) => (x === from ? { ...x, check: { ...x.check, forked: true } } : x));
-    k.branch = {
-      original: k.branch?.original ?? k.solution,
-      originalRung: k.branch?.originalRung ?? (k.rung || 1),
-      stage: fork.stage || k.rung || 1,
-      provider: provider.name,
-      model: result.model || (strong?.fellBack ? provider.deepFallbackLabel : deepModel.model),
-    };
-    k.solution = fork.solution;
-    k.rung = fork.stage || k.rung || 1;
-    view.markFork(at);
-    timingLine(`stage ${fork.stage || "missing"}`);
-    forked = true;
-    settle();
-    await persistNote(entry); // kept even if the hint after it fails: Next hint then gives it
-  } catch (err) {
-    if (gone() || err?.name === "AbortError") return;
-    settle();
-    view.giveUp(err instanceof CannotRead ? err.message : friendlyMessage(err, provider.name), { detail: err?.detail, bad: true });
-    view.setActions([
-      ...(err?.kind === "key" ? [openSettings] : []),
-      ...(suggestsSwitch(err) ? [switchProvider] : []),
-      ...sentAction(),
-    ]);
-  } finally {
-    clearInterval(ticker);
-    if (active === job) active = null;
-    jobs.delete(job);
-    release();
-  }
-  // The first hint along their method, in the same exchange.
-  if (forked && card.el.isConnected) askFollowUp(entry, mode, "Hints for my method.", { next: true, started: true });
-}
-
-// The "Think harder" model, or as it does, the provider's quicker model if the
-// strong one has produced nothing after a set wait. send(level, signal) makes
-// the request; heard() says whether anything has arrived.
-// Returns { result, fellBack, waitMs }.
-async function askStrong({ provider, deepModel, signal, send, heard, onFallback = () => {} }) {
-  const waitMs = provider.deepFallbackAfterMs && deepModel.fallback ? (testing.deepWaitMs() ?? provider.deepFallbackAfterMs) : 0;
-  let inner = new AbortController();
-  const relay = () => inner.abort();
-  signal.addEventListener("abort", relay);
-  let switched = false;
-  const timer = waitMs ? setTimeout(() => { if (!heard()) { switched = true; inner.abort(); } }, waitMs) : null;
-  try {
-    return { result: await send(true, inner.signal), fellBack: false, waitMs };
-  } catch (err) {
-    if (!switched || signal.aborted) throw err;
-    onFallback();
-    inner = new AbortController();
-    return { result: await send("fallback", inner.signal), fellBack: true, waitMs };
-  } finally {
-    clearTimeout(timer);
-    signal.removeEventListener("abort", relay);
-  }
-}
-
-// Hints, after the last rung: the hidden solution, shown in the chat as the
-// reply to the button or to what the reader typed. No request is sent.
-function showSolution(entry, mode, question = "Show me the full solution.") {
-  const k = kindOf(entry, mode);
-  if (!k.solution || solutionShown(k) || k.chatJob) return;
-  // After Hints for my method, the solution is the one worked out along their method.
-  k.chat = [...k.chat, { question, answer: k.solution, revealed: true, caption: "Full solution", provider: k.branch?.provider ?? k.provider, model: k.branch?.model ?? k.model }];
-  const section = entry.card.section(mode);
-  section.chat.show(k.chat);
-  section.setStatus(statusOf(k));
-  section.setActions(kindActions(entry, mode));
-  inviteAnswer(entry, mode);
-  persistNote(entry);
-}
 
 function clearChat(entry, mode, button) {
   const label = kindLabel(mode);
@@ -2570,6 +1810,20 @@ function clearChat(entry, mode, button) {
     });
   });
 }
+
+// Saving notes, merging another tab's changes, and deleting with Undo. era and doc change, so they are read when used.
+const { persistNote, removeNote, inTurn } = createPersistence({
+  storageProblem, forgotten, entries, noteActions, refreshExport, showAnswer, refreshMenus, markers, markerOf, restoreCard, discardNote, sidebar,
+  get era() { return era; },
+  get doc() { return doc; },
+});
+
+// Hints (the next hint, checking the reader's working, hints for their own method, the full solution).
+// What they take from here is passed in; the open document is read when needed, as it can change.
+const hints = createHints({
+  askFollowUp, kindActions, inviteAnswer, persistNote, prepare, boxPlace, showRequest, settings,
+  get doc() { return doc; },
+});
 
 // Everything is wired up (tests wait for this).
 document.documentElement.dataset.ready = "1";

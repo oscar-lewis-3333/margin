@@ -62,13 +62,13 @@ Today everything is checked by hand in three browsers. Bugs 53 and 54 in BUG_FIX
 
 **Cost:** small to medium: a prompt, and a retry on a wrong password.
 
-## 7. Split `js/app.js` (Internal)
+## 7. Split `js/app.js` (Internal): done
 
-**What:** move the Hints feature (check, fork, hint ladder, about 600 lines) and note saving and merging into their own modules.
+Hints (`hints.js`, `hintstate.js`), note saving and merging (`persistence.js`, `notemodel.js`), the job queue (`jobs.js`) and reply helpers (`replyutil.js`) are out of `app.js`, which went from about 2,575 to about 1,700 lines. The moved code is unchanged apart from how it is wired in. Hints and Check my working were confirmed in a real browser.
 
-**Why:** `app.js` is about 2,575 lines. Everything is wired through one scope, so a change in one feature is hard to check against the others.
+Optional further splits, not part of the idea: the picture dialog and zoom, selection reading, drag-and-drop, and `restoreNotes`/`restoreCard`.
 
-**Cost:** medium, and risky without idea 1 first, which is why it comes after it.
+Still to confirm by hand: deleting a note, and two tabs open on the same PDF (these go through `persistence.js`).
 
 ## Not yet worked out
 
