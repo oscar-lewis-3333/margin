@@ -3,7 +3,7 @@
 // and each is handed only to the provider it belongs to.
 import { PROVIDERS, chosenProvider, chooseProvider, getProvider } from "./providers/index.js";
 import { friendlyMessage } from "./providers/errors.js";
-import { DEFAULT_READER, MODES, CODE_LANGUAGES, STYLES, STYLE_NOTE_CHARS } from "./prompt.js";
+import { DEFAULT_READER, MODES, CODE_LANGUAGES, STYLES, STYLE_NOTE_CHARS, SUMMARY_LENGTHS, DEFAULT_SUMMARY_LENGTH } from "./prompt.js";
 import { testing } from "./testing.js";
 import { APP_NAME } from "./name.js";
 
@@ -11,6 +11,8 @@ const AUTO_NAME = "margin.autoExplain";
 const READER_NAME = "margin.readerLevel";
 const STYLE_NAME = "margin.teachingStyle";
 const STYLE_NOTE_NAME = "margin.teachingStyleNote";
+const SUMMARY_LENGTH_NAME = "margin.summaryLength";
+const CHOOSE_LENGTH_NAME = "margin.chooseSummaryLength";
 const MODE_NAME = "margin.mode";
 const CHOOSE_NAME = "margin.chooseMode";
 // A new name (it was margin.confirmDelete), so asking is on again for everyone
@@ -77,6 +79,11 @@ export function teachingStyle() {
   const style = STYLES.some((s) => s.id === id) ? id : STYLES[0].id;
   return { id: style, note: style === "other" ? read(STYLE_NOTE_NAME) || "" : "" };
 }
+// How long a new Summary is (an id from SUMMARY_LENGTHS); each summary can then be made shorter or longer.
+export function summaryLength() {
+  const id = read(SUMMARY_LENGTH_NAME);
+  return SUMMARY_LENGTHS.some((l) => l.id === id) ? id : DEFAULT_SUMMARY_LENGTH;
+}
 // Which kind of explanation new highlights get.
 export function currentMode() {
   const id = read(MODE_NAME);
@@ -87,6 +94,8 @@ export function setMode(id) {
 }
 // Highlights wait for a click on one of the kinds, instead of using "Explain as".
 export const chooseModeAfter = () => read(CHOOSE_NAME) === "1";
+// A Summary waits for a click on its length, instead of using the one in the panel.
+export const chooseLengthAfter = () => read(CHOOSE_LENGTH_NAME) === "1";
 // Deleting a note (from its marker or its Delete button) asks first, unless turned off.
 export const confirmDelete = () => read(CONFIRM_DELETE_NAME) !== "0";
 export const setConfirmDelete = (on) => write(CONFIRM_DELETE_NAME, on ? null : "0");
@@ -206,13 +215,28 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {} } = {}
     fit(styleNote);
   });
 
+  // The summary length can be changed in Settings and at the top of the panel, for each highlight; the two
+  // places are kept in step.
+  const lengthBoxes = [$("summaryLength"), $("panelSummaryLength")];
+  const showLength = () => { for (const box of lengthBoxes) box.value = summaryLength(); };
+  for (const box of lengthBoxes) {
+    for (const l of SUMMARY_LENGTHS) box.add(new Option(l.label, l.id));
+    box.addEventListener("change", (e) => {
+      write(SUMMARY_LENGTH_NAME, e.target.value === DEFAULT_SUMMARY_LENGTH ? null : e.target.value);
+      showLength();
+    });
+  }
+  showLength();
+
   // focus: "provider" opens with the provider list focused; "switch" with the
   // model list, for a failure that suggests another model; otherwise the key box.
   function open(focus) {
     showProvider();
     $("readerLevel").value = readerLevel();
     showStyle();
+    showLength();
     $("chooseMode").checked = chooseModeAfter();
+    $("chooseSummaryLength").checked = chooseLengthAfter();
     $("confirmDelete").checked = confirmDelete();
     $("pictureOverPdf").checked = pictureOverPdf();
     showLanguages();
@@ -247,6 +271,7 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {} } = {}
   });
   $("autoExplain").addEventListener("change", (e) => write(autoName(chosenProvider()), e.target.checked ? "1" : "0"));
   $("chooseMode").addEventListener("change", (e) => write(CHOOSE_NAME, e.target.checked ? "1" : null));
+  $("chooseSummaryLength").addEventListener("change", (e) => write(CHOOSE_LENGTH_NAME, e.target.checked ? "1" : null));
   $("confirmDelete").addEventListener("change", (e) => setConfirmDelete(e.target.checked));
   // Both languages can be changed in Settings and at the top of the panel;
   // the two places are kept in step.

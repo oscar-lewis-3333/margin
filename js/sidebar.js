@@ -114,7 +114,10 @@ export function createSidebar() {
   // choices: a function (one "Explain" button) or [{ label, run, primary }].
   // onDismiss: the reader closed it (×, or Escape in app.js), e.g. a box drawn by mistake.
   // choices: a list of kinds to choose from, none standing out until pointed at.
-  function setPending(quote, choices, onDismiss, { choices: picking = false } = {}) {
+  // heading: a line above the choices that says what they choose.
+  // menu: a drop-down list under it, with a button that goes on with the one chosen:
+  // { options: [{ label, value }], value (the one shown first), action (the button), run(value) }.
+  function setPending(quote, choices, onDismiss, { choices: picking = false, heading = "", menu = null } = {}) {
     pending.textContent = "";
     const close = makeButton("×", () => onDismiss?.());
     close.classList.add("icon", "plain", "pending-close");
@@ -124,9 +127,16 @@ export function createSidebar() {
     q.textContent = "“" + quote + "”";
     const list = typeof choices === "function" ? [{ label: "Explain", run: choices, primary: true }] : choices;
     const row = document.createElement("div");
-    row.className = "pending-actions" + (picking ? " pending-choices" : "");
-    for (const { label, run, primary } of list) row.append(makeButton(label, run, primary));
-    pending.append(close, q, row);
+    row.className = "pending-actions" + (picking ? " pending-choices" : "") + (menu ? " pending-menu" : "");
+    if (menu) {
+      const select = document.createElement("select");
+      select.setAttribute("aria-label", heading || "Choose");
+      for (const o of menu.options) select.add(new Option(o.label, o.value));
+      select.value = menu.value;
+      row.append(select, makeButton(menu.action, () => menu.run(select.value), true));
+    } else for (const { label, run, primary } of list) row.append(makeButton(label, run, primary));
+    const title = heading && Object.assign(document.createElement("p"), { className: "pending-heading", textContent: heading });
+    pending.append(close, q, ...(title ? [title] : []), row);
     pending.hidden = false;
     refreshEmpty();
   }

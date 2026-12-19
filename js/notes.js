@@ -2,6 +2,7 @@
 // beside each explained passage, and the Markdown export.
 import { APP_NAME } from "./name.js";
 import { workingSent, workingMarkdown } from "./working.js";
+import { summaryLengthLabel } from "./prompt.js";
 
 // Markers live inside PDF.js's page elements, which it empties when it
 // redraws a page (zooming, or scrolling far away and back), so they are put
@@ -156,7 +157,7 @@ export function notesToMarkdown(docName, notes, kinds, labelFor = (id) => kinds.
       const a = note.answers?.[kind.id];
       if (!a?.answer) continue;
       out.push("", `### ${labelFor(kind.id, a)}`, "", a.answer.trim(), "");
-      const about = [a.deep ? "Deeper answer" : null, a.cutOff ? "Answer cut off before it finished" : null, a.style ? `Style: ${a.style}` : null, [a.provider, a.model].filter(Boolean).join(", ")].filter(Boolean);
+      const about = [a.deep ? "Deeper answer" : null, a.cutOff ? "Answer cut off before it finished" : null, a.style ? `Style: ${a.style}` : null, a.summaryLength ? `Length: ${summaryLengthLabel(a.summaryLength)}` : null, [a.provider, a.model].filter(Boolean).join(", ")].filter(Boolean);
       if (about.length) out.push(`*${about.join(" · ")}*`);
       // The chat that followed, in order; a revealed Hints solution and a check of the reader's working are labelled as such.
       for (const x of a.chat || []) {

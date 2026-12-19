@@ -80,6 +80,12 @@ An earlier version put MathLive maths fields inside the text. They could not be 
 
 **Later:** the reader's own shortcuts (for example `x/y` becomes `\\frac{x}{y}`), kept in `localStorage`. Not wanted: automatic calculation (typing `sqrt(4)=` and getting `2`).
 
+## 9. Summary length (Feature): built, being tried
+
+A Summary is no longer capped at five sentences. It has four lengths: **One line**, **Short** (what Summary always was, and still the default), **Medium** (one paragraph, about 12% of the lines, 60 to 200 words) and **Detailed** (about 25%, 120 to 500 words, in short paragraphs). The numbers come from the size of the lines (pages read in parts count about 600 words each) and are kept well under the original; 500 words is as much as a free model can write. The length for new summaries is chosen at the top of the panel, under "Explain as", for each highlight, and in Settings › Explanations › Summary length (the two are one setting), and a setting, "Choose the length of a summary after each highlight" (like choosing the kind), makes a Summary wait for a click on One line, Short, Medium or Detailed instead (after the kind, if that is also chosen after each highlight; a summary added from a note's menu uses the panel's length), and each summary has **Shorter** and **Longer** buttons that ask again one step away (an answer already seen is not paid for twice; the buttons are not shown once there is a chat about the summary, as for Try again). The length is kept with the note and shown under the answer.
+
+**Next:** the form of a summary, apart from its length (key points, headline then detail, follows the structure, revision card, argument map, and the reader's own description), as teaching styles are for explanations.
+
 ## Not yet worked out
 
 Worth discussing, but I have not looked into them enough to size them:

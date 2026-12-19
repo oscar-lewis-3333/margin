@@ -1,5 +1,6 @@
 // Small pure helpers for showing and saving the replies of the model.
 import { hintProgress } from "./hintstate.js";
+import { summaryLengthLabel } from "./prompt.js";
 
 export const shortDate = (ms) => {
   const d = new Date(ms);
@@ -26,4 +27,4 @@ export const keepPartial = (signal) => (err) => {
 };
 
 // The line under an answer: which model gave a deeper one, and whether it was cut off.
-export const statusOf = (k) => [k.deepNote, k.cutOff ? CUT_OFF : "", hintProgress(k)].filter(Boolean).join(". ");
+export const statusOf = (k) => [k.deepNote, k.cutOff ? CUT_OFF : "", k.summaryLength && `Length: ${summaryLengthLabel(k.summaryLength)}`, hintProgress(k)].filter(Boolean).join(". ");

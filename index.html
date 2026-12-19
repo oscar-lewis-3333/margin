@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.19-5";
-    window.MARGIN_FINGERPRINT = "d90876756d6bfa0a";
+    window.MARGIN_VERSION = "2026.12.19-11";
+    window.MARGIN_FINGERPRINT = "5203092a94e71f23";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -236,6 +236,10 @@
           <select id="modeSelect"></select>
         </div>
         <div class="tools-row">
+          <label for="panelSummaryLength">Summary length</label>
+          <select id="panelSummaryLength" title="How long a new Summary is. You can change it for each highlight; a summary can also be made shorter or longer afterwards."></select>
+        </div>
+        <div class="tools-row">
           <label for="panelLanguage">Write in</label>
           <input id="panelLanguage" type="text" list="languageList" autocomplete="off" placeholder="English"
                  title="The language explanations are written in. Type any language.">
@@ -310,6 +314,9 @@
       <select id="teachingStyle"></select>
       <textarea id="teachingStyleOther" rows="2" maxlength="200" autocomplete="off" aria-label="Describe how you like to be taught" placeholder="For example: short sentences, a friendly tone, an analogy and then the steps" hidden></textarea>
       <p class="hint">How Intuition, Define the terms and Why is this step true are taught, and follow-up questions about them.</p>
+      <label for="summaryLength">Summary length</label>
+      <select id="summaryLength"></select>
+      <p class="hint">How long a new Summary is. Each summary also has Shorter and Longer buttons.</p>
       <div class="settings-pair">
         <div>
           <label for="answerLanguage">Write explanations in</label>
@@ -328,6 +335,8 @@
       <p class="hint">When off, a highlight waits in the panel until you press Explain. <span id="autoNote"></span></p>
       <label class="check"><input id="chooseMode" type="checkbox">
         Choose the kind of explanation after each highlight</label>
+      <label class="check"><input id="chooseSummaryLength" type="checkbox">
+        Choose the length of a summary after each highlight</label>
       <label class="check"><input id="pictureOverPdf" type="checkbox" checked>
         Show enlarged box pictures over the PDF</label>
       <p class="hint">When off, they are centred in the whole window.</p>

@@ -424,6 +424,9 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 }
 .pending[hidden] { display: none; }
 .pending .card-quote-text { margin: 0 0 8px; padding-right: 28px; } /* clear of the × */
+.pending-heading { margin: 0 0 6px; font-weight: 600; }
+.pending-menu select { flex: 1; min-width: 0; height: 34px; padding: 0 6px; font: inherit; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--ink); }
+@media (pointer: coarse) { .pending-menu select { min-height: 40px; } }
 .pending-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .card { cursor: pointer; }
 .card:hover { border-color: var(--line-strong); }
