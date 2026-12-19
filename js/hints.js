@@ -211,7 +211,7 @@ export function createHints(ctx) {
         fellBack ? `${deepModel.model} had not started after ${Math.round(waitMs / 1000)} seconds, so this was marked by ${provider.deepFallbackLabel}.` : "",
         result.cutOff ? "The marking was cut off before it finished. Press Check my working to try again." : "",
       ].filter(Boolean).join(" "), caption, check);
-      if (!result.cutOff) view.clearWorking(); // kept to try again
+      if (!result.cutOff) view.clearWorking(typed); // kept to try again
       if (testing.showTiming()) {
         view.setTiming([
           ...(saved ? [`From saved answers (first asked ${shortDate(saved.savedAt)}); nothing was sent`] : []),

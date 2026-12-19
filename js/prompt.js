@@ -850,6 +850,9 @@ const CODE_FORMAT =
   "inside the code. Apart from the one fenced code block, reply in plain text " +
   "with no Markdown.";
 
+// Text a person typed (or that was read from their pictures), put between tags in a request: a tag of the
+// same name in it is written as plain text, so it cannot end the tag early.
+const noTag = (text, tag) => text.replace(new RegExp(`<(/?)${tag}>`, "gi"), `&lt;$1${tag}>`);
 // lines: the text being explained ("" when only an image is available).
 // pieces: document text before the lines, cut at page breaks.
 // cited: [{ label, page, text }].
@@ -883,7 +886,7 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
   const code = kindLang(mode); // "Test it in ..." kinds name their language
   const summary = mode === "summary";
   const hints = mode === "hints";
-  const typedWorking = typed.trim();
+  const typedWorking = noTag(typed.trim(), "working");
   const marking = hints && (checking > 0 || !!typedWorking);
   const fork = hints && !!forking.trim();
   const task = marking ? HINTS_MARK(solution, checking, !!typedWorking) : fork ? HINTS_FORK(solution) : chat
@@ -959,7 +962,7 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
       "of their working, to be marked; any images before them show the problem.";
   }
   if (marking && typedWorking) user += "\n\nWorking (typed by them, a line for each step, in text with the maths between dollar signs), to be marked:\n<working>\n" + typedWorking + "\n</working>";
-  if (fork) user += "\n\nWorking (theirs, as read from pictures of it):\n<working>\n" + forking.trim() + "\n</working>";
+  if (fork) user += "\n\nWorking (theirs, as read from pictures of it):\n<working>\n" + noTag(forking.trim(), "working") + "\n</working>";
   if (unhelpful.trim() && !hints) { // Hints tries again by solving afresh
     user +=
       "\n\nThe reader was not satisfied with this earlier reply to the same lines:\n" +

@@ -3,7 +3,7 @@ import { renderReply } from "./math.js";
 import { readPicture, CannotUsePicture } from "./pictures.js";
 import { earned } from "./notes.js";
 import { createComposer } from "./composer.js";
-import { workingLines, workingText, tooLong, tidyMaths } from "./working.js";
+import { workingLines, workingText, tooLong, tidyMaths, MAX_WORKING_CHARS } from "./working.js";
 
 // Bring part of the panel into view and mark it briefly ("Look at Hint 2 again").
 export function pointTo(el) {
@@ -241,6 +241,11 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     // A question typed under Hints is tidied the same way as working (see tidyMaths).
     const text = (composer ? box.value.split("\n").map(tidyMaths).join("\n") : box.value).trim();
     if (!text || current) return;
+    // The plain box is limited by maxLength; this one holds more, for working, so a question is limited here.
+    if (composer && text.length > MAX_QUESTION) {
+      say(`Questions are limited to ${MAX_QUESTION.toLocaleString("en")} characters. Shorten it, or press Check my working for longer working.`, true);
+      return;
+    }
     box.focus({ preventScroll: true }); // the Send button is about to be hidden
     onSend(text);
   }
@@ -250,6 +255,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     const over = !!composer && tooLong(box.value.split("\n"));
     if (composer) say(over ? "That is a lot to check: only the first part of it will be sent." : "", over);
   });
+  box.addEventListener("limit", () => say(`The box holds up to ${MAX_WORKING_CHARS.toLocaleString("en")} characters, so some of what you added was left out.`, true));
   box.addEventListener("keydown", (e) => {
     // Enter also confirms a word in Chinese or Japanese input (Safari marks that only by code 229).
     if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
@@ -480,7 +486,10 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     giveUp(text, { detail = "", bad = false } = {}) {
       if (!current) return;
       stopDrawing();
-      if (current.typed) box.value = [current.question, box.value.trim()].filter(Boolean).join("\n").slice(0, MAX_QUESTION);
+      if (current.typed) { // the plain box is limited; the other holds what was sent, which was within its limit
+        const back = [current.question, box.value.trim()].filter(Boolean).join("\n");
+        box.value = composer ? back : back.slice(0, MAX_QUESTION);
+      }
       current.exchange.remove();
       items.splice(items.indexOf(current.item), 1);
       current = null;
@@ -529,10 +538,14 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     // A line under the box, outside any exchange (bad: a problem).
     say(text, bad = false) { say(text, bad); },
     // The pictures and typed lines waiting to be checked have gone with a check.
-    clearWorking() {
+    // sent: the typed working that went with it. Anything typed since, while it was marked, stays.
+    clearWorking(sent = "") {
       pictures.length = 0;
       drawTray();
-      if (composer) box.value = "";
+      if (composer) {
+        if (typedWorking() === sent) box.value = "";
+        else say("Marked. What you typed since is still in the box.");
+      }
       refresh();
     },
   };

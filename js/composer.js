@@ -175,22 +175,40 @@ export function createComposer({ makeButton }) {
   }
 
   // Replaces the whole text and puts the caret in it.
+  const full = () => root.dispatchEvent(new Event("limit")); // the box holds no more: the chat says so
   function change(text, caret) {
-    if (text.length > MAX_WORKING_CHARS) return;
+    if (text.length > MAX_WORKING_CHARS) { full(); return false; }
     remember(false);
     draw(text, caret);
     remember(false);
     root.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
   }
   // Runs an edit (from working.js) on the text and the selection.
   function edit(fn) {
     const text = valueOf();
     const [a, b] = range() || [text.length, text.length];
     const done = fn(text, a, b);
-    if (done) change(done.text, done.caret);
-    return !!done;
+    return !!done && change(done.text, done.caret);
   }
-  const insertText = (s) => edit((t, a, b) => ({ text: t.slice(0, a) + s + t.slice(b), caret: a + s.length }));
+  // Inserts at the caret. What does not fit under the limit is left out (cut at the end of a line if it
+  // can be), and the chat is told.
+  function insertText(s) {
+    let cut = false;
+    const done = edit((t, a, b) => {
+      const room = MAX_WORKING_CHARS - (t.length - (b - a));
+      let add = s;
+      if (add.length > room) {
+        cut = true;
+        const at = add.lastIndexOf("\n", Math.max(room, 0));
+        add = at > 0 ? add.slice(0, at) : add.slice(0, Math.max(room, 0));
+        if (/[\ud800-\udbff]$/.test(add)) add = add.slice(0, -1); // not half a character
+      }
+      return add || !s ? { text: t.slice(0, a) + add + t.slice(b), caret: a + add.length } : null;
+    });
+    if (cut) full(); // after the input event, which clears the chat's notes
+    return done;
+  }
   // A move of the caret that is not an edit: no history entry.
   const moveTo = (caret) => draw(valueOf(), caret);
 
@@ -247,8 +265,14 @@ export function createComposer({ makeButton }) {
     later();
     updateState();
   });
-  root.addEventListener("focusout", () => { if (!root.contains(document.activeElement)) settle(true); });
-  document.addEventListener("selectionchange", () => { if (selection()) later(); });
+  // Watched only while the box has focus: a box that is closed or deleted is not kept alive by the page.
+  const moved = () => { if (selection()) later(); };
+  root.addEventListener("focusin", () => { document.addEventListener("selectionchange", moved); later(); });
+  root.addEventListener("focusout", () => {
+    if (root.contains(document.activeElement)) return;
+    document.removeEventListener("selectionchange", moved);
+    settle(true);
+  });
 
   // A $ is typed; Enter starts a line. Handled before the browser acts, so phones' keyboards work too.
   root.addEventListener("beforeinput", (e) => {
@@ -260,7 +284,7 @@ export function createComposer({ makeButton }) {
     else if (type === "insertParagraph" || type === "insertLineBreak") { e.preventDefault(); insertText("\n"); }
     else if (type === "insertText" || type === "insertReplacementText") {
       const [a, b] = range() || [0, 0];
-      if (valueOf().length - (b - a) >= MAX_WORKING_CHARS) e.preventDefault();
+      if (valueOf().length - (b - a) >= MAX_WORKING_CHARS) { e.preventDefault(); full(); }
     } else if (type.startsWith("format") || type === "insertFromDrop") e.preventDefault();
   });
 
