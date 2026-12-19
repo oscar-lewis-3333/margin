@@ -1,7 +1,7 @@
 import "./setup.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanWorking, workingText, workingLines, tooLong, workingMarkdown, workingSent, mathSpans, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths, autoStep, headEnd, renderPlan, lineBounds, inMaths, afterMaths, expandSnippet, nextSlot, MAX_WORKING_LINES, MAX_WORKING_CHARS } from "../js/working.js";
+import { tidyMaths, cleanWorking, workingText, workingLines, tooLong, workingMarkdown, workingSent, mathSpans, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths, autoStep, headEnd, renderPlan, lineBounds, inMaths, afterMaths, expandSnippet, nextSlot, MAX_WORKING_LINES, MAX_WORKING_CHARS } from "../js/working.js";
 import { asTalk } from "../js/hintstate.js";
 import { buildRequest, readCheck } from "../js/prompt.js";
 import { notesToMarkdown } from "../js/notes.js";
@@ -269,4 +269,47 @@ test("65: the Text button leaves the formula, also one ending in \\\\ or in disp
   assert.deepEqual(leaveMaths("$x$ $y$", 5), { text: "$x$ $y$", caret: 7 });
   assert.equal(leaveMaths("plain", 2), null);
   assert.equal(leaveMaths("$x$ plain", 6), null);
+});
+
+// ---- bugs 60 and 62: what is sent matches what the chat shows; words in \text{} stay words ----
+// The chat's rule for $...$ (math.js), copied: what it would draw as maths.
+const CHAT_INLINE = /(?<![\\$])\$(?:(?=[^\s$])(?:\\.|[^$\\\n])*?(?:\\.|[^\s\\$])\$(?![\d$])|(?=[^$]*?[\\^_{])(?:\\.|(?!\n\s*\n)[^$\\]){1,400}?\$(?=[\s.,;:!?)\]'"’”-]|$))/g;
+const chatMaths = (line) => (line.match(CHAT_INLINE) || []);
+test("60: tidyMaths makes the formulas the box shows the formulas the chat shows", () => {
+  const lines = ["$a$$b$", "$x$2", "$ x $", "so $ x + 1 $, then $y$3 and $z$$w$.", "$\\frac{a}{b} $=1", "$a$ $b$", "plain", "", "$$x$$ then $ y $"];
+  for (const line of lines) {
+    const tidy = tidyMaths(line);
+    const spans = mathSpans(tidy).filter((m) => !m.raw.startsWith("$$")).map((m) => m.raw);
+    assert.deepEqual(chatMaths(tidy), spans, `${JSON.stringify(line)} -> ${JSON.stringify(tidy)}`);
+  }
+  assert.equal(tidyMaths("$a$$b$"), "$a$ $b$");
+  assert.equal(tidyMaths("$x$2"), "$x$ 2");
+  assert.equal(tidyMaths("$ x $"), "$x$");
+  assert.equal(tidyMaths("plain text, no maths"), "plain text, no maths");
+});
+test("60: tidyMaths leaves display maths, escaped dollars and an escaped space alone", () => {
+  assert.equal(tidyMaths("$$ x $$ then"), "$$ x $$ then");
+  assert.equal(tidyMaths("costs \\$5 and $x$"), "costs \\$5 and $x$");
+  assert.equal(tidyMaths("$a\\ $b"), "$a\\ $b", "a space after a backslash is part of the maths");
+  assert.equal(tidyMaths("only one $ here"), "only one $ here");
+  assert.equal(tidyMaths(tidyMaths("$ a $$ b $")), tidyMaths("$ a $$ b $"), "tidying twice changes nothing more");
+});
+test("60: working that is sent is tidied, so are its cache key and its record", () => {
+  assert.deepEqual(cleanWorking(["  $ x $$y$ ", "$a$1"]), ["$x$ $y$", "$a$ 1"]);
+  assert.equal(workingText(["$ x $"]), "$x$");
+});
+test("62: words typed inside \\text{...} (and \\mathrm, \\operatorname) are not made into commands", () => {
+  assert.equal(autoStep("$x \\text{ in", 12, null, "insert"), null);
+  assert.equal(autoStep("$\\text{to", 9, null, "insert"), null);
+  assert.equal(autoStep("$\\mathrm{max", 12, null, "insert"), null);
+  assert.equal(autoStep("$\\operatorname{det", 18, null, "insert"), null);
+  assert.equal(autoStep("$\\text{a \\textbf{b} in", 21, null, "insert"), null, "still inside the outer \\text");
+});
+test("62: the same words are commands outside \\text{}, after it closes, and in the next formula", () => {
+  assert.equal(autoStep("$x \\text{ if } y in", 19, null, "insert").text, "$x \\text{ if } y \\in");
+  assert.equal(autoStep("$\\frac{a}{b} in", 15, null, "insert").text, "$\\frac{a}{b} \\in", "other braces do not count");
+  assert.equal(autoStep("$\\text{ok} to", 13, null, "insert").text, "$\\text{ok} \\to");
+  assert.equal(autoStep("$\\{a\\} in", 9, null, "insert").text, "$\\{a\\} \\in", "an escaped brace opens nothing");
+  assert.equal(autoStep("$\\text{ unclosed $ in", 21, null, "insert"), null, "not in maths after a $ closes it");
+  assert.equal(autoStep("$\\text{x}$ and $y in", 20, null, "insert").text, "$\\text{x}$ and $y \\in");
 });

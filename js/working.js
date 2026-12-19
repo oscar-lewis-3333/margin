@@ -8,7 +8,7 @@ export function cleanWorking(lines) {
   const out = [];
   let chars = 0;
   for (const raw of lines || []) {
-    const line = String(raw ?? "").replace(/\s+/g, " ").trim();
+    const line = tidyMaths(String(raw ?? "").replace(/\s+/g, " ").trim());
     if (!line) continue;
     if (out.length >= MAX_WORKING_LINES || chars + line.length > MAX_WORKING_CHARS) break;
     out.push(line);
@@ -59,6 +59,31 @@ export function mathSpans(text) {
     i++;
   }
   return out;
+}
+
+// A line made safe to send: the box typesets any pair of dollar signs with something between them, but the
+// chat (math.js) only takes a pair with no space inside its dollar signs, and a closing $ followed by a
+// digit or another $ is not one. So spaces inside are trimmed, and a space goes after a formula that a
+// digit or another $ would run into ("$a$$b$" -> "$a$ $b$"). The box itself is not changed.
+export function tidyMaths(line) {
+  const s = String(line ?? "");
+  let out = "";
+  let done = 0;
+  for (const m of mathSpans(s)) {
+    out += s.slice(done, m.start);
+    let raw = m.raw;
+    if (!raw.startsWith("$$")) {
+      const front = raw.slice(1, -1).replace(/^\s+/, "");
+      const back = front.replace(/\s+$/, "");
+      // A backslash before the trimmed space escapes it ("\ "), so that space stays.
+      const odd = /\\*$/.exec(back)[0].length % 2 === 1;
+      raw = "$" + (odd && back !== front ? back + " " : back) + "$";
+    }
+    out += raw;
+    done = m.end;
+    if (/[\d$]/.test(s[done] || "")) out += " ";
+  }
+  return out + s.slice(done);
 }
 
 // ---- editing helpers for the box (composer.js): all on the text and a caret position ----
@@ -204,11 +229,35 @@ const COMMANDS = new Set((
 ).split(" "));
 const LIST = [...COMMANDS];
 const letter = (c) => /[A-Za-z]/.test(c || "");
+// Whether the caret is inside the braces of \text{...} (or \mathrm, \operatorname...), where words are
+// words and not commands. Groups are followed to the caret; a $ ends the maths, so it ends them too.
+const WORDS = new Set("text textbf textit textrm textsf texttt textnormal mbox hbox mathrm mathbf mathit mathsf mathtt operatorname".split(" "));
+function inWords(t, caret) {
+  const stack = [];
+  let i = lineBounds(t, caret)[0];
+  while (i < caret) {
+    const c = t[i];
+    if (c === "\\") {
+      const name = /^[A-Za-z]+/.exec(t.slice(i + 1, caret))?.[0];
+      if (!name) { i += 2; continue; }
+      i += 1 + name.length;
+      let j = i;
+      while (t[j] === " ") j++;
+      if (t[j] === "{" && j < caret) { stack.push(WORDS.has(name)); i = j + 1; }
+      continue;
+    }
+    if (c === "{") stack.push(false);
+    else if (c === "}") stack.pop();
+    else if (c === "$") stack.length = 0;
+    i++;
+  }
+  return stack.includes(true);
+}
 // After a letter was typed (kind "insert") or something deleted ("delete") with the caret at the end of
 // a word: { text, caret, auto } when the text changes, { auto } when only what is remembered does, or
 // null. auto is the last word given a slash: { at (where its letters start), word, stripped }.
 export function autoStep(t, caret, auto, kind) {
-  if (!inMaths(t, caret) || letter(t[caret])) return null;
+  if (!inMaths(t, caret) || letter(t[caret]) || inWords(t, caret)) return null;
   let s = caret;
   while (s > 0 && letter(t[s - 1])) s--;
   const run = t.slice(s, caret);

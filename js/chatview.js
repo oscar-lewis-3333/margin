@@ -3,7 +3,7 @@ import { renderReply } from "./math.js";
 import { readPicture, CannotUsePicture } from "./pictures.js";
 import { earned } from "./notes.js";
 import { createComposer } from "./composer.js";
-import { workingLines, workingText, tooLong } from "./working.js";
+import { workingLines, workingText, tooLong, tidyMaths } from "./working.js";
 
 // Bring part of the panel into view and mark it briefly ("Look at Hint 2 again").
 export function pointTo(el) {
@@ -238,7 +238,8 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     if (box.value && box.scrollHeight) box.style.height = box.scrollHeight + 2 + "px";
   }
   function send() {
-    const text = box.value.trim();
+    // A question typed under Hints is tidied the same way as working (see tidyMaths).
+    const text = (composer ? box.value.split("\n").map(tidyMaths).join("\n") : box.value).trim();
     if (!text || current) return;
     box.focus({ preventScroll: true }); // the Send button is about to be hidden
     onSend(text);
