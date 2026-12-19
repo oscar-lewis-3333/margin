@@ -224,3 +224,49 @@ test("a command that cannot grow is typeset at once: \\pi yes, \\sin and \\in no
   assert.equal(headEnd("\\pi", 2, ok), 0, "caret in the middle");
   assert.equal(headEnd("x \\pi", 5, () => false), 0, "nothing that cannot be typeset");
 });
+
+// ---- bugs 61, 63, 64, 65: display maths, a $ over a selection, Tab and the Text button ----
+test("61: inMaths knows $$...$$, and a formula after another one", () => {
+  assert.equal(inMaths("$$x$$", 2), true);
+  assert.equal(inMaths("$$x$$", 3), true);
+  assert.equal(inMaths("$$x$$", 5), false, "after the closing $$");
+  assert.equal(inMaths("$$x", 3), true, "a display pair not closed yet");
+  assert.equal(inMaths("$a$$b$", 3), false, "between two formulas");
+  assert.equal(inMaths("$a$$b$", 5), true);
+  assert.equal(inMaths("$a$$$", 4), true, "a pair just opened after a formula");
+  assert.equal(inMaths("$a\\\\$ rest", 6), false, "\\\\ is a line break, then the $ closes");
+});
+test("61: keypad keys inside or just after display maths go in it, not in a new pair", () => {
+  assert.deepEqual(keyEdit("$$x$$", 3, 3, "+1"), { text: "$$x+1$$", caret: 5 });
+  assert.deepEqual(keyEdit("$$x$$", 5, 5, "+1"), { text: "$$x+1$$", caret: 5 }, "just after the closing $$");
+  assert.deepEqual(keyEdit("$x$", 3, 3, "+1"), { text: "$x+1$", caret: 4 }, "inline is as before");
+});
+test("61: a command word is slashed inside display maths, and the helpers agree about it", () => {
+  assert.equal(autoStep("$$ pi$$", 5, null, "insert").text, "$$ \\pi$$");
+  assert.equal(afterMaths("$$x$$", 5), true);
+  assert.equal(afterMaths("$$x$$", 4), false);
+  assert.deepEqual(emptyPairEdit("$$$$", 2), { text: "", caret: 0 }, "an empty display pair goes whole");
+  assert.deepEqual(emptyPairEdit("a$$b", 2), { text: "ab", caret: 1 });
+});
+test("63: $ over a selection wraps it only when it is on one line, outside maths, with no $ of its own", () => {
+  assert.deepEqual(dollarEdit("a x b", 2, 3), { text: "a $x$ b", caret: 5 });
+  assert.deepEqual(dollarEdit("$x$", 0, 3), { text: "$$", caret: 1 }, "a whole formula is not wrapped into display maths");
+  assert.deepEqual(dollarEdit("a\nb", 0, 3), { text: "$$", caret: 1 }, "lines are not joined into one pair");
+  assert.deepEqual(dollarEdit("$x+y$", 1, 2), { text: "$$+y$", caret: 2 }, "inside maths, $ over a selection takes the selection, then closes there as a $ does");
+  assert.deepEqual(dollarEdit("$x+y", 3, 4), { text: "$x+$", caret: 4 }, "or closes the pair");
+});
+test("64: Tab goes to the next {} in the formula the caret is in, never into the text after it", () => {
+  assert.equal(tabEdit("$\\frac{x}{y}$ and {}", 5), null);
+  assert.equal(tabEdit("$\\frac{x}{}$ and {}", 5).caret, 10, "the empty place in the formula comes first");
+  assert.equal(nextSlot("$x$ {}", 1), -1);
+  assert.equal(nextSlot("$$a^{}$$ {}", 2), 5, "display maths too");
+  assert.equal(nextSlot("$a^{ $ {}", 1), -1, "a $ ends the formula even after an open brace");
+});
+test("65: the Text button leaves the formula, also one ending in \\\\ or in display maths, and adds no stray $", () => {
+  assert.deepEqual(leaveMaths("$a \\\\$ rest", 2), { text: "$a \\\\$ rest", caret: 6 });
+  assert.deepEqual(leaveMaths("$$a$$ rest", 3), { text: "$$a$$ rest", caret: 5 });
+  assert.deepEqual(leaveMaths("$$a", 3), { text: "$$a$$", caret: 5 });
+  assert.deepEqual(leaveMaths("$x$ $y$", 5), { text: "$x$ $y$", caret: 7 });
+  assert.equal(leaveMaths("plain", 2), null);
+  assert.equal(leaveMaths("$x$ plain", 6), null);
+});

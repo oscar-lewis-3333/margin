@@ -77,10 +77,48 @@ function dollars(text, from, to) {
   }
   return n;
 }
-// Whether a caret at pos is inside $...$: an odd number of dollar signs before it on its line.
-export const inMaths = (text, pos) => dollars(text, lineBounds(text, pos)[0], pos) % 2 === 1;
+// Reads the caret's line up to pos, the way mathSpans does: { open, at }. open is 0 outside maths, 1 inside
+// $...$ and 2 inside $$...$$ (a pair still open counts); at is where reading stopped (past pos when a
+// backslash at pos - 1 escapes the character after the caret). Only characters before pos are used to tell
+// $$ from $, so a freshly opened pair with the caret between its two dollar signs is an inline pair.
+function scan(text, pos) {
+  let open = 0;
+  let i = lineBounds(text, pos)[0];
+  while (i < pos) {
+    const c = text[i];
+    if (c === "\\") { i += 2; continue; }
+    if (c === "$") {
+      const double = text[i + 1] === "$" && i + 1 < pos;
+      if (!open) { open = double ? 2 : 1; i += double ? 2 : 1; continue; }
+      if (open === 1) { open = 0; i++; continue; }
+      if (double) { open = 0; i += 2; continue; }
+    }
+    i++;
+  }
+  return { open, at: i };
+}
+// Whether a caret at pos is inside $...$ or $$...$$ (a pair not yet closed counts).
+export const inMaths = (text, pos) => scan(text, pos).open > 0;
+// Where the maths the caret is in ends: { end (where its closing $ or $$ starts, or the end of the line when
+// it is not closed), len (of that closing, 0 if none), closed }, or null outside maths.
+function mathEnd(text, pos) {
+  const { open, at } = scan(text, pos);
+  if (!open) return null;
+  const lineEnd = lineBounds(text, pos)[1];
+  if (open === 2 && text[at - 1] === "$" && text[at] === "$" && text[at - 2] !== "\\") return { end: at - 1, len: 2, closed: true }; // between the two
+  for (let j = at; j < lineEnd; j++) {
+    if (text[j] === "\\") { j++; continue; }
+    if (text[j] === "$" && (open === 1 || text[j + 1] === "$")) return { end: j, len: open, closed: true };
+  }
+  return { end: lineEnd, len: 0, closed: false };
+}
+// How long the closing $ (1) or $$ (2) just before pos is; 0 when what is before pos does not close maths.
+function closerBefore(text, pos) {
+  if (text[pos - 1] !== "$" || !inMaths(text, pos - 1) || inMaths(text, pos)) return 0;
+  return text[pos - 2] === "$" && inMaths(text, pos - 2) ? 2 : 1;
+}
 // Whether the character just before pos is the dollar sign that closes some maths.
-export const afterMaths = (text, pos) => text[pos - 1] === "$" && text[pos - 2] !== "\\" && inMaths(text, pos - 1);
+export const afterMaths = (text, pos) => closerBefore(text, pos) > 0;
 // The key on the maths keypad is a piece of LaTeX where #? is an empty place to fill and #0 (or #@) is
 // the selected text, or an empty place if nothing is selected. Returns the text to insert, and where in
 // it the first empty place is (-1 if none).
@@ -94,9 +132,10 @@ export function expandSnippet(snippet, selected = "") {
   }
   return { text, slot };
 }
-// After an empty pair of braces on the same line (the next place to fill), or -1.
+// After the next empty pair of braces (the next place to fill) in the maths the caret is in, or on the
+// same line when it is not in maths; -1 if none.
 export function nextSlot(text, from) {
-  const [, end] = lineBounds(text, from);
+  const end = mathEnd(text, from)?.end ?? lineBounds(text, from)[1];
   const i = text.indexOf("{}", from);
   return i >= 0 && i < end ? i + 1 : -1;
 }
@@ -104,10 +143,17 @@ export function nextSlot(text, from) {
 // ---- edits on the box's text (composer.js): each takes the whole text and the selection a..b and
 // returns { text, caret } ----
 const splice = (t, a, b, s) => t.slice(0, a) + s + t.slice(b);
-// A $ typed: selected text goes inside a pair; \$ is a dollar sign; inside maths it steps over the
-// closing $ (or adds one); elsewhere it opens a pair with the caret between.
+// A $ typed: selected text goes inside a pair (when it is on one line, outside maths, and holds no $
+// of its own; any other selection is replaced, as typing over it would); \$ is a dollar sign; inside
+// maths it steps over the closing $ (or adds one); elsewhere it opens a pair with the caret between.
 export function dollarEdit(t, a, b = a) {
-  if (a !== b) return { text: t.slice(0, a) + "$" + t.slice(a, b) + "$" + t.slice(b), caret: b + 2 };
+  if (a !== b) {
+    const picked = t.slice(a, b);
+    if (!inMaths(t, a) && !picked.includes("\n") && !dollars(picked, 0, picked.length)) {
+      return { text: t.slice(0, a) + "$" + picked + "$" + t.slice(b), caret: b + 2 };
+    }
+    return dollarEdit(splice(t, a, b, ""), a);
+  }
   if (t[a - 1] === "\\") return { text: splice(t, a, a, "$"), caret: a + 1 };
   if (inMaths(t, a)) return t[a] === "$" ? { text: t, caret: a + 1 } : { text: splice(t, a, a, "$"), caret: a + 1 };
   return { text: splice(t, a, a, "$$"), caret: a + 1 };
@@ -118,12 +164,14 @@ export function keyEdit(t, a, b, snippet) {
   const selected = t.slice(a, b);
   const { text, slot } = expandSnippet(snippet, selected);
   const inside = slot < 0 ? text.length : slot;
-  if (!selected && afterMaths(t, a)) return { text: splice(t, a - 1, a - 1, text), caret: a - 1 + inside };
+  const closer = selected ? 0 : closerBefore(t, a);
+  if (closer) return { text: splice(t, a - closer, a - closer, text), caret: a - closer + inside };
   if (inMaths(t, a)) return { text: splice(t, a, b, text), caret: a + inside };
   return { text: splice(t, a, b, "$" + text + "$"), caret: a + (slot < 0 ? text.length + 2 : slot + 1) };
 }
 // Backspace between an empty pair takes both away.
 export function emptyPairEdit(t, a) {
+  if (t.slice(a - 2, a + 2) === "$$$$" && scan(t, a).open === 2) return { text: splice(t, a - 2, a + 2, ""), caret: a - 2 };
   if (t[a - 1] === "$" && t[a] === "$" && inMaths(t, a)) return { text: splice(t, a - 1, a + 1, ""), caret: a - 1 };
   return null;
 }
@@ -133,13 +181,13 @@ export function tabEdit(t, a) {
   const next = nextSlot(t, a);
   return next >= 0 ? { text: t, caret: next } : null;
 }
-// The Text button: out of the maths the caret is in, past its closing $ (added if missing).
+// The Text button: out of the maths the caret is in, past its closing $ or $$ (added if missing).
 export function leaveMaths(t, a) {
-  if (!inMaths(t, a)) return null;
-  const [, end] = lineBounds(t, a);
-  const close = t.slice(a, end).search(/(^|[^\\])\$/);
-  if (close < 0) return { text: splice(t, end, end, "$"), caret: end + 1 };
-  return { text: t, caret: a + close + (t[a + close] === "$" ? 1 : 2) };
+  const m = mathEnd(t, a);
+  if (!m) return null;
+  if (m.closed) return { text: t, caret: m.end + m.len };
+  const close = scan(t, a).open === 2 ? "$$" : "$";
+  return { text: splice(t, m.end, m.end, close), caret: m.end + close.length };
 }
 
 // Inside maths, a word that is a LaTeX command becomes that command as soon as it is typed whole:
