@@ -185,9 +185,9 @@ export function createComposer({ makeButton }) {
     return true;
   }
   // Runs an edit (from working.js) on the text and the selection.
-  function edit(fn) {
+  function edit(fn, at = range()) {
     const text = valueOf();
-    const [a, b] = range() || [text.length, text.length];
+    const [a, b] = at || [text.length, text.length];
     const done = fn(text, a, b);
     return !!done && change(done.text, done.caret);
   }
@@ -267,9 +267,12 @@ export function createComposer({ makeButton }) {
   });
   // Watched only while the box has focus: a box that is closed or deleted is not kept alive by the page.
   const moved = () => { if (selection()) later(); };
-  root.addEventListener("focusin", () => { document.addEventListener("selectionchange", moved); later(); });
+  // Where the caret was when the box lost focus: the buttons below the box put their text there.
+  let left = null;
+  root.addEventListener("focusin", () => { left = null; document.addEventListener("selectionchange", moved); later(); });
   root.addEventListener("focusout", () => {
     if (root.contains(document.activeElement)) return;
+    left = range()?.[0] ?? null; // before the box is drawn again
     document.removeEventListener("selectionchange", moved);
     settle(true);
   });
@@ -285,7 +288,7 @@ export function createComposer({ makeButton }) {
     else if (type === "insertText" || type === "insertReplacementText") {
       const [a, b] = range() || [0, 0];
       if (valueOf().length - (b - a) >= MAX_WORKING_CHARS) { e.preventDefault(); full(); }
-    } else if (type.startsWith("format") || type === "insertFromDrop") e.preventDefault();
+    } else if (type.startsWith("format") || type === "insertFromDrop" || type === "deleteByDrag") e.preventDefault(); // a dragged selection is copied, never moved
   });
 
   // The formula right beside the caret (nothing but the placeholder character between), or null.
@@ -437,11 +440,18 @@ export function createComposer({ makeButton }) {
   modes.className = "composer-modes";
   modes.setAttribute("role", "group");
   modes.setAttribute("aria-label", "What you are typing");
-  const textButton = makeButton("Text", () => { root.focus(); edit((t, a) => leaveMaths(t, a)); });
-  const mathButton = makeButton("Maths", () => {
+  // What a button below the box acts on, and the box given focus. The place is found before focusing: a
+  // browser may put the caret at the start of the box when it takes focus, and a box that was never used
+  // has no caret of its own (its end is used).
+  function place() {
+    const r = document.activeElement === root ? range() : left !== null ? [Math.min(left, valueOf().length), Math.min(left, valueOf().length)] : null;
     root.focus();
-    const r = range();
-    if (!r || !inMaths(valueOf(), r[0])) edit((t, a, b) => dollarEdit(t, a, b));
+    return r;
+  }
+  const textButton = makeButton("Text", () => { const r = place(); edit((t, a) => leaveMaths(t, a), r); });
+  const mathButton = makeButton("Maths", () => {
+    const r = place();
+    if (!r || !inMaths(valueOf(), r[0])) edit((t, a, b) => dollarEdit(t, a, b), r);
   });
   const padButton = makeButton("Maths keypad", () => {
     pad.hidden = !pad.hidden;
@@ -491,7 +501,7 @@ export function createComposer({ makeButton }) {
     b.setAttribute("aria-label", b.title);
     katex.render(snippet.replace(/#[?0@]/g, "\\square"), b, { throwOnError: false });
     b.addEventListener("pointerdown", (e) => e.preventDefault()); // the caret stays in the box
-    b.addEventListener("click", () => { root.focus(); edit((t, a, z) => keyEdit(t, a, z, snippet)); });
+    b.addEventListener("click", () => { const r = place(); edit((t, a, z) => keyEdit(t, a, z, snippet), r); });
     return b;
   }
 
