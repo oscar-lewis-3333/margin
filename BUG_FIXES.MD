@@ -1,6 +1,6 @@
 # Known bugs not yet fixed
 
-As of `65560cb` ("fixed bugs (iv)"), 2026-12-19. Bugs 1–49, 52–59 and 60–74 are fixed and are not listed (48, 52–59 await a check by hand; see below). 51 has a fix still to be confirmed.
+As of `65560cb` ("fixed bugs (iv)"), 2026-12-19. Bugs 1–49, 52–59 and 60–75 are fixed and are not listed (48, 52–59 await a check by hand; see below). 51 has a fix still to be confirmed.
 
 How far each entry has been checked:
 
@@ -21,7 +21,7 @@ Found by reading `js/` at `31d63bd`; none reproduced in a browser. 53, 54 and 58
 
 ## Fixed, untested in Safari or by hand
 
-- Bugs 60–74 (the maths typing box and the hint replies) were fixed on 2026-12-19 and checked by the owner in Chrome. Not tested in Safari: the caret and drag fixes (70, 71) depend on the browser. 72 was checked by reading the code. The `\text{…}` / `\operatorname{…}` formula is not typeset until its closing `}` is typed: this is as designed; a possible improvement is to show the strip above the box with the missing `}` added.
+- Bugs 60–75 (the maths typing box, the hint replies and maths written without dollar signs) were fixed on 2026-12-19 and checked by the owner in Chrome. Not tested in Safari: the caret and drag fixes (70, 71) depend on the browser. 72 was checked by reading the code. The `\text{…}` / `\operatorname{…}` formula is not typeset until its closing `}` is typed: this is as designed; a possible improvement is to show the strip above the box with the missing `}` added.
 
 ## Suspected, needing a real account
 

@@ -392,6 +392,8 @@ function summaryTask(lines, { boxed = false, pages = 1, length = DEFAULT_SUMMARY
     "poem, what happens or is expressed. For mathematics or science, the main " +
     "result or definition, stated exactly. For a worked problem, what is asked " +
     "and the answer reached.\n" +
+    "- Every symbol and formula, even a single one, is LaTeX between dollar signs ($x$, $\\pi \\cdot R$): a command " +
+    "such as \\pi written without them is not shown as maths.\n" +
     "- In mathematics, keep every condition and quantifier the main statement " +
     "needs, and give its key formula in LaTeX, as written: a formula is often " +
     "the shortest exact summary. For a proof or derivation, add the key step " +
@@ -428,9 +430,12 @@ const SUMMARY_PICTURE =
   "that part was unreadable, and if too little can be read, say only that.";
 // Amounts are common in this writing, and two of them can look like maths.
 const MONEY = "A dollar sign that means money always has a backslash before it, as in \\$5 million, so it is not read as maths.";
+// Models sometimes write LaTeX with no dollar signs, and then none of it is typeset: so the rule comes with
+// examples, and with what happens when it is broken.
+const BARE = "A LaTeX command outside dollar signs is never shown as maths, so never write one bare: not \\pi, but $\\pi$.";
 const SUMMARY_FORMAT =
-  "Write all maths, down to a single symbol, in LaTeX between single dollar " +
-  "signs. " + MONEY + " Otherwise reply in plain text with no Markdown.";
+  "Write every symbol and formula, down to a single symbol, in LaTeX between single dollar signs " +
+  "($x$, $\\pi \\cdot R$, $\\frac{1}{B-rA}$). " + BARE + " " + MONEY + " Outside the dollar signs, reply in plain text with no Markdown.";
 const SUMMARY_CHAT =
   "You are helping someone who is reading a document. You have already given " +
   'them a summary of the lines given below under "Lines", and they are now ' +
@@ -829,9 +834,9 @@ const chatTask = (mode) =>
   'Good reply: "The window is just the stretch of inputs you average over: ' +
   'at $x=3$ with width $1$, every value between $2.5$ and $3.5$."';
 const CHAT_FORMAT =
-  "Write maths in LaTeX: inline maths between single dollar signs, displayed " +
-  "maths between double dollar signs. Put any code, or LaTeX source they ask " +
-  "for, in a fenced block that names its language. Otherwise reply in plain " +
+  "Write every symbol and formula in LaTeX, even a single symbol ($x$, $\\pi \\cdot R$): inline maths between " +
+  "single dollar signs, displayed maths between double dollar signs. " + BARE + " Put any code, or LaTeX source they ask " +
+  "for, in a fenced block that names its language. Outside the dollar signs and the fenced blocks, reply in plain " +
   "text with no Markdown.";
 
 const CHAT_CHARS = 24000; // most of a conversation sent with a follow-up
@@ -923,12 +928,12 @@ export function cleanName(text) {
 
 // Only fixes the output format so the reply can be displayed.
 const FORMAT =
-  "Write maths in LaTeX. Put inline maths between single dollar signs and " +
-  "displayed maths between double dollar signs. Otherwise reply in plain text " +
-  "with no Markdown.";
+  "Write every symbol and formula in LaTeX, even a single symbol ($x$, $\\pi \\cdot R$). Put inline maths " +
+  "between single dollar signs and displayed maths between double dollar signs. " + BARE +
+  " Outside the dollar signs, reply in plain text with no Markdown.";
 const CODE_FORMAT =
-  "Outside the code block, write maths in LaTeX: inline maths between single " +
-  "dollar signs, displayed maths between double dollar signs. Never put LaTeX " +
+  "Outside the code block, write every symbol and formula in LaTeX ($x$, $\\pi \\cdot R$): inline maths between single " +
+  "dollar signs, displayed maths between double dollar signs. " + BARE + " Never put LaTeX " +
   "inside the code. Apart from the one fenced code block, reply in plain text " +
   "with no Markdown.";
 

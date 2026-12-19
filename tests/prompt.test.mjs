@@ -439,3 +439,36 @@ test("a note keeps the type of its summary, and nothing for a paragraph", () => 
   assert.equal("summaryType" in recordOf(kindFrom({ answer: "A", summaryLength: "short", summaryType: "paragraph" })), false);
   assert.equal(recordOf(kindFrom({ answer: "A", summaryLength: "short" })).summaryRaised, undefined);
 });
+
+// ---- 75: maths without dollar signs ----
+import { hasBareMaths, BARE_MATHS } from "../js/replyutil.js";
+test("every format says it with examples: a bare command is never shown as maths", () => {
+  const rule = /never write one bare: not \\pi, but \$\\pi\$/;
+  const some = { reader: "a student", lines: "Let $x$ be real." };
+  for (const mode of ["intuition", "define", "why", "summary"]) assert.match(buildRequest({ mode, ...some }).system, rule, mode);
+  for (const mode of ["intuition", "summary", "hints"]) assert.match(buildRequest({ mode, ...some, chat: true, solution: "S", hintRung: 1 }).system, mode === "hints" ? /Write every symbol and formula in LaTeX between dollar signs/ : rule, `${mode} chat`);
+  assert.match(buildRequest({ mode: "python", reader: "a student", lines: "x" }).system, rule, "code");
+});
+test("a summary's rules list it too, not only the format paragraph at the end", () => {
+  const system = buildRequest({ mode: "summary", reader: "a student", lines: "Let $x$ be real." }).system;
+  assert.match(system, /- Every symbol and formula, even a single one, is LaTeX between dollar signs/);
+  assert.match(system, /Outside the dollar signs, reply in plain text with no Markdown/);
+  assert.doesNotMatch(system, /Otherwise reply in plain text/);
+});
+test("hasBareMaths: LaTeX commands with no maths delimiters at all", () => {
+  const owner = "Theorem 2.14 states that \\pi_{\\tan} = \\frac{1}{B-rA}\\Sigma^{-1}(\\mu - r\\mathbf{1}) under the assumption r < B/A.";
+  assert.equal(hasBareMaths(owner), true);
+  assert.equal(hasBareMaths("It is $\\pi_{\\tan} = \\frac{1}{B-rA}$ here."), false, "typeset: dollar signs");
+  assert.equal(hasBareMaths("It is \\(\\pi\\) and \\(\\mu\\)."), false);
+  assert.equal(hasBareMaths("Only one \\pi here."), false, "one command is not enough to be sure");
+  assert.equal(hasBareMaths("Open C:\\Users\\Anna\\Documents."), false, "backslashes that are not LaTeX");
+  assert.equal(hasBareMaths("```latex\n\\frac{1}{2} \\pi\n```"), false, "a fenced block is not judged");
+  assert.equal(hasBareMaths("A price of \\$5 and \\$6."), false);
+  assert.equal(hasBareMaths(""), false);
+  assert.equal(hasBareMaths(undefined), false);
+});
+test("the card says so, and only then", () => {
+  assert.match(statusOf({ answer: "so \\pi and \\mu here", chat: [] }), new RegExp(BARE_MATHS));
+  assert.doesNotMatch(statusOf({ answer: "so $\\pi$ and $\\mu$ here", chat: [] }), /dollar signs/);
+  assert.equal(statusOf({ answer: "plain", chat: [] }), "");
+});

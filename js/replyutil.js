@@ -33,4 +33,19 @@ export const summaryNote = (k) => !k.summaryLength ? "" : [
   k.summaryType && k.summaryType !== "paragraph" && `Type: ${summaryTypeLabel(k.summaryType)}`,
   k.summaryRaised && `${summaryTypeLabel(k.summaryType)} needs at least ${summaryLengthLabel(SUMMARY_TYPES.find((t) => t.id === k.summaryType)?.min).toLowerCase()}, so it is written at that length`,
 ].filter(Boolean).join(". ");
-export const statusOf = (k) => [k.deepNote, k.cutOff ? CUT_OFF : "", summaryNote(k), hintProgress(k)].filter(Boolean).join(". ");
+// A reply with LaTeX commands in it and no dollar signs (or \( \[) at all: nothing in it is typeset. Only
+// commands that are plainly maths count, and a fenced block (code, LaTeX source) is never judged.
+const LATEX_COMMANDS = new Set((
+  "frac sqrt sum prod int oint lim log ln sin cos tan mathbf mathbb mathcal mathrm overline underline hat bar vec top left right " +
+  "cdot times div pm leq geq le ge neq approx equiv sim propto infty partial nabla binom text quad " +
+  "alpha beta gamma delta epsilon varepsilon zeta eta theta lambda mu nu xi pi rho sigma tau phi varphi chi psi omega " +
+  "Gamma Delta Theta Lambda Xi Pi Sigma Phi Psi Omega in notin subset subseteq supset supseteq cup cap setminus emptyset " +
+  "forall exists neg land lor implies iff to mapsto ldots cdots"
+).split(" "));
+export function hasBareMaths(text) {
+  const t = String(text ?? "");
+  if (/\$|\\\(|\\\[|```/.test(t)) return false;
+  return (t.match(/\\([A-Za-z]+)/g) || []).filter((c) => LATEX_COMMANDS.has(c.slice(1))).length >= 2;
+}
+export const BARE_MATHS = "Some maths came without dollar signs, so it is shown as written. Try again may fix it";
+export const statusOf = (k) => [k.deepNote, k.cutOff ? CUT_OFF : "", hasBareMaths(k.answer) ? BARE_MATHS : "", summaryNote(k), hintProgress(k)].filter(Boolean).join(". ");

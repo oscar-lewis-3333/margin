@@ -8,6 +8,8 @@
 // stops each answer at its length limit; ?mock=refused declines half-way, as
 // Claude can (all three to test "Answer cut off"). ?mock=plan makes each hint start with the model's own
 // planning notes, as Haiku once did, outside the <hint> tags (they must not be shown).
+// ?mock=bare leaves the dollar signs out of the first answer on the page, as Haiku once did (the card says
+// so, and Try again then gives a proper one).
 import { ProviderError } from "./errors.js";
 import { gemini } from "./gemini.js";
 
@@ -48,6 +50,7 @@ export function createMock(mode) {
   const long = mode === "long";
   const refused = mode === "refused";
   const plan = mode === "plan";
+  let bareLeft = mode === "bare" ? 1 : 0;
   return {
     id: "mock",
     name: "Practice mode",
@@ -124,6 +127,7 @@ export function createMock(mode) {
       if (latex) reply = "```latex\n% Sample conversion (no AI was used)\n\\[ \\int_0^1 x^2\\,dx = \\frac{1}{3} \\tag{3.1} \\]\n```\n";
       if (user.includes("<earlier-reply>")) reply = "Another, different sample answer. " + reply; // "Try again"
       if (/shortened version of what the writer says/.test(system)) reply += ` Length asked for: ${(system.match(/- Length: (.*)\n/) || [])[1] || "not given"}${(system.match(/- (Layout[^:]*:) (.{0,70})/) || []).slice(1).join(" ") ? " Layout asked for: " + (system.match(/- (Layout[^:]*:) (.{0,70})/) || []).slice(1).join(" ") + "…" : ""}`;
+      if (bareLeft && !turns.length && !/^Solve the problem|one hint at a time/.test(system)) { bareLeft--; reply = reply.replaceAll("$", ""); }
       reply = title + reply;
       if (turns.length) { // a follow-up in a chat
         const said = turns[turns.length - 2].text.replace(/[$`\s]+/g, " ").trim().slice(0, 50);

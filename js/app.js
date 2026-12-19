@@ -15,7 +15,7 @@ import { APP_NAME } from "./name.js";
 import { initWelcome } from "./welcome.js";
 import { jobs, takeTurn, stopJob, dropJobs } from "./jobs.js";
 import { migrate, orderOf, kindFrom, contentOf, kindOf } from "./notemodel.js";
-import { shortDate, seconds, picturesSent, keepPartial, statusOf, CHAT_CUT_OFF } from "./replyutil.js";
+import { shortDate, seconds, picturesSent, keepPartial, statusOf, hasBareMaths, CHAT_CUT_OFF } from "./replyutil.js";
 import { solutionShown, unlocked, asTalk, inTags, HIDDEN_SOLUTION } from "./hintstate.js";
 import { askStrong } from "./strong.js";
 import { createHints } from "./hints.js";
@@ -1012,7 +1012,8 @@ function kindActions(entry, mode) {
     });
   }
   // After a cut-off answer, the same request again (it was not saved), not "do better than this".
-  if (replaceable) list.push({ label: "Try again", run: () => ask(entry, mode, !!(k.cutOff && k.deep), { again: !k.cutOff }) });
+  // A reply with bare maths is not offered back as the one that was not good enough: it asks afresh.
+  if (replaceable) list.push({ label: "Try again", run: () => ask(entry, mode, !!(k.cutOff && k.deep), { again: !k.cutOff && !hasBareMaths(k.answer) }) });
   if (!k.deep && replaceable && canThinkHarder(entry)) list.push({ label: "Think harder (slower)", run: () => ask(entry, mode, true) });
   // Hints: the hidden solution, only once every rung has been given.
   if (k.answer) list.push({ label: "Delete explanation", run: (button) => deleteKind(entry, mode, button) });
@@ -1626,7 +1627,8 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
         `app ${window.MARGIN_VERSION || "version unknown"}`,
       ].join(" · "));
     }
-    if (cacheKey && !saved && !result.cutOff) {
+    // Not kept if its maths came without dollar signs: asking again must really ask again.
+    if (cacheKey && !saved && !result.cutOff && !hasBareMaths(raw)) {
       saveAnswer(cacheKey, { text: raw, model: result.model, thinking: result.thinking, provider: provider.id, deepNote: k.deepNote }).catch(() => {});
     }
     await persistNote(entry);
