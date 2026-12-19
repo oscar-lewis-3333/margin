@@ -3,7 +3,7 @@
 // and each is handed only to the provider it belongs to.
 import { PROVIDERS, chosenProvider, chooseProvider, getProvider } from "./providers/index.js";
 import { friendlyMessage } from "./providers/errors.js";
-import { DEFAULT_READER, MODES, CODE_LANGUAGES, STYLES, STYLE_NOTE_CHARS, SUMMARY_LENGTHS, DEFAULT_SUMMARY_LENGTH, SUMMARY_TYPES, DEFAULT_SUMMARY_TYPE, summaryFit, summaryLengthsFor } from "./prompt.js";
+import { DEFAULT_READER, MODES, CODE_LANGUAGES, STYLES, STYLE_NOTE_CHARS, SUMMARY_LENGTHS, DEFAULT_SUMMARY_LENGTH, SUMMARY_TYPES, DEFAULT_SUMMARY_TYPE, SUMMARY_OWN_CHARS, ownLimitNote, summaryFit, summaryLengthsFor } from "./prompt.js";
 import { testing } from "./testing.js";
 import { APP_NAME } from "./name.js";
 
@@ -13,6 +13,7 @@ const STYLE_NAME = "margin.teachingStyle";
 const STYLE_NOTE_NAME = "margin.teachingStyleNote";
 const SUMMARY_LENGTH_NAME = "margin.summaryLength";
 const SUMMARY_TYPE_NAME = "margin.summaryType";
+const SUMMARY_OWN_NAME = "margin.summaryOwn";
 const CHOOSE_LENGTH_NAME = "margin.chooseSummaryLength";
 const MODE_NAME = "margin.mode";
 const CHOOSE_NAME = "margin.chooseMode";
@@ -90,6 +91,8 @@ export function summaryType() {
   const id = read(SUMMARY_TYPE_NAME);
   return SUMMARY_TYPES.some((t) => t.id === id) ? id : DEFAULT_SUMMARY_TYPE;
 }
+// The reader's own description of a summary, kept for "Other" (empty: asked for each highlight).
+export const summaryOwn = () => (read(SUMMARY_OWN_NAME) || "").replace(/\s+/g, " ").trim().slice(0, SUMMARY_OWN_CHARS);
 // Which kind of explanation new highlights get.
 export function currentMode() {
   const id = read(MODE_NAME);
@@ -233,7 +236,27 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {} } = {}
     }
   };
   const typeBoxes = [$("summaryType"), $("panelSummaryType")];
-  const showType = () => { for (const box of typeBoxes) box.value = summaryType(); };
+  // For "Other": the description, kept even while another type is chosen, so switching back finds it again.
+  const ownBox = $("summaryOwn");
+  ownBox.maxLength = SUMMARY_OWN_CHARS;
+  const showType = () => {
+    for (const box of typeBoxes) box.value = summaryType();
+    ownBox.hidden = summaryType() !== "other";
+    ownBox.value = read(SUMMARY_OWN_NAME) || "";
+    if (!ownBox.hidden && dialog.open) fit(ownBox);
+    countOwn();
+  };
+  const countOwn = () => {
+    const note = ownBox.hidden ? "" : ownLimitNote(ownBox.value.length);
+    $("summaryOwnCount").textContent = note;
+    $("summaryOwnCount").hidden = !note;
+    $("summaryOwnCount").classList.toggle("full", ownBox.value.length >= SUMMARY_OWN_CHARS);
+  };
+  ownBox.addEventListener("input", () => {
+    write(SUMMARY_OWN_NAME, ownBox.value.trim() ? ownBox.value : null);
+    fit(ownBox);
+    countOwn();
+  });
   for (const box of lengthBoxes) {
     for (const l of SUMMARY_LENGTHS) box.add(new Option(l.label, l.id));
     box.addEventListener("change", (e) => {
@@ -247,10 +270,11 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {} } = {}
     box.addEventListener("change", (e) => {
       write(SUMMARY_TYPE_NAME, e.target.value === DEFAULT_SUMMARY_TYPE ? null : e.target.value);
       // A type that cannot be written as short as the length chosen takes the nearest length it can.
-      const fit = summaryFit(e.target.value, summaryLength());
-      if (fit.raised) write(SUMMARY_LENGTH_NAME, fit.length === DEFAULT_SUMMARY_LENGTH ? null : fit.length);
+      const wanted = summaryFit(e.target.value, summaryLength());
+      if (wanted.raised) write(SUMMARY_LENGTH_NAME, wanted.length === DEFAULT_SUMMARY_LENGTH ? null : wanted.length);
       showType();
       showLength();
+      if (!ownBox.hidden) ownBox.focus();
     });
   }
   showType();
@@ -276,6 +300,7 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {} } = {}
     dialog.showModal();
     fitReader();
     if (!styleNote.hidden) fit(styleNote);
+    if (!ownBox.hidden) fit(ownBox);
     (focus === "switch" ? modelSelect : focus === "provider" ? providerSelect : input).focus();
   }
 

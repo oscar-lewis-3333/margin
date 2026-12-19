@@ -426,6 +426,13 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .pending .card-quote-text { margin: 0 0 8px; padding-right: 28px; } /* clear of the × */
 .pending-heading { margin: 0 0 6px; font-weight: 600; }
 .pending-field { display: flex; flex: 1 1 100%; align-items: center; gap: 8px; }
+.pending-text { flex: 1 1 100%; flex-wrap: wrap; }
+.pending-text .limit-note { flex: 1 1 100%; min-width: 0; margin: 0; }
+.pending-text textarea { flex: 1; min-width: 0; padding: 6px 9px; font: inherit; font-size: 14px; line-height: 20px; color: var(--ink); background: var(--panel); border: 1px solid var(--line-strong); border-radius: 6px; resize: vertical; }
+.pending-field[hidden] { display: none; }
+.limit-note { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+.limit-note[hidden] { display: none; }
+.limit-note.full { color: var(--danger); }
 .pending-field span { flex: none; min-width: 3.5em; color: var(--muted); }
 .pending-menu select { flex: 1; min-width: 0; height: 34px; padding: 0 6px; font: inherit; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--ink); }
 @media (pointer: coarse) { .pending-menu select { min-height: 40px; } }

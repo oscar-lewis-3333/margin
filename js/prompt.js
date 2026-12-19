@@ -325,8 +325,19 @@ export const SUMMARY_TYPES = [
   { id: "argument", label: "Argument map", min: "medium", how:
     'Layout: a paragraph for each of these, each starting with its label: "Claim:" (the conclusion), "Because:" (the main ' +
     'reasons or evidence), "But:" (the objections or limits the writer reports; leave this paragraph out if there are none).' },
+  // Written by the reader (see summaryOwn): it can be written at any length, as nothing is known of it.
+  { id: "other", label: "Other: describe it yourself", min: "line" },
 ];
 export const DEFAULT_SUMMARY_TYPE = "paragraph";
+// The reader's own description of the layout, for the type "other": tidied, and no longer than this.
+export const SUMMARY_OWN_CHARS = 300;
+// What to tell the reader about the room left in the box, once there is little: "" until then.
+export function ownLimitNote(length) {
+  const left = SUMMARY_OWN_CHARS - length;
+  if (left > 50) return "";
+  return `${Math.max(left, 0)}/${SUMMARY_OWN_CHARS} characters left`;
+}
+export const tidyOwn = (text) => String(text || "").replace(/\s+/g, " ").trim().slice(0, SUMMARY_OWN_CHARS);
 const typeOf = (id) => SUMMARY_TYPES.find((t) => t.id === id) || SUMMARY_TYPES[0];
 export const summaryTypeLabel = (id) => (SUMMARY_TYPES.some((t) => t.id === id) ? typeOf(id).label : "");
 const lengthAt = (id) => Math.max(0, SUMMARY_LENGTHS.findIndex((l) => l.id === id));
@@ -352,11 +363,16 @@ export function summaryWords(size, frac, lo, hi) {
   const n = Math.min(Math.max(size * frac, lo), hi, size * 0.6);
   return n >= 25 ? Math.round(n / 10) * 10 : 0;
 }
-function summaryTask(lines, { boxed = false, pages = 1, length = DEFAULT_SUMMARY_LENGTH, type = DEFAULT_SUMMARY_TYPE } = {}) {
+function summaryTask(lines, { boxed = false, pages = 1, length = DEFAULT_SUMMARY_LENGTH, type = DEFAULT_SUMMARY_TYPE, own = "" } = {}) {
   const words = lines.split(/\s+/).filter(Boolean).length;
   const size = pages > 1 ? Math.max(words, pages * 600) : words; // pages read in parts arrive as notes, not as the text
   const { length: at, type: kind } = summaryFit(type, length);
-  const laidOut = typeOf(kind).how; // "" for a paragraph, which has the rules below as they were
+  const mine = kind === "other" ? tidyOwn(own) : "";
+  // "" for a paragraph (and for "other" with nothing written), which has the rules below as they were
+  const laidOut = mine
+    ? `Layout: the reader describes how they want it: "${mine}". Do every part of it, in the order given. ` +
+      "Put each line, step or item in a paragraph of its own. If it asks for steps, number them (1., 2., 3.)."
+    : typeOf(kind).how;
   const medium = summaryWords(size, 0.12, 60, 200);
   const detailed = summaryWords(size, 0.25, 120, 500);
   const how = "that covers each main point once, in the order the writer makes them.";
@@ -369,7 +385,8 @@ function summaryTask(lines, { boxed = false, pages = 1, length = DEFAULT_SUMMARY
     : "";
   const share = at === "short" ? summaryWords(size, 0.08, 40, 70) : at === "medium" ? medium : detailed;
   const lengthRule =
-    laidOut ? (share ? `About ${share} words in all.` : "Much shorter than the original, and no longer than the layout needs.")
+    laidOut && at === "line" ? "As short as it can be while doing what the layout asks, whatever the length of the lines."
+    : laidOut ? (share ? `About ${share} words in all.` : "Much shorter than the original, and no longer than the layout needs.")
     : sized ? sized
     : pages > 2 ? LONG_LENGTH
     : !words || (words <= SHORT_WORDS && (boxed || pages > 1)) ? "Two or three sentences, or one if there is very little to read."
@@ -968,7 +985,7 @@ const noTag = (text, tag) => text.replace(new RegExp(`<(/?)${tag}>`, "gi"), `&lt
 // `user`; the first `stable` of them are whole earlier pages, which stay the
 // same from one highlight to the next, so they come first and a provider
 // that caches can reuse them.
-export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, hintOwn = false, checking = 0, typed = "", forking = "", summaryLength = DEFAULT_SUMMARY_LENGTH, summaryType = DEFAULT_SUMMARY_TYPE }) {
+export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, hintOwn = false, checking = 0, typed = "", forking = "", summaryLength = DEFAULT_SUMMARY_LENGTH, summaryType = DEFAULT_SUMMARY_TYPE, summaryOwn = "" }) {
   const picture = boxed && hasImage;
   const code = kindLang(mode); // "Test it in ..." kinds name their language
   const summary = mode === "summary";
@@ -978,7 +995,7 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
   const fork = hints && !!forking.trim();
   const task = marking ? HINTS_MARK(solution, checking, !!typedWorking) : fork ? HINTS_FORK(solution) : chat
     ? (summary ? SUMMARY_CHAT : hints ? (hintShown ? HINTS_SHOWN(solution) : HINTS_TUTOR(solution, hintRung, hintNext, hintUnlocked, hintOwn)) : chatTask(mode))
-    : summary ? summaryTask(lines, { boxed, pages, length: summaryLength, type: summaryType }) : hints ? HINTS_SOLVE : code ? codeTask(code) : TASKS[mode] || TASKS.intuition;
+    : summary ? summaryTask(lines, { boxed, pages, length: summaryLength, type: summaryType, own: summaryOwn }) : hints ? HINTS_SOLVE : code ? codeTask(code) : TASKS[mode] || TASKS.intuition;
   // Everything after the task. Hints has neither the picture rules (they ask
   // for a description first) nor, on its hidden solve request, the title.
   const rest =

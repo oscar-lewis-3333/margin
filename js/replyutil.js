@@ -30,7 +30,8 @@ export const keepPartial = (signal) => (err) => {
 // A summary's length, its type if it has one, and why the length is not the one asked for.
 export const summaryNote = (k) => !k.summaryLength ? "" : [
   `Length: ${summaryLengthLabel(k.summaryLength)}`,
-  k.summaryType && k.summaryType !== "paragraph" && `Type: ${summaryTypeLabel(k.summaryType)}`,
+  k.summaryType === "other" && k.summaryOwn ? `Type: Own: “${k.summaryOwn.length > 60 ? k.summaryOwn.slice(0, 60).trimEnd() + "…" : k.summaryOwn}”`
+    : k.summaryType && k.summaryType !== "paragraph" && `Type: ${summaryTypeLabel(k.summaryType)}`,
   k.summaryRaised && `${summaryTypeLabel(k.summaryType)} needs at least ${summaryLengthLabel(SUMMARY_TYPES.find((t) => t.id === k.summaryType)?.min).toLowerCase()}, so it is written at that length`,
 ].filter(Boolean).join(". ");
 // A reply with LaTeX commands in it and no dollar signs (or \( \[) at all: nothing in it is typeset. Only

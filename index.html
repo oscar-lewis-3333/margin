@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.19-14";
-    window.MARGIN_FINGERPRINT = "ed60ca2ad2818d7d";
+    window.MARGIN_VERSION = "2026.12.19-18";
+    window.MARGIN_FINGERPRINT = "1c68dd0c9781e68c";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -323,7 +323,9 @@
       <p class="hint">How long a new Summary is. Each summary also has Shorter and Longer buttons.</p>
       <label for="summaryType">Summary type</label>
       <select id="summaryType"></select>
-      <p class="hint">How a new Summary is laid out. Once a type is chosen, the lengths it cannot be written at are greyed out. Each summary also has an Other type button.</p>
+      <textarea id="summaryOwn" rows="2" maxlength="300" autocomplete="off" aria-label="Describe how you want a summary written" placeholder="For example: three bullet points, each under ten words. Or: a question and its answer, like a flashcard. Or: one sentence I could say aloud." hidden></textarea>
+      <p id="summaryOwnCount" class="limit-note" role="status" hidden></p>
+      <p class="hint">How a new Summary is laid out. Once a type is chosen, the lengths it cannot be written at are greyed out. Other is your own description, kept here; left empty, it is asked for with each highlight. Each summary also has an Other type button.</p>
       <div class="settings-pair">
         <div>
           <label for="answerLanguage">Write explanations in</label>

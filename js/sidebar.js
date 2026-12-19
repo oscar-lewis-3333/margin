@@ -115,9 +115,9 @@ export function createSidebar() {
   // onDismiss: the reader closed it (×, or Escape in app.js), e.g. a box drawn by mistake.
   // choices: a list of kinds to choose from, none standing out until pointed at.
   // heading: a line above the choices that says what they choose.
-  // menu: drop-down lists under it, with a button that goes on with what is chosen:
-  // { fields: [{ label, options: [{ label, value }], value, allowed(values) }], fix(values) (optional: the values to show when
-  // one has been changed), action (the button), run(values) }.
+  // menu: lists and boxes under it, with a button that goes on with what is chosen (see the fields below):
+  // { fields: [{ label, options: [{ label, value }], value, allowed, visible } or { label, text: true, placeholder,
+  // maxLength, visible, note(values) (a line under it) }], fix, ready, action (the button), run(values) }.
   function setPending(quote, choices, onDismiss, { choices: picking = false, heading = "", menu = null } = {}) {
     pending.textContent = "";
     const close = makeButton("×", () => onDismiss?.());
@@ -130,34 +130,55 @@ export function createSidebar() {
     const row = document.createElement("div");
     row.className = "pending-actions" + (picking ? " pending-choices" : "") + (menu ? " pending-menu" : "");
     if (menu) {
-      const selects = menu.fields.map((f) => {
-        const select = document.createElement("select");
-        select.setAttribute("aria-label", f.label);
-        for (const o of f.options) select.add(new Option(o.label, o.value));
-        select.value = f.value;
-        return select;
+      // A field is a list, or (text: true) a box to write in. It may be hidden (field.visible(values)), a list may
+      // grey out what the others make impossible (field.allowed(values): the values left), fix(values) gives the
+      // values to show when one was changed to something that no longer goes with the rest, and the button is
+      // off until ready(values).
+      const controls = menu.fields.map((f) => {
+        const control = document.createElement(f.text ? "textarea" : "select");
+        control.setAttribute("aria-label", f.label);
+        if (f.text) Object.assign(control, { rows: 2, maxLength: f.maxLength || 300, placeholder: f.placeholder || "", autocomplete: "off" });
+        else for (const o of f.options) control.add(new Option(o.label, o.value));
+        control.value = f.value ?? "";
+        return control;
       });
-      const values = () => selects.map((x) => x.value);
-      // A list may grey out what the others make impossible (field.allowed(values): the values left), and fix
-      // gives the values to show when one has been changed to something that no longer goes with the rest.
-      const grey = () => menu.fields.forEach((f, i) => {
-        if (!f.allowed) return;
-        const ok = f.allowed(values());
-        for (const o of selects[i].options) o.disabled = !ok.includes(o.value);
-      });
-      for (const select of selects) select.addEventListener("change", () => {
-        const fixed = menu.fix?.(values());
-        if (fixed) selects.forEach((x, i) => { x.value = fixed[i]; });
-        grey();
-      });
-      grey();
-      const fields = menu.fields.map((f, i) => {
+      const values = () => controls.map((x) => x.value);
+      const go = makeButton(menu.action, () => menu.run(values()), true);
+      const refresh = () => {
+        const now = values();
+        menu.fields.forEach((f, i) => {
+          wraps[i].hidden = !!f.visible && !f.visible(now);
+          if (f.note) { // a line under the box, such as how many characters are left
+            const line = wraps[i].querySelector(".limit-note");
+            line.textContent = f.note(now);
+            line.hidden = !line.textContent;
+            line.classList.toggle("full", controls[i].value.length >= (f.maxLength || 300));
+          }
+          if (f.allowed) {
+            const ok = f.allowed(now);
+            for (const o of controls[i].options) o.disabled = !ok.includes(o.value);
+          }
+        });
+        go.disabled = !!menu.ready && !menu.ready(now);
+      };
+      const wraps = menu.fields.map((f, i) => {
         const wrap = document.createElement("label");
-        wrap.className = "pending-field";
-        wrap.append(Object.assign(document.createElement("span"), { textContent: f.label }), selects[i]);
+        wrap.className = "pending-field" + (f.text ? " pending-text" : "");
+        wrap.append(...(f.text ? [] : [Object.assign(document.createElement("span"), { textContent: f.label })]), controls[i]);
+        if (f.note) {
+          const line = Object.assign(document.createElement("span"), { className: "limit-note" });
+          line.setAttribute("role", "status");
+          wrap.append(line);
+        }
         return wrap;
       });
-      row.append(...fields, makeButton(menu.action, () => menu.run(values()), true));
+      for (const control of controls) control.addEventListener(control.tagName === "TEXTAREA" ? "input" : "change", () => {
+        const fixed = control.tagName === "TEXTAREA" ? null : menu.fix?.(values());
+        if (fixed) controls.forEach((x, i) => { x.value = fixed[i]; });
+        refresh();
+      });
+      row.append(...wraps, go);
+      refresh();
     } else for (const { label, run, primary } of list) row.append(makeButton(label, run, primary));
     const title = heading && Object.assign(document.createElement("p"), { className: "pending-heading", textContent: heading });
     pending.append(close, q, ...(title ? [title] : []), row);
