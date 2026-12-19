@@ -144,45 +144,73 @@ function outdent(code, indent) {
   return code.split("\n").map((line) => line.slice(Math.min(indent.length, line.length - line.trimStart().length))).join("\n");
 }
 
+// Maths and bold or italic marks written into an element, from one block of text.
+function inline(p, block) {
+  p.dir = "auto"; // Urdu, Arabic and Hebrew answers read right to left
+  const plain = (part) => part.replace(/\\([$*])/g, "$1"); // \$ and \* outside maths are plain
+  const maths = [...block.matchAll(MATHS)].map((m) => ({ at: m.index, end: m.index + m[0].length, maths: m[0] }));
+  // Maths and bold or italic marks, in order. Text goes into the innermost
+  // of <strong>/<em> that is on at that point.
+  let bold = false;
+  let italic = false;
+  let into = p;
+  let from = 0;
+  for (const e of [...maths, ...emphasisMarks(block, maths)].sort((x, y) => x.at - y.at)) {
+    if (e.at > from) into.append(plain(block.slice(from, e.at)));
+    from = e.end;
+    if (!e.maths) {
+      if (e.kind === "**") bold = !bold;
+      else italic = !italic;
+      into = p;
+      if (bold || italic) {
+        into = document.createElement(bold ? "strong" : "em");
+        p.append(into);
+        if (bold && italic) into = into.appendChild(document.createElement("em"));
+      }
+      continue;
+    }
+    const display = e.maths.startsWith("$$") || e.maths.startsWith("\\[");
+    const tex = e.maths.slice(display || e.maths.startsWith("\\(") ? 2 : 1, display || e.maths.startsWith("\\(") ? -2 : -1);
+    const holder = document.createElement("span");
+    try {
+      // Maths KaTeX cannot read is shown as written, in the error colour of the current mode.
+      katex.render(tex, holder, { displayMode: display, throwOnError: false, errorColor: "var(--danger)" });
+    } catch {
+      holder.textContent = e.maths;
+    }
+    into.append(holder);
+  }
+  if (from < block.length) into.append(plain(block.slice(from)));
+}
+
+// Lines that are all bullets ("- point", or "• point"), as the items of a list; null for any other block.
+const BULLET = /^[-•]\s+(?=\S)/;
+function bullets(block) {
+  const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
+  return lines.length && lines.every((l) => BULLET.test(l)) ? lines.map((l) => l.replace(BULLET, "")) : null;
+}
+
 function renderProse(target, text, foldSeen) {
   const blocks = splitParagraphs(text);
-  for (const block of blocks) {
-    const p = document.createElement("p");
-    p.dir = "auto"; // Urdu, Arabic and Hebrew answers read right to left
-    const plain = (part) => part.replace(/\\([$*])/g, "$1"); // \$ and \* outside maths are plain
-    const maths = [...block.matchAll(MATHS)].map((m) => ({ at: m.index, end: m.index + m[0].length, maths: m[0] }));
-    // Maths and bold or italic marks, in order. Text goes into the innermost
-    // of <strong>/<em> that is on at that point.
-    let bold = false;
-    let italic = false;
-    let into = p;
-    let from = 0;
-    for (const e of [...maths, ...emphasisMarks(block, maths)].sort((x, y) => x.at - y.at)) {
-      if (e.at > from) into.append(plain(block.slice(from, e.at)));
-      from = e.end;
-      if (!e.maths) {
-        if (e.kind === "**") bold = !bold;
-        else italic = !italic;
-        into = p;
-        if (bold || italic) {
-          into = document.createElement(bold ? "strong" : "em");
-          p.append(into);
-          if (bold && italic) into = into.appendChild(document.createElement("em"));
-        }
-        continue;
+  for (let i = 0; i < blocks.length; i++) {
+    // Two or more bullets in a row, one to a paragraph or several to one, are a list: a lone dash is text.
+    const items = [];
+    let used = 0;
+    while (i + used < blocks.length && bullets(blocks[i + used])) items.push(...bullets(blocks[i + used++]));
+    if (items.length > 1) {
+      const list = document.createElement("ul");
+      for (const item of items) {
+        const li = document.createElement("li");
+        inline(li, item);
+        list.append(li);
       }
-      const display = e.maths.startsWith("$$") || e.maths.startsWith("\\[");
-      const tex = e.maths.slice(display || e.maths.startsWith("\\(") ? 2 : 1, display || e.maths.startsWith("\\(") ? -2 : -1);
-      const holder = document.createElement("span");
-      try {
-        // Maths KaTeX cannot read is shown as written, in the error colour of the current mode.
-        katex.render(tex, holder, { displayMode: display, throwOnError: false, errorColor: "var(--danger)" });
-      } catch {
-        holder.textContent = e.maths;
-      }
-      into.append(holder);
+      target.append(list);
+      i += used - 1;
+      continue;
     }
-    if (from < block.length) into.append(plain(block.slice(from)));
+    const block = blocks[i];
+    const p = document.createElement("p");
+    inline(p, block);
     // What the model saw in a picture comes first, folded away: it is there to
     // check a misreading, not to read (see PICTURE in prompt.js). Only when
     // something follows it: a model that leaves out the blank line runs the

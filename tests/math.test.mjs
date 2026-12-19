@@ -88,3 +88,30 @@ test("tidyReply and splitCode stay fast on long, awkward replies", () => {
     assert.ok(ms < 1500, `${JSON.stringify(s.slice(0, 12))}… took ${Math.round(ms)} ms`);
   }
 });
+
+// ---- bullets in an answer are a list ----
+import { renderReply } from "../js/math.js";
+function fakeElement(tag) {
+  const el = { tag, children: [], dataset: {}, append(...n) { el.children.push(...n); }, appendChild(n) { el.children.push(n); return n; },
+    querySelectorAll: () => [], get childElementCount() { return el.children.filter((c) => typeof c !== "string").length; },
+    set textContent(v) { if (v === "") el.children = []; else el.children = [v]; } };
+  return el;
+}
+const shape = (el) => (typeof el === "string" ? el : { [el.tag]: el.children.map(shape) });
+function drawn(text) {
+  const had = globalThis.document;
+  globalThis.document = { createElement: fakeElement };
+  try { const target = fakeElement("div"); renderReply(target, text); return target.children.map(shape); } finally { globalThis.document = had; }
+}
+test("bullets, one to a paragraph, are one list", () => {
+  assert.deepEqual(drawn("- one point\n\n- another point\n\n- a third"), [{ ul: [{ li: ["one point"] }, { li: ["another point"] }, { li: ["a third"] }] }]);
+});
+test("bullets on lines of their own in one paragraph are a list too, and • counts", () => {
+  assert.deepEqual(drawn("• first\n• second"), [{ ul: [{ li: ["first"] }, { li: ["second"] }] }]);
+});
+test("a lone dash, or a dash in the middle of a paragraph, is text; other paragraphs are as before", () => {
+  assert.deepEqual(drawn("- only one"), [{ p: ["- only one"] }]);
+  assert.deepEqual(drawn("A sentence - with a dash.\n\nAnother."), [{ p: ["A sentence - with a dash."] }, { p: ["Another."] }]);
+  assert.deepEqual(drawn("Intro paragraph.\n\n- one\n\n- two\n\nClosing."), [{ p: ["Intro paragraph."] }, { ul: [{ li: ["one"] }, { li: ["two"] }] }, { p: ["Closing."] }]);
+  assert.deepEqual(drawn("-5 is a number\n\n- 3 is another"), [{ p: ["-5 is a number"] }, { p: ["- 3 is another"] }]);
+});

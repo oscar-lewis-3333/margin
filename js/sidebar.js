@@ -115,8 +115,9 @@ export function createSidebar() {
   // onDismiss: the reader closed it (×, or Escape in app.js), e.g. a box drawn by mistake.
   // choices: a list of kinds to choose from, none standing out until pointed at.
   // heading: a line above the choices that says what they choose.
-  // menu: a drop-down list under it, with a button that goes on with the one chosen:
-  // { options: [{ label, value }], value (the one shown first), action (the button), run(value) }.
+  // menu: drop-down lists under it, with a button that goes on with what is chosen:
+  // { fields: [{ label, options: [{ label, value }], value, allowed(values) }], fix(values) (optional: the values to show when
+  // one has been changed), action (the button), run(values) }.
   function setPending(quote, choices, onDismiss, { choices: picking = false, heading = "", menu = null } = {}) {
     pending.textContent = "";
     const close = makeButton("×", () => onDismiss?.());
@@ -129,11 +130,34 @@ export function createSidebar() {
     const row = document.createElement("div");
     row.className = "pending-actions" + (picking ? " pending-choices" : "") + (menu ? " pending-menu" : "");
     if (menu) {
-      const select = document.createElement("select");
-      select.setAttribute("aria-label", heading || "Choose");
-      for (const o of menu.options) select.add(new Option(o.label, o.value));
-      select.value = menu.value;
-      row.append(select, makeButton(menu.action, () => menu.run(select.value), true));
+      const selects = menu.fields.map((f) => {
+        const select = document.createElement("select");
+        select.setAttribute("aria-label", f.label);
+        for (const o of f.options) select.add(new Option(o.label, o.value));
+        select.value = f.value;
+        return select;
+      });
+      const values = () => selects.map((x) => x.value);
+      // A list may grey out what the others make impossible (field.allowed(values): the values left), and fix
+      // gives the values to show when one has been changed to something that no longer goes with the rest.
+      const grey = () => menu.fields.forEach((f, i) => {
+        if (!f.allowed) return;
+        const ok = f.allowed(values());
+        for (const o of selects[i].options) o.disabled = !ok.includes(o.value);
+      });
+      for (const select of selects) select.addEventListener("change", () => {
+        const fixed = menu.fix?.(values());
+        if (fixed) selects.forEach((x, i) => { x.value = fixed[i]; });
+        grey();
+      });
+      grey();
+      const fields = menu.fields.map((f, i) => {
+        const wrap = document.createElement("label");
+        wrap.className = "pending-field";
+        wrap.append(Object.assign(document.createElement("span"), { textContent: f.label }), selects[i]);
+        return wrap;
+      });
+      row.append(...fields, makeButton(menu.action, () => menu.run(values()), true));
     } else for (const { label, run, primary } of list) row.append(makeButton(label, run, primary));
     const title = heading && Object.assign(document.createElement("p"), { className: "pending-heading", textContent: heading });
     pending.append(close, q, ...(title ? [title] : []), row);

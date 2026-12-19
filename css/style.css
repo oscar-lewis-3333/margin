@@ -425,6 +425,8 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .pending[hidden] { display: none; }
 .pending .card-quote-text { margin: 0 0 8px; padding-right: 28px; } /* clear of the × */
 .pending-heading { margin: 0 0 6px; font-weight: 600; }
+.pending-field { display: flex; flex: 1 1 100%; align-items: center; gap: 8px; }
+.pending-field span { flex: none; min-width: 3.5em; color: var(--muted); }
 .pending-menu select { flex: 1; min-width: 0; height: 34px; padding: 0 6px; font: inherit; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--ink); }
 @media (pointer: coarse) { .pending-menu select { min-height: 40px; } }
 .pending-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -459,6 +461,8 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
   cursor: text;
 }
 .card-body p { margin: 0 0 8px; }
+.card-body ul { margin: 0 0 8px; padding-left: 20px; }
+.card-body li { margin: 0 0 4px; }
 .card-body .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; }
 .card-body details { margin-bottom: 8px; color: var(--muted); font-size: 13px; }
 .card-message { color: var(--danger); }

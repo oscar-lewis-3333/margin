@@ -300,16 +300,63 @@ export const SUMMARY_LENGTHS = [
 ];
 export const DEFAULT_SUMMARY_LENGTH = "short";
 export const summaryLengthLabel = (id) => SUMMARY_LENGTHS.find((l) => l.id === id)?.label || "";
+// The type of a summary, apart from its length. min: the shortest length it can be written at: a layout
+// of several parts has nothing to show in one sentence. A type asked for at a shorter length is written
+// at its min (see summaryFit). how: the layout. Every item is a paragraph of its own, as the card shows
+// a single line break as a space.
+const OVERRIDES = "This layout comes before the rules above on the first sentence and on one paragraph.";
+export const SUMMARY_TYPES = [
+  { id: "paragraph", label: "Paragraph", min: "line" },
+  { id: "points", label: "Key points", min: "short", how:
+    "Layout: a list of the main points, the main one first, in the writer's order. Each point is a paragraph of its own " +
+    'that starts with "- " and is one short sentence. Nothing before or after the list.' },
+  { id: "headline", label: "Headline, then detail", min: "short", how:
+    "Layout: first a paragraph that is one sentence giving the main point, said plainly. Then a short paragraph of detail: " +
+    "the reasons, evidence and conditions that main point rests on." },
+  { id: "structure", label: "Follows the structure", min: "medium", how:
+    "Layout: first a paragraph of one sentence giving the main point. Then, for each part or step of the lines, in the " +
+    "writer's order, a paragraph that starts with its number (1., 2., 3.) and says in a sentence what that part says or does." },
+  { id: "revision", label: "Revision card", min: "medium", how:
+    "Layout, for revising from: a paragraph for each of these that the lines give something for, in this order, each starting " +
+    'with its label: "Definitions:" (each term, as the writer defines it), "Results:" (each result stated exactly, with every ' +
+    'condition and quantifier, formulas in LaTeX), "Key step:" (the idea that makes the proof or derivation work), "Watch for:" ' +
+    "(a condition or case that is easy to get wrong). Leave out a label the lines give nothing for. If the lines are not " +
+    'mathematics or science, use "Main point:", "Details:" and "Remember:" instead.' },
+  { id: "argument", label: "Argument map", min: "medium", how:
+    'Layout: a paragraph for each of these, each starting with its label: "Claim:" (the conclusion), "Because:" (the main ' +
+    'reasons or evidence), "But:" (the objections or limits the writer reports; leave this paragraph out if there are none).' },
+];
+export const DEFAULT_SUMMARY_TYPE = "paragraph";
+const typeOf = (id) => SUMMARY_TYPES.find((t) => t.id === id) || SUMMARY_TYPES[0];
+export const summaryTypeLabel = (id) => (SUMMARY_TYPES.some((t) => t.id === id) ? typeOf(id).label : "");
+const lengthAt = (id) => Math.max(0, SUMMARY_LENGTHS.findIndex((l) => l.id === id));
+// What is written for a type and length asked for: { type, length (the asked one, or the type's min when
+// that is longer), raised (it was made longer), min }.
+export function summaryFit(type, length) {
+  const t = typeOf(type);
+  const asked = SUMMARY_LENGTHS.some((l) => l.id === length) ? length : DEFAULT_SUMMARY_LENGTH;
+  const raised = lengthAt(asked) < lengthAt(t.min);
+  return { type: t.id, length: raised ? t.min : asked, raised, min: t.min };
+}
+// The lengths a type can be written at: the ones a list of lengths leaves enabled once the type is chosen.
+export const summaryLengthsFor = (type) => SUMMARY_LENGTHS.map((l) => l.id).filter((id) => !summaryFit(type, id).raised);
+// One step shorter (dir -1) or longer (+1) for a type, or "" at the end: never shorter than the type can be.
+export function summaryStep(type, length, dir) {
+  const { length: at, min } = summaryFit(type, length);
+  const to = lengthAt(at) + dir;
+  return to < lengthAt(min) || to >= SUMMARY_LENGTHS.length ? "" : SUMMARY_LENGTHS[to].id;
+}
 // The length asked for, in words: about frac of the original, between lo and hi, and well short of the
 // original. 0 when the original is too small for the number to mean anything.
 export function summaryWords(size, frac, lo, hi) {
   const n = Math.min(Math.max(size * frac, lo), hi, size * 0.6);
   return n >= 25 ? Math.round(n / 10) * 10 : 0;
 }
-function summaryTask(lines, { boxed = false, pages = 1, length = DEFAULT_SUMMARY_LENGTH } = {}) {
+function summaryTask(lines, { boxed = false, pages = 1, length = DEFAULT_SUMMARY_LENGTH, type = DEFAULT_SUMMARY_TYPE } = {}) {
   const words = lines.split(/\s+/).filter(Boolean).length;
   const size = pages > 1 ? Math.max(words, pages * 600) : words; // pages read in parts arrive as notes, not as the text
-  const at = SUMMARY_LENGTHS.some((l) => l.id === length) ? length : DEFAULT_SUMMARY_LENGTH;
+  const { length: at, type: kind } = summaryFit(type, length);
+  const laidOut = typeOf(kind).how; // "" for a paragraph, which has the rules below as they were
   const medium = summaryWords(size, 0.12, 60, 200);
   const detailed = summaryWords(size, 0.25, 120, 500);
   const how = "that covers each main point once, in the order the writer makes them.";
@@ -320,14 +367,17 @@ function summaryTask(lines, { boxed = false, pages = 1, length = DEFAULT_SUMMARY
       ? `A fuller summary of about ${detailed} words: every main point and the reasoning that links them, in the writer's order, with nothing important left out.`
       : "A fuller summary, still much shorter than the original: every main point and the reasoning that links them, in the writer's order, with nothing important left out.")
     : "";
+  const share = at === "short" ? summaryWords(size, 0.08, 40, 70) : at === "medium" ? medium : detailed;
   const lengthRule =
-    sized ? sized
+    laidOut ? (share ? `About ${share} words in all.` : "Much shorter than the original, and no longer than the layout needs.")
+    : sized ? sized
     : pages > 2 ? LONG_LENGTH
     : !words || (words <= SHORT_WORDS && (boxed || pages > 1)) ? "Two or three sentences, or one if there is very little to read."
     : words <= SHORT_WORDS ? "One sentence, shorter than the original."
     : words <= PAGE_WORDS ? "Two or three sentences, never more, however many points there are: keep only those that matter most."
     : LONG_LENGTH;
-  const layout = at === "detailed"
+  const layout = laidOut ? `${laidOut} ${OVERRIDES}\n`
+    : at === "detailed"
     ? "Short paragraphs separated by a blank line, with no preamble, list or headings.\n"
     : "One paragraph, with no preamble, list or line breaks.\n";
   return (
@@ -913,7 +963,7 @@ const noTag = (text, tag) => text.replace(new RegExp(`<(/?)${tag}>`, "gi"), `&lt
 // `user`; the first `stable` of them are whole earlier pages, which stay the
 // same from one highlight to the next, so they come first and a provider
 // that caches can reuse them.
-export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, hintOwn = false, checking = 0, typed = "", forking = "", summaryLength = DEFAULT_SUMMARY_LENGTH }) {
+export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, hintOwn = false, checking = 0, typed = "", forking = "", summaryLength = DEFAULT_SUMMARY_LENGTH, summaryType = DEFAULT_SUMMARY_TYPE }) {
   const picture = boxed && hasImage;
   const code = kindLang(mode); // "Test it in ..." kinds name their language
   const summary = mode === "summary";
@@ -923,7 +973,7 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
   const fork = hints && !!forking.trim();
   const task = marking ? HINTS_MARK(solution, checking, !!typedWorking) : fork ? HINTS_FORK(solution) : chat
     ? (summary ? SUMMARY_CHAT : hints ? (hintShown ? HINTS_SHOWN(solution) : HINTS_TUTOR(solution, hintRung, hintNext, hintUnlocked, hintOwn)) : chatTask(mode))
-    : summary ? summaryTask(lines, { boxed, pages, length: summaryLength }) : hints ? HINTS_SOLVE : code ? codeTask(code) : TASKS[mode] || TASKS.intuition;
+    : summary ? summaryTask(lines, { boxed, pages, length: summaryLength, type: summaryType }) : hints ? HINTS_SOLVE : code ? codeTask(code) : TASKS[mode] || TASKS.intuition;
   // Everything after the task. Hints has neither the picture rules (they ask
   // for a description first) nor, on its hidden solve request, the title.
   const rest =

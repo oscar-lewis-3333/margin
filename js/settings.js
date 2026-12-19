@@ -3,7 +3,7 @@
 // and each is handed only to the provider it belongs to.
 import { PROVIDERS, chosenProvider, chooseProvider, getProvider } from "./providers/index.js";
 import { friendlyMessage } from "./providers/errors.js";
-import { DEFAULT_READER, MODES, CODE_LANGUAGES, STYLES, STYLE_NOTE_CHARS, SUMMARY_LENGTHS, DEFAULT_SUMMARY_LENGTH } from "./prompt.js";
+import { DEFAULT_READER, MODES, CODE_LANGUAGES, STYLES, STYLE_NOTE_CHARS, SUMMARY_LENGTHS, DEFAULT_SUMMARY_LENGTH, SUMMARY_TYPES, DEFAULT_SUMMARY_TYPE, summaryFit, summaryLengthsFor } from "./prompt.js";
 import { testing } from "./testing.js";
 import { APP_NAME } from "./name.js";
 
@@ -12,6 +12,7 @@ const READER_NAME = "margin.readerLevel";
 const STYLE_NAME = "margin.teachingStyle";
 const STYLE_NOTE_NAME = "margin.teachingStyleNote";
 const SUMMARY_LENGTH_NAME = "margin.summaryLength";
+const SUMMARY_TYPE_NAME = "margin.summaryType";
 const CHOOSE_LENGTH_NAME = "margin.chooseSummaryLength";
 const MODE_NAME = "margin.mode";
 const CHOOSE_NAME = "margin.chooseMode";
@@ -83,6 +84,11 @@ export function teachingStyle() {
 export function summaryLength() {
   const id = read(SUMMARY_LENGTH_NAME);
   return SUMMARY_LENGTHS.some((l) => l.id === id) ? id : DEFAULT_SUMMARY_LENGTH;
+}
+// What a new Summary is written as (an id from SUMMARY_TYPES).
+export function summaryType() {
+  const id = read(SUMMARY_TYPE_NAME);
+  return SUMMARY_TYPES.some((t) => t.id === id) ? id : DEFAULT_SUMMARY_TYPE;
 }
 // Which kind of explanation new highlights get.
 export function currentMode() {
@@ -218,7 +224,16 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {} } = {}
   // The summary length can be changed in Settings and at the top of the panel, for each highlight; the two
   // places are kept in step.
   const lengthBoxes = [$("summaryLength"), $("panelSummaryLength")];
-  const showLength = () => { for (const box of lengthBoxes) box.value = summaryLength(); };
+  // The lengths the chosen type cannot be written at are greyed out, so the choice cannot be made.
+  const showLength = () => {
+    const ok = summaryLengthsFor(summaryType());
+    for (const box of lengthBoxes) {
+      for (const o of box.options) o.disabled = !ok.includes(o.value);
+      box.value = summaryFit(summaryType(), summaryLength()).length; // what would be written, if a longer one was kept
+    }
+  };
+  const typeBoxes = [$("summaryType"), $("panelSummaryType")];
+  const showType = () => { for (const box of typeBoxes) box.value = summaryType(); };
   for (const box of lengthBoxes) {
     for (const l of SUMMARY_LENGTHS) box.add(new Option(l.label, l.id));
     box.addEventListener("change", (e) => {
@@ -227,6 +242,18 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {} } = {}
     });
   }
   showLength();
+  for (const box of typeBoxes) {
+    for (const t of SUMMARY_TYPES) box.add(new Option(t.label, t.id));
+    box.addEventListener("change", (e) => {
+      write(SUMMARY_TYPE_NAME, e.target.value === DEFAULT_SUMMARY_TYPE ? null : e.target.value);
+      // A type that cannot be written as short as the length chosen takes the nearest length it can.
+      const fit = summaryFit(e.target.value, summaryLength());
+      if (fit.raised) write(SUMMARY_LENGTH_NAME, fit.length === DEFAULT_SUMMARY_LENGTH ? null : fit.length);
+      showType();
+      showLength();
+    });
+  }
+  showType();
 
   // focus: "provider" opens with the provider list focused; "switch" with the
   // model list, for a failure that suggests another model; otherwise the key box.
@@ -235,6 +262,7 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {} } = {}
     $("readerLevel").value = readerLevel();
     showStyle();
     showLength();
+    showType();
     $("chooseMode").checked = chooseModeAfter();
     $("chooseSummaryLength").checked = chooseLengthAfter();
     $("confirmDelete").checked = confirmDelete();

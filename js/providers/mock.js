@@ -123,7 +123,7 @@ export function createMock(mode) {
       }
       if (latex) reply = "```latex\n% Sample conversion (no AI was used)\n\\[ \\int_0^1 x^2\\,dx = \\frac{1}{3} \\tag{3.1} \\]\n```\n";
       if (user.includes("<earlier-reply>")) reply = "Another, different sample answer. " + reply; // "Try again"
-      if (/shortened version of what the writer says/.test(system)) reply += ` Length asked for: ${(system.match(/- Length: (.*)\n/) || [])[1] || "not given"}`;
+      if (/shortened version of what the writer says/.test(system)) reply += ` Length asked for: ${(system.match(/- Length: (.*)\n/) || [])[1] || "not given"}${(system.match(/- (Layout[^:]*:) (.{0,70})/) || []).slice(1).join(" ") ? " Layout asked for: " + (system.match(/- (Layout[^:]*:) (.{0,70})/) || []).slice(1).join(" ") + "…" : ""}`;
       reply = title + reply;
       if (turns.length) { // a follow-up in a chat
         const said = turns[turns.length - 2].text.replace(/[$`\s]+/g, " ").trim().slice(0, 50);

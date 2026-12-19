@@ -45,7 +45,7 @@ test("orderOf: page first, then how far down", () => {
 
 test("kindFrom fills in everything a stored answer may lack", () => {
   const k = kindFrom({ answer: "A", provider: "P", model: "M", requestKey: "k" });
-  assert.deepEqual(k, { answer: "A", deep: false, deepNote: "", cutOff: false, style: "", styleChoice: null, summaryLength: "", solution: "", rung: 0, branch: null, provider: "P", model: "M", requestKey: "k", chat: [] });
+  assert.deepEqual(k, { answer: "A", deep: false, deepNote: "", cutOff: false, style: "", styleChoice: null, summaryLength: "", summaryType: "", summaryRaised: false, solution: "", rung: 0, branch: null, provider: "P", model: "M", requestKey: "k", chat: [] });
 });
 
 test("recordOf leaves out what is empty, and keeps what is not", () => {

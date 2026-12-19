@@ -6,7 +6,7 @@ import { createThumbs } from "./thumbs.js";
 import { readPages, waitingForLimit, labelled, CannotRead } from "./reading.js";
 import { createDocText } from "./doctext.js";
 import { buildContext } from "./context.js";
-import { buildRequest, styleUsed, SUMMARY_LENGTHS, DEFAULT_SUMMARY_LENGTH, stripRung, asksForHint, asksForSolution, hintBody, HINT_RUNGS, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
+import { buildRequest, styleUsed, SUMMARY_LENGTHS, DEFAULT_SUMMARY_LENGTH, SUMMARY_TYPES, DEFAULT_SUMMARY_TYPE, summaryFit, summaryStep, summaryLengthsFor, stripRung, asksForHint, asksForSolution, hintBody, HINT_RUNGS, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
 import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
 import { runCompare, copyText } from "./compare.js";
@@ -25,7 +25,7 @@ import { notesFor, deleteNote, countNotes, savedAnswer, saveAnswer, deleteEveryt
 import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
 import {
   initSettings, loadKey, modelChoice, deepChoice, isAutoExplain, readerLevel, currentMode, setMode,
-  chooseModeAfter, chooseLengthAfter, confirmDelete, setConfirmDelete, pictureOverPdf, answerLanguage, codeLanguageChoice, teachingStyle, summaryLength,
+  chooseModeAfter, chooseLengthAfter, confirmDelete, setConfirmDelete, pictureOverPdf, answerLanguage, codeLanguageChoice, teachingStyle, summaryLength, summaryType,
 } from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -817,15 +817,22 @@ function handle(selection) {
   }
 }
 
-// A Summary waits for its length: the panel offers them, under the highlight.
+// A Summary waits for its type and length: the panel offers them, under the highlight, starting from the
+// ones in the panel. A type that needs a longer summary raises the length shown.
 function chooseLength(selection) {
   sidebar.open();
-  // The one in the panel is shown first, so Enter on the button alone gives that.
+  const raise = ([type, length]) => [type, summaryFit(type, length).length];
+  const [type, length] = raise([summaryType(), summaryLength()]);
   sidebar.setPending(quoteOf(selection), [], dismissPending, {
-    heading: "Choose summary length",
+    heading: "Choose summary type and length",
     menu: {
-      options: SUMMARY_LENGTHS.map((l) => ({ label: l.label, value: l.id })), value: summaryLength(),
-      action: "Summarise", run: (id) => startNote(selection, "summary", id),
+      fields: [
+        { label: "Type", options: SUMMARY_TYPES.map((t) => ({ label: t.label, value: t.id })), value: type },
+        { label: "Length", options: SUMMARY_LENGTHS.map((l) => ({ label: l.label, value: l.id })), value: length, allowed: ([chosen]) => summaryLengthsFor(chosen) },
+      ],
+      fix: raise,
+      action: "Summarise",
+      run: ([chosenType, chosenLength]) => startNote(selection, "summary", { type: chosenType, length: chosenLength }),
     },
   });
 }
@@ -851,7 +858,7 @@ const quoteOf = (selection) =>
 
 // A new note for a highlight or box, open, with the chosen kind being asked.
 // Other notes close, so the panel shows the new one and a list of names.
-function startNote(selection, mode = firstMode(), length = "") {
+function startNote(selection, mode = firstMode(), summary = {}) {
   sidebar.clearPending();
   sidebar.open();
   // Notes still being answered, or waiting their turn, stay open.
@@ -860,7 +867,7 @@ function startNote(selection, mode = firstMode(), length = "") {
   const entry = { selection, note: null, title: "", kinds: {}, card: null, image: takePicture(selection) };
   makeCard(entry, { open: true });
   if (selection.box) entry.image.then((img) => img && entry.card.setThumb(img.dataUrl));
-  ask(entry, mode, false, { length });
+  ask(entry, mode, false, summary);
 }
 
 // The picture sent with a highlight (always for a drawn box).
@@ -990,11 +997,19 @@ function kindActions(entry, mode) {
   const replaceable = k.answer && k.chat.every(earned) && !k.chatJob;
   // Not for Hints: its chat box is always shown, so the button would only point at it.
   if (replaceable && !k.solution) list.push({ label: "Ask a follow-up", run: () => entry.card.section(mode).chat.open() });
-  // Summary: the same lines again, one step shorter or longer (an answer already seen is not paid for twice).
+  // Summary: the same lines again, one step shorter or longer (an answer already seen is not paid for twice),
+  // or as another type. Never shorter than its type can be written.
   if (replaceable && mode === "summary") {
-    const at = Math.max(0, SUMMARY_LENGTHS.findIndex((l) => l.id === (k.summaryLength || DEFAULT_SUMMARY_LENGTH)));
-    if (at > 0) list.push({ label: "Shorter", run: () => ask(entry, mode, false, { length: SUMMARY_LENGTHS[at - 1].id }) });
-    if (at < SUMMARY_LENGTHS.length - 1) list.push({ label: "Longer", run: () => ask(entry, mode, false, { length: SUMMARY_LENGTHS[at + 1].id }) });
+    const type = k.summaryType || DEFAULT_SUMMARY_TYPE;
+    const at = k.summaryLength || DEFAULT_SUMMARY_LENGTH;
+    const shorter = summaryStep(type, at, -1);
+    const longer = summaryStep(type, at, 1);
+    if (shorter) list.push({ label: "Shorter", run: () => ask(entry, mode, false, { length: shorter }) });
+    if (longer) list.push({ label: "Longer", run: () => ask(entry, mode, false, { length: longer }) });
+    list.push({
+      label: "Other type…", choices: SUMMARY_TYPES.filter((t) => t.id !== type).map((t) => ({ id: t.id, label: t.label })),
+      onChoose: (id) => ask(entry, mode, false, { type: id }),
+    });
   }
   // After a cut-off answer, the same request again (it was not saved), not "do better than this".
   if (replaceable) list.push({ label: "Try again", run: () => ask(entry, mode, !!(k.cutOff && k.deep), { again: !k.cutOff }) });
@@ -1060,7 +1075,7 @@ function showRequest(area, lastSent) {
 // How much earlier text, and whether a picture goes, depend on the model in use.
 // title: also ask for a name for the note.
 // chat: the questions of a chat about that kind's answer, the new one included.
-async function prepare(entry, mode, { title = false, unhelpful = "", chat = null, deep = false, solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, hintOwn = false, checking = 0, typed = "", forking = "", summaryLength: length = "", signal, onProgress = () => {} } = {}) {
+async function prepare(entry, mode, { title = false, unhelpful = "", chat = null, deep = false, solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, hintOwn = false, checking = 0, typed = "", forking = "", summaryLength: length = "", summaryType: sumType = "", signal, onProgress = () => {} } = {}) {
   const code = kindLang(mode);
   const language = answerLanguage();
   // A chat goes on in the style its answer was given in, whatever Settings says now.
@@ -1124,6 +1139,7 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     style: style.id,
     styleNote: style.note,
     summaryLength: length || (mode === "summary" ? kindOf(entry, mode).summaryLength : "") || DEFAULT_SUMMARY_LENGTH,
+    summaryType: sumType || (mode === "summary" ? kindOf(entry, mode).summaryType : "") || DEFAULT_SUMMARY_TYPE,
     solution,
     hintRung,
     hintNext,
@@ -1259,7 +1275,7 @@ const NO_PROBLEM =
 // deep = true: "Think harder" on a kind that already has an answer.
 // again: "Try again", which shows the model the answer it is replacing.
 // solved: { key, result }, the solution a failed try of Hints had already worked out.
-async function ask(entry, mode, deep = false, { again = false, solved: solvedBefore = null, length = "" } = {}) {
+async function ask(entry, mode, deep = false, { again = false, solved: solvedBefore = null, length = "", type: typeAsked = "" } = {}) {
   const { card, selection } = entry;
   const fresh = !card.hasSection(mode);
   const section = card.section(mode); // made now, the first time this kind is asked
@@ -1277,8 +1293,13 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
   const provider = getProvider();
   const key = loadKey();
   const previous = k.answer;
-  // Summary: the length asked for (Shorter and Longer), else the one it had, else the one in Settings.
-  const level = mode === "summary" ? length || k.summaryLength || summaryLength() : "";
+  // Summary: the length and type asked for (the buttons), else the ones it had, else the ones in the panel. A type
+  // that cannot be written that short is written at its shortest (fit.raised, and the card says so).
+  const had = !!k.answer;
+  const fit = mode === "summary"
+    ? summaryFit(typeAsked || k.summaryType || (had ? DEFAULT_SUMMARY_TYPE : summaryType()), length || k.summaryLength || (had ? DEFAULT_SUMMARY_LENGTH : summaryLength()))
+    : null;
+  const level = fit?.length || "";
   const wantTitle = !entry.title && !deep; // the first answer also names the note
   section.open();
   section.chat.hide(); // no questions about an answer while it is being replaced
@@ -1295,7 +1316,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
   const openSettings = { label: "Open Settings", run: () => settings.open() };
   const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
   let workedOut = solvedBefore;
-  const retry = { label: "Try again", primary: true, run: () => ask(entry, mode, deep, { again, solved: workedOut, length }) };
+  const retry = { label: "Try again", primary: true, run: () => ask(entry, mode, deep, { again, solved: workedOut, length, type: typeAsked }) };
   // A kind that failed in a note that has (or had) other answers can be taken out.
   const removable = () => (entry.note || hasAnswer(entry) ? [{ label: "Remove", run: () => removeKind(entry, mode) }] : []);
   const failed = (message, detail, actions) => {
@@ -1414,7 +1435,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       }
     };
     const { system, user, parts, stable, image, pageImage, images, notes, context, sent, styled, style, firstHint } =
-      await prepare(entry, mode, { title: wantTitle, unhelpful: again ? previous : "", deep, summaryLength: level, signal: ctrl.signal, onProgress });
+      await prepare(entry, mode, { title: wantTitle, unhelpful: again ? previous : "", deep, summaryLength: level, summaryType: fit?.type || "", signal: ctrl.signal, onProgress });
     if (ctrl.signal.aborted) return;
     if (reading) {
       reading = "";
@@ -1574,7 +1595,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       section.chat.show(k.chat);
     }
     Object.assign(k, {
-      answer: body, deep, deepNote: deep ? deepNote : "", busy: false, cutOff: !!result.cutOff, style: styled, styleChoice: styled ? style : null, summaryLength: level,
+      answer: body, deep, deepNote: deep ? deepNote : "", busy: false, cutOff: !!result.cutOff, style: styled, styleChoice: styled ? style : null, summaryLength: level, summaryType: fit?.type || "", summaryRaised: !!fit?.raised,
       // Hints: a new first hint starts the ladder again, with its own solution.
       ...(mode === "hints" && { solution, rung: 1, branch: null }),
       take: (k.take || 0) + 1, // a replacement is a new take, even with the same words

@@ -1,6 +1,6 @@
 // Small pure helpers for showing and saving the replies of the model.
 import { hintProgress } from "./hintstate.js";
-import { summaryLengthLabel } from "./prompt.js";
+import { summaryLengthLabel, summaryTypeLabel, SUMMARY_TYPES } from "./prompt.js";
 
 export const shortDate = (ms) => {
   const d = new Date(ms);
@@ -27,4 +27,10 @@ export const keepPartial = (signal) => (err) => {
 };
 
 // The line under an answer: which model gave a deeper one, and whether it was cut off.
-export const statusOf = (k) => [k.deepNote, k.cutOff ? CUT_OFF : "", k.summaryLength && `Length: ${summaryLengthLabel(k.summaryLength)}`, hintProgress(k)].filter(Boolean).join(". ");
+// A summary's length, its type if it has one, and why the length is not the one asked for.
+export const summaryNote = (k) => !k.summaryLength ? "" : [
+  `Length: ${summaryLengthLabel(k.summaryLength)}`,
+  k.summaryType && k.summaryType !== "paragraph" && `Type: ${summaryTypeLabel(k.summaryType)}`,
+  k.summaryRaised && `${summaryTypeLabel(k.summaryType)} needs at least ${summaryLengthLabel(SUMMARY_TYPES.find((t) => t.id === k.summaryType)?.min).toLowerCase()}, so it is written at that length`,
+].filter(Boolean).join(". ");
+export const statusOf = (k) => [k.deepNote, k.cutOff ? CUT_OFF : "", summaryNote(k), hintProgress(k)].filter(Boolean).join(". ");
