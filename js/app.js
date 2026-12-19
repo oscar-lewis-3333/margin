@@ -6,7 +6,7 @@ import { createThumbs } from "./thumbs.js";
 import { readPages, waitingForLimit, labelled, CannotRead } from "./reading.js";
 import { createDocText } from "./doctext.js";
 import { buildContext } from "./context.js";
-import { buildRequest, styleUsed, stripRung, asksForHint, asksForSolution, HINT_RUNGS, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
+import { buildRequest, styleUsed, stripRung, asksForHint, asksForSolution, hintBody, HINT_RUNGS, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
 import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
 import { runCompare, copyText } from "./compare.js";
@@ -1416,7 +1416,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       streamed += delta;
       const { body, title } = splitTitle(streamed, wantTitle);
       if (title && !entry.title) { entry.title = title; card.setTitle(title); } // as soon as it arrives
-      const shown = mode === "hints" ? stripRung(body, { arriving: true }) : body; // a stray [[hint 1]] is not shown
+      const shown = mode === "hints" ? stripRung(hintBody(body, { arriving: true }), { arriving: true }) : body; // a stray [[hint 1]] is not shown
       if (!shown) return; // still on the title line: "Thinking" stays
       if (firstAt === null) {
         firstAt = performance.now();
@@ -1537,7 +1537,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     // The saved answer keeps the title line, so a later identical request gets the name too.
     const raw = result.text;
     const split = splitTitle(raw, wantTitle);
-    const body = tidyReply(mode === "hints" ? stripRung(split.body) : split.body);
+    const body = tidyReply(mode === "hints" ? stripRung(hintBody(split.body)) : split.body);
     if (!body.trim()) throw new Error("the provider returned no text");
     if (result.cutOff && previous && (!k.cutOff || body.length < previous.length)) throw new CutShort();
     if (split.title && !entry.title) {
@@ -1711,14 +1711,14 @@ async function askFollowUp(entry, mode, question, { next = false, started = fals
       onText: (delta) => {
         if (gone()) return;
         streamed += delta;
-        const shown = k.solution ? stripRung(streamed, { arriving: true }) : streamed; // a stray [[hint N]] is not shown
+        const shown = k.solution ? stripRung(hintBody(streamed, { arriving: true, tagged: nextRung }), { arriving: true }) : streamed; // a stray [[hint N]] is not shown
         if (!shown.trim()) return;
         firstAt ??= performance.now();
         view.setText(shown);
       },
     }).catch(keepPartial(ctrl.signal));
     if (gone()) return;
-    const reply = tidyReply(k.solution ? stripRung(String(result?.text ?? "")) : result?.text).trim();
+    const reply = tidyReply(k.solution ? stripRung(hintBody(String(result?.text ?? ""), { tagged: nextRung })) : result?.text).trim();
     if (!reply) throw new Error("the provider returned no text");
     const answer = result.cutOff ? reply + "\n\n" + CHAT_CUT_OFF : reply;
     const climbed = nextRung && !result.cutOff;

@@ -464,8 +464,9 @@ const HINTS_TUTOR = (solution, rung, next, freed = false, own = false) => {
       ? `- Give the next hint now: tell them ${step.says}, and go no further.` +
         (next === "typed" ? " If their message shows working of their own, say first in one sentence whether it " +
           "is on the right track." : "") +
-        " Your whole reply is shown to them word for word, so talk to them as \"you\": never call them " +
-        "\"the reader\", and never describe what a hint should do or what to ask them.\n"
+        " Put everything they should read between <hint> and </hint>, and nothing outside the tags: no notes, no " +
+        "plan and no label. Only what is between the tags is shown to them, word for word, so talk to them as " +
+        "\"you\": never call them \"the reader\" or \"the student\", and never describe what a hint should do or what to ask them.\n"
       : "- They are replying to the hints so far. Do not give a new hint in this reply, and do not mention " +
         "hints or how to get more. If they show an attempt, say first whether it is on the right track, " +
         "judged on the key idea, and why, then point to what to look at next" +
@@ -674,6 +675,22 @@ export function stripRung(text, { arriving = false } = {}) {
   return lead.replace(RUNG_MARK, "").trimStart().replace(LEAD_LABEL, (label, bold, numbered, plain) =>
     // Bold that runs on past the label still needs its opening.
     (bold && !(numbered || plain || "").includes(bold) ? bold : ""));
+}
+
+// A hint is written between <hint> and </hint>: only that is shown, so any notes a model writes
+// around it never reach the reader. tagged: this reply is meant to be a hint, so while it arrives
+// nothing is shown until the opening tag has (a reply with no tag at all is shown whole, once it is
+// complete). Other replies are left alone unless they happen to hold a tag.
+export function hintBody(text, { arriving = false, tagged = true } = {}) {
+  const open = /<hint>\s*/i.exec(text);
+  if (!open) return tagged && arriving ? "" : text;
+  let rest = text.slice(open.index + open[0].length);
+  const close = /<\/hint>/i.exec(rest);
+  if (close) return rest.slice(0, close.index).trimEnd();
+  if (arriving) { // a closing tag that is only half here is not shown
+    for (let n = 6; n >= 1; n--) if (rest.endsWith("</hint>".slice(0, n))) { rest = rest.slice(0, -n); break; }
+  }
+  return rest;
 }
 
 // Is a typed message a request for the next hint? Only its last clause counts, and

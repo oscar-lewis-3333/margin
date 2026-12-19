@@ -262,3 +262,36 @@ test("readingRequest", () => {
   assert.match(readingRequest({ text: "T", pictured: [2, 3], pages: "x" }).user, /pages 2, 3/);
   assert.match(readingRequest({ text: "T", pictured: [], pages: "x", again: true }).system, /shorten them/);
 });
+
+// ---- hintBody: a hint is written between <hint> and </hint>, and only that is shown ----
+import { hintBody } from "../js/prompt.js";
+test("hintBody: notes before the tags, and anything after, are not shown", () => {
+  const plan = "The student is stuck on part (a). A good first hint: identify what must be shown.\n\nHint text:\n\n";
+  assert.equal(hintBody(plan + "<hint>Look at what is given.</hint>"), "Look at what is given.");
+  assert.equal(hintBody("<hint>\nLook at $x$.\n</hint>\nHope that helps."), "Look at $x$.");
+  assert.equal(hintBody("<HINT>Loud.</HINT>"), "Loud.");
+});
+test("hintBody: while it arrives, nothing shows before the opening tag, and half a closing tag is held back", () => {
+  const plan = "The student is stuck. Hint text:\n\n";
+  assert.equal(hintBody(plan, { arriving: true }), "");
+  assert.equal(hintBody(plan + "<hi", { arriving: true }), "");
+  assert.equal(hintBody("<hint>Look at", { arriving: true }), "Look at");
+  assert.equal(hintBody("<hint>Look at it.</hi", { arriving: true }), "Look at it.");
+  assert.equal(hintBody("<hint>Look at it.<", { arriving: true }), "Look at it.");
+  assert.equal(hintBody("<hint>Is x < y?", { arriving: true }), "Is x < y?");
+  assert.equal(hintBody("<hint>Look at it.</hint>", { arriving: true }), "Look at it.");
+});
+test("hintBody: a reply with no tag is shown whole once complete, and a reply that is not a hint is left alone", () => {
+  assert.equal(hintBody("Look at what is given."), "Look at what is given.");
+  assert.equal(hintBody("Look at what is given.", { arriving: true, tagged: false }), "Look at what is given.");
+  assert.equal(hintBody("It is right.", { tagged: false }), "It is right.");
+  assert.equal(hintBody("<hint>Cut off in the mi"), "Cut off in the mi", "a reply cut off keeps what came");
+});
+test("a prompt that gives a hint asks for the tags; one that answers a question does not", () => {
+  const ask = (hintNext) => buildRequest({ mode: "hints", reader: "a student", lines: "Show that x > 0.", chat: true, solution: "S", hintRung: 1, hintNext }).system;
+  assert.match(ask("button"), /between <hint> and <\/hint>/);
+  assert.match(ask("typed"), /between <hint> and <\/hint>/);
+  assert.doesNotMatch(ask(false), /<hint>/);
+  const first = buildRequest({ mode: "hints", reader: "a student", lines: "Show that x > 0." }).firstHint("S");
+  assert.match(first, /between <hint> and <\/hint>/);
+});

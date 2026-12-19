@@ -6,7 +6,8 @@
 // ?mock=hang makes ordinary answers never arrive (to test Stop, and the queue behind them).
 // ?mock=cutoff loses the connection half-way through each answer; ?mock=long
 // stops each answer at its length limit; ?mock=refused declines half-way, as
-// Claude can (all three to test "Answer cut off").
+// Claude can (all three to test "Answer cut off"). ?mock=plan makes each hint start with the model's own
+// planning notes, as Haiku once did, outside the <hint> tags (they must not be shown).
 import { ProviderError } from "./errors.js";
 import { gemini } from "./gemini.js";
 
@@ -46,6 +47,7 @@ export function createMock(mode) {
   const cutoff = mode === "cutoff";
   const long = mode === "long";
   const refused = mode === "refused";
+  const plan = mode === "plan";
   return {
     id: "mock",
     name: "Practice mode",
@@ -139,7 +141,7 @@ export function createMock(mode) {
         const rung = /Give the next hint now/.test(system) ? String(covered ? covered.split("; ").length + 1 : 1) : "";
         // A stray marker too, as real models sometimes add one: it must not be shown.
         reply = rung
-          ? `${turns.length ? "" : title}Rung ${rung}: Sample hint ${rung} (no AI was used). A real one would give this hint only.`
+          ? `${turns.length ? "" : title}${plan ? "The student is stuck on part (a). A good first hint: say what is asked.\n\nHint text:\n\n" : ""}<hint>Rung ${rung}: Sample hint ${rung} (no AI was used). A real one would give this hint only.</hint>`
           : `Sample reply (no AI was used) to “${turns[turns.length - 1].text}”: a real one would check your attempt or answer your question, with no new hint.`;
       }
       // Checking the reader's working (see HINTS_MARK in prompt.js): marks, then feedback that shows what was sent.
