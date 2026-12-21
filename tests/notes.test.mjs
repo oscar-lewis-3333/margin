@@ -149,3 +149,10 @@ test("notesToMarkdown: a boxed region with no text and no thumbnail still has a 
 test("verdict words cover every verdict readCheck can return", () => {
   for (const v of ["correct", "slips", "partly", "notyet", "unreadable"]) assert.ok(VERDICT_WORDS[v], v);
 });
+
+test("the reader's own words: a change in either tab is kept, and clearing them too", () => {
+  const n = (own) => ({ title: "", own, answers: {} });
+  assert.equal(mergeNote(n(""), n(""), n("theirs")).own, "theirs");
+  assert.equal(mergeNote(n("old"), n("mine"), n("theirs")).own, "mine");
+  assert.equal(mergeNote(n("old"), n(""), n("old")).own, "");
+});

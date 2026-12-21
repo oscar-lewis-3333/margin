@@ -1,6 +1,7 @@
 // The explanations panel on the right: open/close, resize, and the cards.
 import { renderReply } from "./math.js";
 import { renderCards } from "./flashcards.js";
+import { createOwnNote } from "./ownnote.js";
 import { copyText } from "./compare.js";
 import { createChatView, pointTo } from "./chatview.js";
 
@@ -134,9 +135,19 @@ export function createSidebar() {
   // menu: lists and boxes under it, with a button that goes on with what is chosen (see the fields below):
   // { fields: [{ label, options: [{ label, value }], value, allowed, visible } or { label, text: true, placeholder,
   // maxLength, visible, note(values) (a line under it) }], fix, ready, action (the button), run(values) }.
-  function setPending(quote, choices, onDismiss, { choices: picking = false, heading = "", menu = null } = {}) {
+  function setPending(quote, choices, onDismiss, { choices: picking = false, heading = "", menu = null, own = null } = {}) {
     pending.textContent = "";
-    const close = makeButton("×", () => onDismiss?.());
+    // own: { save(text), focus() }: a box under the choices for the reader's own note. A choice is
+    // handed what was typed; leaving the box without choosing saves it as a note.
+    let box = null;
+    let taken = false; // the text has gone somewhere, so leaving must not save it again
+    const take = () => {
+      if (!box) return "";
+      taken = true;
+      box.cancel();
+      return box.value();
+    };
+    const close = makeButton("×", () => { take(); onDismiss?.(); });
     close.classList.add("icon", "plain", "pending-close");
     close.setAttribute("aria-label", "Dismiss this highlight");
     const q = document.createElement("p");
@@ -195,9 +206,25 @@ export function createSidebar() {
       });
       row.append(...wraps, go);
       refresh();
-    } else for (const { label, run, primary } of list) row.append(makeButton(label, run, primary));
+    } else for (const { label, run, primary } of list) row.append(makeButton(label, () => run(take()), primary));
     const title = heading && Object.assign(document.createElement("p"), { className: "pending-heading", textContent: heading });
-    pending.append(close, q, ...(title ? [title] : []), row);
+    const area = document.createElement("div");
+    area.append(close, q, ...(title ? [title] : []), row);
+    if (own) {
+      box = createOwnNote({ makeButton });
+      area.append(box.el);
+      area.addEventListener("focusin", () => own.focus());
+      // A button pressed while typing: the focus stays until the press lands.
+      area.addEventListener("pointerdown", (e) => {
+        if (box.el.contains(document.activeElement) && e.target.closest("button") && !box.el.contains(e.target)) e.preventDefault();
+      });
+      area.addEventListener("focusout", (e) => {
+        if (taken || area.contains(e.relatedTarget) || !document.hasFocus() || !box.value()) return;
+        own.save(take());
+        if (area.isConnected) clearPending();
+      });
+    }
+    pending.append(area);
     showTab("notes"); // something new waits there
     pending.hidden = false;
     refreshEmpty();
@@ -221,7 +248,7 @@ export function createSidebar() {
   // when: the date shown on a saved note. order: where it sits in the list
   // (smaller first: its page, then how far down the page).
   // onClose(button): the × in the corner (the app asks first, for a saved note).
-  function addNote({ quote, title, page, lastPage = page, when, kinds, onJump, onOpenKind, onOpen, onRename, onPicture, onClose, onElsewhere, chat, order = 0, open = false }) {
+  function addNote({ quote, title, page, lastPage = page, when, kinds, onJump, onOpenKind, onOpen, onRename, onPicture, onClose, onElsewhere, own, chat, order = 0, open = false }) {
     const el = document.createElement("article");
     el.className = "card note";
     // The head: a click anywhere opens or closes the note, except on the name,
@@ -274,7 +301,8 @@ export function createSidebar() {
     list.className = "note-kinds";
     const noteActions = document.createElement("div");
     noteActions.className = "card-actions note-actions";
-    inner.append(picture, jump, list, noteActions);
+    const ownNote = createOwnNote({ makeButton, ...own });
+    inner.append(picture, jump, ownNote.el, list, noteActions);
     el.append(head, inner);
 
     const label = () => [lastPage > page ? `Pages ${page}–${lastPage}` : "Page " + page, when].filter(Boolean).join(" · ");
@@ -366,13 +394,15 @@ export function createSidebar() {
       closeButton: close,
       section,
       hasSection: (id) => sections.has(id),
+      setOwn: (text) => ownNote.set(text),
+      ownText: () => ownNote.value(),
       // Cards that have been made live in Review and Saved, not here: their fold is hidden, and the whole
       // note when there is nothing else in it. A whole-PDF section (deckOnly) is never listed.
       place({ made, deckOnly }) {
         const fold = sections.get("cards");
         if (fold) fold.el.hidden = made;
         const others = [...sections.keys()].some((id) => id !== "cards");
-        el.hidden = !others && (made || deckOnly);
+        el.hidden = !others && !ownNote.value() && (made || deckOnly);
         refreshEmpty();
       },
       removeSection(id) {

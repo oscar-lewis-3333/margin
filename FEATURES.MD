@@ -102,6 +102,10 @@ A Summary is no longer capped at five sentences. It has four lengths: **One line
 - "Got it / Again", example questions, editing or deleting a card, Anki export.
 - The card's look, with the reader's layout in general.
 
+## 11. Your own notes (Feature): first version built, being tried
+
+A box under the choices for a new highlight, and on every note, for your own words. Maths renders as you type. It saves itself, is included in Export notes and is never sent to a provider. Later: grouping notes, by the PDF's sections to begin with.
+
 ## Not yet worked out
 
 Worth discussing, but I have not looked into them enough to size them:

@@ -32,14 +32,14 @@ export const recordOf = (k) => ({
 export function contentOf(entry) {
   const answers = {};
   for (const [mode, k] of Object.entries(entry.kinds)) if (k.answer) answers[mode] = recordOf(k);
-  return { title: entry.title || "", answers };
+  return { title: entry.title || "", own: entry.own || "", answers };
 }
 // A stored note's content, in the form contentOf gives, so the two compare.
 export function contentIn(saved) {
   const note = migrate(saved);
   const answers = {};
   for (const [mode, a] of Object.entries(note.answers)) if (a.answer) answers[mode] = recordOf(kindFrom(a));
-  return { title: note.title || "", answers };
+  return { title: note.title || "", own: note.own || "", answers };
 }
 
 // Whether two summaries are of the same length, type and description. Notes leave the defaults out.

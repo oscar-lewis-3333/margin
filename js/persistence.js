@@ -129,6 +129,10 @@ export function createPersistence(ctx) {
       entry.title = entry.base.title = theirs.title;
       entry.card.setTitle(entry.title);
     }
+    if ((entry.own || "") === entry.base.own && theirs.own !== entry.base.own) {
+      entry.own = entry.base.own = theirs.own;
+      entry.card.setOwn(entry.own);
+    }
     if (changed) {
       entry.card.setActions(noteActions(entry));
       refreshMenus(entry);

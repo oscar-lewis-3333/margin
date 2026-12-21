@@ -81,7 +81,13 @@ export function mergeNote(base, mine, theirs) {
   }
   // Each tab deleted a different one of the last two: a note is never left with none.
   const none = !Object.keys(answers).length && Object.keys(theirs.answers).length;
-  return { title: mine.title !== base.title ? mine.title : theirs.title, answers: none ? { ...mine.answers } : answers };
+  // The reader's own words: whichever tab changed them (this one, if both did).
+  const own = (mine.own || "") !== (base.own || "") ? mine.own || "" : theirs.own || "";
+  return {
+    title: mine.title !== base.title ? mine.title : theirs.title,
+    ...(("own" in mine || "own" in theirs) && { own }),
+    answers: none ? { ...mine.answers } : answers,
+  };
 }
 // Hints: what Clear chat keeps and Try again does not count as talk: the
 // revealed solution, and a check that marked the working correct, which earns
@@ -173,6 +179,7 @@ export function notesToMarkdown(docName, notes, kinds, labelFor = (id) => kinds.
     if (s.box && note.thumb) out.push(`![Boxed region on page ${s.firstPage}](${note.thumb})`, "");
     if (s.text) out.push("> " + s.text.replace(/\s+/g, " ").trim(), "");
     else if (!note.thumb) out.push(`> (Boxed region on page ${s.firstPage})`, "");
+    if (note.own) out.push("", "### My note", "", note.own);
     for (const kind of kinds) {
       const a = note.answers?.[kind.id];
       if (!a?.answer) continue;

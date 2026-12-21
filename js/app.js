@@ -321,6 +321,7 @@ function makeCard(entry, { when, open = false } = {}) {
   entry.doc = doc;
   const card = sidebar.addNote({
     onElsewhere: () => showInDeck(entry),
+    own: { onChange: (text) => writeOwn(entry, text), onLeave: (text) => writeOwn(entry, text, true) },
     quote: quoteOf(selection),
     title: entry.title,
     page: selection.firstPage,
@@ -361,6 +362,8 @@ function restoreCard(saved) {
     Object.assign(kindOf(entry, mode), kindFrom(a));
     showAnswer(entry, mode);
   }
+  entry.own = note.own || "";
+  entry.card.setOwn(entry.own);
   entry.base = contentOf(entry);
   entry.card.setActions(noteActions(entry)); // the menu lists only kinds without a fold
   refreshMenus(entry);
@@ -403,7 +406,7 @@ function inviteAnswer(entry, mode) {
 // note's only explanation takes the note with it.
 function deleteKind(entry, mode, button) {
   const label = kindLabel(mode);
-  const others = Object.entries(entry.kinds).some(([m, k]) => m !== mode && k.answer);
+  const others = !!entry.own || Object.entries(entry.kinds).some(([m, k]) => m !== mode && k.answer);
   if (!others) {
     confirmThen(button, `Are you sure you want to delete “${nameOf(entry)}”? “${label}” is its only explanation.`, "Delete note", () => deleteNow(entry));
     return;
@@ -411,7 +414,7 @@ function deleteKind(entry, mode, button) {
   confirmThen(button, `Are you sure you want to delete the “${label}” explanation in “${nameOf(entry)}”?`, "Delete explanation", () => {
     const kept = entry.kinds[mode];
     if (entry.removed || !kept?.answer) return; // another tab got there while this asked
-    if (!Object.entries(entry.kinds).some(([m, k]) => m !== mode && k.answer)) {
+    if (!entry.own && !Object.entries(entry.kinds).some(([m, k]) => m !== mode && k.answer)) {
       sidebar.notice(`“${label}” is now the only explanation in “${nameOf(entry)}”, so it was not deleted.`);
       return;
     }
@@ -1015,15 +1018,19 @@ function handle(selection) {
     sidebar.open();
     // No choice stands out: the one under the pointer does (see .pending-choices).
     sidebar.setPending(quoteOf(selection), kindsNow().map((m) => ({
-      label: m.label, run: () => (m.id === "summary" && summaryNeedsChoice() ? chooseLength(selection) : startNote(selection, m.id)),
-    })), dismissPending, { choices: true });
+      label: m.label, run: (own) => {
+        if (m.id !== "summary" || !summaryNeedsChoice()) startNote(selection, m.id, {}, own);
+        else if (!own) chooseLength(selection);
+        else chooseForNote(startOwnNote(selection, own), summaryType()); // what was typed is saved first
+      },
+    })), dismissPending, { choices: true, own: ownBox(selection) });
   } else if (summaryNeedsChoice() && firstMode() === "summary") {
     chooseLength(selection); // the click on a length is the click that starts it
   } else if (isAutoExplain() && (selection.box || words >= MIN_WORDS)) {
     startNote(selection);
   } else {
     sidebar.open();
-    sidebar.setPending(quoteOf(selection), () => startNote(selection), dismissPending);
+    sidebar.setPending(quoteOf(selection), (own) => startNote(selection, firstMode(), {}, own), dismissPending, { own: ownBox(selection) });
   }
 }
 
@@ -1041,10 +1048,10 @@ function chooseLength(selection) {
 
 // "Other" with no description in Settings: a Summary of a note already there asks for one in the same way.
 const needsOwn = () => summaryType() === "other" && !summaryOwn();
-function chooseForNote(entry) {
+function chooseForNote(entry, type = "other") {
   pendingStays = true;
   chooseSummary({
-    quote: quoteOf(entry.selection), type: "other", length: entry.kinds.summary?.summaryLength || summaryLength(),
+    quote: quoteOf(entry.selection), type, length: entry.kinds.summary?.summaryLength || summaryLength(),
     dismiss: () => sidebar.clearPending(),
     run: (summary) => {
       sidebar.clearPending();
@@ -1104,9 +1111,9 @@ const quoteOf = (selection) =>
   : selection.parts?.length > 1 ? `Boxed region on pages ${selection.firstPage} to ${selection.lastPage}`
   : `Boxed region on page ${selection.firstPage}`;
 
-// A new note for a highlight or box, open, with the chosen kind being asked.
-// Other notes close, so the panel shows the new one and a list of names.
-function startNote(selection, mode = firstMode(), summary = {}) {
+// A new note for a highlight or box, open. Other notes close, so the panel
+// shows the new one and a list of names. own: the reader's words for it.
+function openNote(selection, own = "") {
   sidebar.clearPending();
   sidebar.open();
   // Notes still being answered, or waiting their turn, stay open.
@@ -1115,7 +1122,32 @@ function startNote(selection, mode = firstMode(), summary = {}) {
   const entry = { selection, note: null, title: "", kinds: {}, card: null, image: takePicture(selection) };
   makeCard(entry, { open: true });
   if (selection.box) entry.image.then((img) => img && entry.card.setThumb(img.dataUrl));
-  ask(entry, mode, false, summary);
+  if (own) {
+    entry.own = own;
+    entry.card.setOwn(own);
+    persistNote(entry); // at once: it must not wait for, or be lost with, an answer
+  }
+  return entry;
+}
+// With the chosen kind being asked.
+function startNote(selection, mode = firstMode(), summary = {}, own = "") {
+  ask(openNote(selection, own), mode, false, summary);
+}
+// With the reader's own words only: nothing is sent.
+const startOwnNote = openNote;
+// The box under a new highlight's choices.
+const ownBox = (selection) => ({ focus: () => { pendingStays = true; }, save: (text) => startOwnNote(selection, text) });
+
+// What the reader typed on a note. leaving: the box was left, so a note with nothing in it goes.
+function writeOwn(entry, text, leaving = false) {
+  if (entry.removed || forgotten(entry)) return;
+  if (!text && !hasAnswer(entry) && ![...jobs].some((job) => job.entry === entry)) {
+    if (leaving && entry.note) removeNote(entry); // with its Undo, which brings the words back
+    return;
+  }
+  if (text === (entry.own || "")) return;
+  entry.own = text;
+  persistNote(entry);
 }
 
 // The picture sent with a highlight (always for a drawn box).
@@ -1780,7 +1812,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
 
     // A new note asked exactly as an existing one was: show that note instead. A summary must also still be
     // what is asked for now: that note may since have been made longer or changed type.
-    if (!deep && !entry.note && !hasAnswer(entry) && requestKey) {
+    if (!deep && !entry.note && !entry.own && !card.ownText() && !hasAnswer(entry) && requestKey) {
       const asked = { summaryLength: level, summaryType: fit?.type, summaryOwn: own };
       const twin = [...entries.values()].find((e) => e !== entry && Object.values(e.kinds).some((x) =>
         x.requestKey === requestKey && (mode !== "summary" || sameSummary(x, asked))));

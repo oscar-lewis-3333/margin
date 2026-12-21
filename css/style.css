@@ -499,6 +499,7 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 #review .flash-words:hover, #saved .flash-words:hover { background: var(--hover); }
 .flash-edit { margin-bottom: 8px; }
 .flash-note { margin: 8px 0 0; }
+.own-note { margin: 8px 0; }
 .flash-edit .composer-box { width: 100%; box-sizing: border-box; max-height: 260px; overflow-y: auto; }
 .flash-edit:not(:focus-within) > :is(.composer-bar, .composer-pad, .composer-peek) { display: none; }
 .flash-how { margin: 0; font-size: 12px; color: var(--muted); }
