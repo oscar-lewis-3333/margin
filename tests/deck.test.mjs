@@ -58,3 +58,11 @@ test("merge: cards left out in two tabs are both kept, and one brought back stay
   assert.deepEqual(left(null, ["x"], ["y"]), ["x", "y"]);
   assert.deepEqual(left(["x"], ["x", "y"], null), ["y"]);
 });
+
+test("show brings a card into view", () => {
+  const deck = createDeck();
+  deck.set([{ key: "a" }, { key: "b" }]);
+  assert.equal(deck.show("b"), true);
+  assert.equal(deck.current().key, "b");
+  assert.equal(deck.show("z"), false);
+});

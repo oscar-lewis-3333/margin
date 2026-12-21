@@ -17,6 +17,7 @@ import { jobs, takeTurn, stopJob, dropJobs } from "./jobs.js";
 import { migrate, orderOf, kindFrom, contentOf, kindOf, sameSummary } from "./notemodel.js";
 import { parseCards } from "./cards.js";
 import { createReview } from "./review.js";
+import { createBulkCards } from "./bulkcards.js";
 import { shortDate, seconds, picturesSent, keepPartial, statusOf, hasBareMaths, CHAT_CUT_OFF } from "./replyutil.js";
 import { solutionShown, unlocked, asTalk, inTags, HIDDEN_SOLUTION } from "./hintstate.js";
 import { askStrong } from "./strong.js";
@@ -180,49 +181,108 @@ function storageProblem() {
   );
 }
 
-// Called whenever the saved notes change, so the review deck follows them too.
+// Called whenever the saved notes change, so the Review and Saved tabs follow them too.
 function refreshExport() {
   $("exportNotes").hidden = ![...entries.values()].some((e) => e.note);
-  review.refresh();
+  for (const entry of entries.values()) placeNote(entry);
+  sidebar.setTabs({ review: review.refresh(), saved: savedDeck.refresh() });
 }
 
-// The review deck: the cards of every note, in page order, less those left out.
-function deckCards() {
+// Whether a note is listed in Notes: what has been made into cards is in Review or Saved instead.
+function placeNote(entry) {
+  const k = entry.kinds.cards;
+  const made = !!k?.answer && !k.busy && parseCards(k.answer).some((c) => c.a);
+  entry.card.place({ made, deckOnly: !!entry.selection.section });
+}
+// To a note's cards, from its marker on the page or from just having made them.
+function showInDeck(entry) {
+  for (const [deck, tab] of [[review, "review"], [savedDeck, "saved"]]) {
+    if (!deck.show(entry)) continue;
+    sidebar.showTab(tab);
+    sidebar.open();
+    return;
+  }
+}
+
+// The cards of every note, in page order: the saved ones, or the new ones waiting in Review.
+// A card is new while its question is in `fresh`, and removed once it is in `out`.
+function deckCards(saved) {
   const cards = [];
   let notes = 0;
-  let leftOut = 0;
+  let removed = 0;
   for (const entry of [...entries.values()].sort((a, b) => orderOf(a.selection) - orderOf(b.selection))) {
     const k = entry.kinds.cards;
     if (!k?.answer || entry.removed) continue;
     let used = 0;
     for (const card of parseCards(k.answer)) {
       if (!card.a) continue; // cut off before its answer
-      if (k.out?.includes(card.q)) { leftOut++; continue; }
-      cards.push({ ...card, key: `${entry.note.id}\n${card.q}`, page: entry.selection.firstPage, entry });
+      if (k.out?.includes(card.q)) { if (!saved) removed++; continue; }
+      if (!!k.fresh?.includes(card.q) === saved) continue;
+      const { firstPage, lastPage, section } = entry.selection;
+      const page = section && lastPage > firstPage ? `${firstPage}–${lastPage}` : firstPage;
+      cards.push({ ...card, key: `${entry.note.id}\n${card.q}`, page, entry });
       used++;
     }
     if (used) notes++;
   }
-  return { cards, notes, leftOut };
+  return { cards, notes, removed };
 }
-// Which cards a note's deck leaves out is kept with the note; the note itself still shows them all.
-function setLeftOut(entry, out) {
-  const k = kindOf(entry, "cards");
-  k.out = out;
+// Which cards are new or removed is kept with the note; the note itself still shows them all.
+function setMarks(entry, marks) {
+  Object.assign(kindOf(entry, "cards"), marks);
   persistNote(entry);
-  review.refresh();
+  refreshExport();
 }
+const stillThere = (entry) => !forgotten(entry) && !entry.removed;
+const showCard = ({ entry }) => viewer.showPassage(entry.selection.anchor, entry.selection.box ? entry.selection.parts : []);
+const freshOf = (entry) => kindOf(entry, "cards").fresh || [];
+const markNew = (entry, q, isNew) =>
+  setMarks(entry, { fresh: isNew ? [...new Set([...freshOf(entry), q])] : freshOf(entry).filter((x) => x !== q) });
+const undoNotice = (text, tab, { entry, q }, undo) =>
+  sidebar.notice(text, { label: "Undo", run: () => {
+    if (!stillThere(entry)) return;
+    undo();
+    sidebar.showTab(tab);
+    (tab === "saved" ? savedDeck : review).show(entry, q);
+  } });
 const review = createReview({
   root: $("review"),
-  read: deckCards,
-  onShow: ({ entry }) => viewer.showPassage(entry.selection.anchor, entry.selection.box ? entry.selection.parts : []),
-  onLeaveOut: ({ entry, q }) => {
+  read: () => deckCards(false),
+  onShow: showCard,
+  onMove: (card) => {
+    markNew(card.entry, card.q, false);
+    undoNotice("Card saved.", "review", card, () => markNew(card.entry, card.q, true));
+  },
+  onSaveAll: () => {
+    const { cards } = deckCards(false);
+    const before = [...new Set(cards.map((c) => c.entry))].map((entry) => [entry, freshOf(entry)]);
+    for (const [entry, fresh] of before) {
+      const out = kindOf(entry, "cards").out || [];
+      setMarks(entry, { fresh: fresh.filter((q) => out.includes(q)) });
+    }
+    sidebar.notice(`${cards.length} card${cards.length === 1 ? "" : "s"} saved.`, { label: "Undo", run: () => {
+      for (const [entry, fresh] of before) if (stillThere(entry)) setMarks(entry, { fresh });
+      if (deckCards(false).cards.length) sidebar.showTab("review");
+    } });
+  },
+  onRemove: (card) => {
+    const { entry, q } = card;
     const before = kindOf(entry, "cards").out || [];
-    setLeftOut(entry, [...before, q]);
-    sidebar.notice("Card left out of the deck.", { label: "Undo", run: () => { if (!forgotten(entry) && !entry.removed) setLeftOut(entry, before); } });
+    setMarks(entry, { out: [...before, q] });
+    undoNotice("Card removed.", "review", card, () => setMarks(entry, { out: before }));
   },
   onRestore: () => {
-    for (const entry of entries.values()) if (entry.kinds.cards?.out?.length) setLeftOut(entry, []);
+    for (const entry of entries.values()) if (entry.kinds.cards?.out?.length) setMarks(entry, { out: [] });
+  },
+});
+const savedDeck = createReview({
+  root: $("saved"),
+  saved: true,
+  read: () => deckCards(true),
+  onShow: showCard,
+  onMove: (card) => {
+    markNew(card.entry, card.q, true);
+    undoNotice("Card moved back to Review.", "saved", card, () => markNew(card.entry, card.q, false));
   },
 });
 
@@ -233,6 +293,7 @@ function makeCard(entry, { when, open = false } = {}) {
   entry.era = era;
   entry.doc = doc;
   const card = sidebar.addNote({
+    onElsewhere: () => showInDeck(entry),
     quote: quoteOf(selection),
     title: entry.title,
     page: selection.firstPage,
@@ -257,6 +318,7 @@ function makeCard(entry, { when, open = false } = {}) {
     open,
   });
   entry.card = card;
+  if (selection.section) placeNote(entry); // never listed in Notes, even while being made
   card.el.addEventListener("pointerdown", () => selectNote(entry));
   card.el.addEventListener("focusin", () => selectNote(entry));
   card.setActions(noteActions(entry));
@@ -276,6 +338,7 @@ function restoreCard(saved) {
   entry.card.setActions(noteActions(entry)); // the menu lists only kinds without a fold
   refreshMenus(entry);
   entries.set(note.id, entry);
+  placeNote(entry);
   return entry;
 }
 
@@ -560,6 +623,8 @@ async function openFile(file) {
     lastKey = null;
     doc = { id, name: file.name };
     review.reset();
+    savedDeck.reset();
+    bulk.reset();
     refreshExport();
     startReading(restoreNotes());
     $("emptyState").hidden = true;
@@ -571,6 +636,78 @@ async function openFile(file) {
     errorEl.hidden = false;
   }
 }
+
+// ---- flashcards for a whole PDF (bulkcards.js) ----
+const SECTION_PAGES = 4;
+const SHORT_SECTION_PAGES = 2; // for a model with short replies
+const WHOLE_PAGE = { x: 0, y: 0, w: 1, h: 1 };
+let sectionEntry = null; // the section being asked, for Stop
+const SILENT_MS = 150000; // a section that hears nothing for this long is given up
+
+// One section, asked like a box drawn over the whole of its pages, into a note of its own.
+async function cardsForSection({ pages, first, last, title }, say) {
+  const parts = pages.map((page) => ({
+    page, region: WHOLE_PAGE, text: docText.slice(docText.pageStart(page), docText.pageEnd(page)).replace(/\s+/g, " ").trim(),
+  }));
+  const selection = {
+    text: parts.map((p) => p.text).filter(Boolean).join(" "), firstPage: first, lastPage: last,
+    anchor: { page: first, marks: [WHOLE_PAGE] }, region: WHOLE_PAGE, box: true, section: true,
+    ...(parts.length > 1 && { parts }),
+  };
+  // Several pages are pictured one by one when sent, so there is no picture of them together.
+  const entry = (sectionEntry = { selection, note: null, title, kinds: {}, card: null, image: parts.length > 1 ? Promise.resolve(null) : takePicture(selection) });
+  makeCard(entry);
+  let heard = 0;
+  let silent = false;
+  const stopIt = () => { for (const job of [...jobs]) if (job.entry === entry) stopJob(job); };
+  const watch = setInterval(() => {
+    if (!heard || Date.now() - heard < SILENT_MS) return;
+    silent = true;
+    stopIt();
+  }, 5000);
+  const alive = () => { heard = Date.now(); };
+  try {
+    await ask(entry, "cards", false, { bulk: { alive, note: (text) => { alive(); say(text); } } });
+  } catch (err) {
+    stopIt();
+    kindOf(entry, "cards").failure = friendlyMessage(err);
+  } finally {
+    clearInterval(watch);
+  }
+  if (forgotten(entry)) return { gone: true };
+  const k = entry.kinds.cards;
+  if (k?.answer) return { cards: parseCards(k.answer).filter((c) => c.a).length };
+  if (k?.empty) return { cards: 0 };
+  if (!entry.removed) discardNote(entry);
+  const why = silent ? `${getProvider().name} did not reply in time.` : k?.failure;
+  return { failed: why || "It did not work." };
+}
+
+const bulk = createBulkCards({
+  docText: () => docText,
+  limits: () => {
+    const provider = getProvider();
+    const canSee = modelChoice().image !== false;
+    const reads = provider.reads || {};
+    return {
+      canSee,
+      provider: provider.name,
+      maxPages: Math.min(shortReply(modelChoice()) ? SHORT_SECTION_PAGES : SECTION_PAGES, testing.pagesPerRequest() || reads.pictures || SECTION_PAGES),
+      maxChars: (canSee ? reads.chars : reads.textChars || reads.chars) || 60000,
+    };
+  },
+  // Pages that already have a section's cards. Deleting that note frees them.
+  covered: () => new Set([...entries.values()]
+    .filter((e) => e.selection.section && e.kinds.cards?.answer)
+    .flatMap((e) => e.selection.parts?.map((p) => p.page) || [e.selection.firstPage])),
+  make: cardsForSection,
+  finished: () => {
+    if (!deckCards(false).cards.length) return;
+    sidebar.showTab("review");
+    sidebar.open();
+  },
+  stop: () => { for (const job of [...jobs]) if (job.entry === sectionEntry) stopJob(job); },
+});
 
 // Read the new document's text in the background and index it.
 let docText = null;
@@ -1166,7 +1303,8 @@ function showRequest(area, lastSent) {
 
 // A Summary and Flashcards are made from the lines themselves: all of their pages, and nothing after them.
 const wholeLines = (mode) => mode === "summary" || mode === "cards";
-const SHORT_REPLY_TOKENS = 1500; // a model that stops before this has room for fewer flashcards
+const SHORT_REPLY_TOKENS = 1500; // a model that stops before this has room for only a few flashcards
+const shortReply = (option) => !!option.output && option.output < SHORT_REPLY_TOKENS; // only some providers say
 
 // Everything that is sent for one answer: the picture, the earlier text, the request.
 // How much earlier text, and whether a picture goes, depend on the model in use.
@@ -1220,7 +1358,7 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
   const room = ((deep && deepChoice()) || option).output;
   const { system, untitled, user, parts, stable, firstHint } = buildRequest({
     mode,
-    ...(room && room < SHORT_REPLY_TOKENS && { maxCards: 6 }),
+    ...(shortReply({ output: room }) && { cardRoom: 6 }),
     reader: readerLevel(),
     lines: spread && selection.box ? labelled(selection.parts) : selection.text,
     pieces: context.pieces,
@@ -1376,10 +1514,11 @@ const NO_PROBLEM =
 // deep = true: "Think harder" on a kind that already has an answer.
 // again: "Try again", which shows the model the answer it is replacing.
 // solved: { key, result }, the solution a failed try of Hints had already worked out.
-async function ask(entry, mode, deep = false, { again = false, solved: solvedBefore = null, length = "", type: typeAsked = "", own: ownAsked = "" } = {}) {
+async function ask(entry, mode, deep = false, { again = false, solved: solvedBefore = null, length = "", type: typeAsked = "", own: ownAsked = "", bulk = null } = {}) {
   const { card, selection } = entry;
   const fresh = !card.hasSection(mode);
   const section = card.section(mode); // made now, the first time this kind is asked
+  if (fresh && mode !== "cards") placeNote(entry); // a note that was only cards is listed again
   if (fresh) {
     card.setActions(noteActions(entry)); // it leaves the "Add an explanation" menu
     refreshMenus(entry);
@@ -1423,7 +1562,9 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
   const retry = { label: "Try again", primary: true, run: () => ask(entry, mode, deep, { again, solved: workedOut, length, type: typeAsked, own: ownAsked }) };
   // A kind that failed in a note that has (or had) other answers can be taken out.
   const removable = () => (entry.note || hasAnswer(entry) ? [{ label: "Remove", run: () => removeKind(entry, mode) }] : []);
+  k.failure = "";
   const failed = (message, detail, actions) => {
+    k.failure = message;
     if (previous) {
       section.setText(previous);
       section.setStatus(message);
@@ -1527,11 +1668,13 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
   try {
     if (ctrl.signal.aborted) return;
     if (waiting && !deep) section.loading("Thinking");
+    bulk?.alive(); // its turn: the time without a reply counts from here
     if (!deep && !waiting) offerStopLater();
     started = performance.now(); // timings leave out the wait
     const onProgress = (text) => {
       if (ctrl.signal.aborted) return;
       reading = text;
+      bulk?.note(text); // a section's own card is not listed: the run's line says it
       if (deep) section.setStatus(text, true);
       else {
         section.loading(text);
@@ -1563,6 +1706,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     const onText = (delta) => {
       if (ctrl.signal.aborted) return;
       streamed += delta;
+      bulk?.alive();
       const { body, title } = splitTitle(streamed, wantTitle);
       if (title && !entry.title) { entry.title = title; card.setTitle(title); } // as soon as it arrives
       const shown = mode === "hints" ? stripRung(hintBody(body, { arriving: true }), { arriving: true }) : body; // a stray [[hint 1]] is not shown
@@ -1581,8 +1725,9 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       provider.explain({ system: reqSystem, user, parts, stable, image, pageImage, images, key, deep: level, variant: option.id, deepVariant: deepModel.id, signal, onText: (delta) => { heard = true; listen(delta); } })
         .catch(keepPartial(signal));
 
-    const explainOnce = (level, signal) => (notes
-      ? waitingForLimit(() => send(level, signal), signal, () => onProgress(`${provider.name}'s limit for this minute is reached. Waiting, then answering from the pages read`))
+    // bulk: one of many sections, so a per-minute limit is waited out.
+    const explainOnce = (level, signal) => (notes || bulk
+      ? waitingForLimit(() => send(level, signal), signal, () => onProgress(`${provider.name}'s limit for this minute is reached. Waiting, then answering`))
       : send(level, signal));
     // The identity of this exact request. The picture is not in it: with
     // highlighted text it just shows the same lines. A drawn box is known by
@@ -1715,7 +1860,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       section.chat.show(k.chat);
     }
     Object.assign(k, {
-      answer: body, deep, deepNote: deep ? deepNote : "", busy: false, out: [], cutOff: !!result.cutOff, style: styled, styleChoice: styled ? style : null, summaryLength: level, summaryType: fit?.type || "", summaryOwn: own, summaryRaised: !!fit?.raised,
+      answer: body, deep, deepNote: deep ? deepNote : "", busy: false, out: [], fresh: mode === "cards" ? parseCards(body).map((c) => c.q) : [], cutOff: !!result.cutOff, style: styled, styleChoice: styled ? style : null, summaryLength: level, summaryType: fit?.type || "", summaryOwn: own, summaryRaised: !!fit?.raised,
       // Hints: a new first hint starts the ladder again, with its own solution.
       ...(mode === "hints" && { solution, rung: 1, branch: null }),
       take: (k.take || 0) + 1, // a replacement is a new take, even with the same words
@@ -1750,7 +1895,15 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     if (cacheKey && !saved && !result.cutOff && !hasBareMaths(raw)) {
       saveAnswer(cacheKey, { text: raw, model: result.model, thinking: result.thinking, provider: provider.id, deepNote: k.deepNote }).catch(() => {});
     }
+    // A section with nothing to ask about (a contents page) leaves no note. Its reply is saved
+    // above, so running again does not pay for it twice.
+    if (bulk && !parseCards(body).length) {
+      k.empty = true;
+      discardNote(entry);
+      return;
+    }
     await persistNote(entry);
+    if (mode === "cards" && !bulk) showInDeck(entry); // they have left Notes
     section.setActions(kindActions(entry, mode));
     inviteAnswer(entry, mode);
     if (!entry.title) nameNote(entry); // the model left out the title line

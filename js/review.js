@@ -1,21 +1,26 @@
-// The Review tab: the cards of every Flashcards note in the open PDF, as one deck.
-// It only reads cards already made, so nothing is sent.
+// The Review and Saved tabs: the cards of every Flashcards note in the open PDF, as one deck each.
+// New cards wait in Review to be saved or removed; Saved is the deck to revise from.
+// They only read cards already made, so nothing is sent.
 import { createDeck } from "./deck.js";
 import { makeFace, element, button } from "./flashcards.js";
 
-// root: the tab's element. read() -> { cards: [{ key, topic, q, a, page }], notes, leftOut }.
-// onShow(card): go to its lines. onLeaveOut(card). onRestore(): bring back those left out.
-export function createReview({ root, read, onShow, onLeaveOut, onRestore }) {
+// root: the tab's element. saved: the Saved tab, else Review.
+// read() -> { cards: [{ key, topic, q, a, page }], notes, removed }.
+// onShow(card): go to its lines. onMove(card): save it (Review) or send it back (Saved).
+// And for Review only: onSaveAll(), onRemove(card), onRestore(): bring back those removed.
+export function createReview({ root, saved = false, read, onShow, onMove, onSaveAll, onRemove, onRestore }) {
   let deck = createDeck();
-  let data = { cards: [], notes: 0, leftOut: 0 };
+  let data = { cards: [], notes: 0, removed: 0 };
   let turned = false;
   let inView = null;
 
   const count = element("span", "flash-count");
   const summary = element("p", "review-summary");
-  const shuffle = button("Shuffle", () => act(() => deck.shuffle(!deck.shuffled)));
+  const whole = saved
+    ? button("Shuffle", () => act(() => deck.shuffle(!deck.shuffled)))
+    : button("Save all", () => act(() => onSaveAll()));
   const top = element("div", "review-top");
-  top.append(summary, shuffle);
+  top.append(summary, whole);
 
   const message = element("p", "hint review-message");
   const restart = button("Start again", () => act(() => deck.restart()));
@@ -26,27 +31,26 @@ export function createReview({ root, read, onShow, onLeaveOut, onRestore }) {
   const flip = () => { turned = !turned; draw(); };
   const back = button("‹ Back", () => act(() => deck.go(-1)));
   const turn = button("Turn over", flip);
-  turn.classList.add("primary");
+  if (saved) turn.classList.add("primary"); // in Review, Save is the button that stands out
   const next = button("Next ›", () => act(() => deck.go(1)));
   const moves = element("div", "flash-buttons");
   moves.append(back, turn, next);
-  const again = button("Again", () => act(() => deck.again()));
-  const gotIt = button("Got it", () => act(() => deck.gotIt()));
   const marks = element("div", "flash-buttons review-marks");
-  marks.append(again, gotIt);
+  marks.append(button("Again", () => act(() => deck.again())), button("Got it", () => act(() => deck.gotIt())));
+  const move = button(saved ? "Unsave" : "Save card", () => act(() => onMove(inView)));
+  if (!saved) move.classList.add("primary", "review-save");
   const show = button("Show in PDF", () => onShow(inView));
-  const leave = button("Leave out", () => onLeaveOut(inView));
   const extras = element("div", "flash-buttons");
-  extras.append(show, leave);
+  extras.append(...(saved ? [move, show] : [show, button("Remove", () => act(() => onRemove(inView)))]));
   const card = element("div", "flash");
   card.tabIndex = 0;
-  card.setAttribute("aria-label", "Review cards. Left and right arrows move between cards, Space turns one over.");
-  card.append(head, face.el, moves, marks, extras);
+  card.setAttribute("aria-label", "Flashcards. Left and right arrows move between cards, Space turns one over.");
+  card.append(head, face.el, moves, saved ? marks : move, extras);
 
   const restoreText = element("span", "");
   const restore = element("p", "review-left-out");
-  restore.append(restoreText, button("Bring them back", () => onRestore()));
-  root.replaceChildren(top, message, restart, card, restore);
+  if (!saved) restore.append(restoreText, button("Bring them back", () => act(() => onRestore())));
+  root.replaceChildren(top, message, ...(saved ? [restart] : []), card, restore);
 
   function draw() {
     const current = deck.current();
@@ -57,15 +61,14 @@ export function createReview({ root, read, onShow, onLeaveOut, onRestore }) {
       ? `${data.cards.length} card${data.cards.length === 1 ? "" : "s"} from ${n} note${n === 1 ? "" : "s"}`
       : "";
     top.hidden = !data.cards.length;
-    shuffle.textContent = deck.shuffled ? "Page order" : "Shuffle";
+    if (saved) whole.textContent = deck.shuffled ? "Page order" : "Shuffle";
     message.hidden = !!current;
     message.textContent = data.cards.length ? `You got all ${data.cards.length}.`
-      : data.leftOut ? "Every card has been left out."
-      : "No flashcards yet. Highlight some lines in the PDF and choose Flashcards, and its cards appear here.";
+      : saved ? "No saved cards." : "No new cards.";
     restart.hidden = !!current || !data.cards.length;
     card.hidden = !current;
-    restore.hidden = !data.leftOut;
-    restoreText.textContent = `${data.leftOut} left out. `;
+    restore.hidden = saved || !data.removed;
+    restoreText.textContent = `${data.removed} removed. `;
     if (!current) return;
     face.fill(current, turned);
     face.topic.textContent = [current.topic, `p. ${current.page}`].filter(Boolean).join(" · ");
@@ -92,17 +95,25 @@ export function createReview({ root, read, onShow, onLeaveOut, onRestore }) {
     e.stopPropagation();
   });
 
+  // Returns whether the tab has anything to show.
   function refresh() {
     data = read();
     deck.set(data.cards);
     draw();
+    return data.cards.length > 0 || data.removed > 0;
   }
   // Another PDF: a new round.
   function reset() {
     deck = createDeck();
     inView = null;
-    refresh();
   }
-  draw(); // the tab says what it is for before any PDF is open
-  return { refresh, reset };
+  // A note's card with this question (else its first), brought into view. False if it is not here.
+  function show_(entry, q) {
+    const first = data.cards.find((c) => c.entry === entry && (q === undefined || c.q === q));
+    if (!first || !deck.show(first.key)) return false;
+    draw();
+    return true;
+  }
+  draw();
+  return { refresh, reset, show: show_ };
 }

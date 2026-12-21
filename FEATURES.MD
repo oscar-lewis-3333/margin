@@ -92,11 +92,12 @@ A Summary is no longer capped at five sentences. It has four lengths: **One line
 
 ## 10. Flashcards (Feature): first version built, being tried
 
-**Flashcards** is a kind of explanation: highlight or box some lines and the model sorts them into topics and writes conceptual questions with answers (at most 12, or 6 for a model with short replies). The note shows one card at a time, with Turn over, Back and Next (arrow keys and Space work). Cards are saved with the note and exported as Markdown. There is no follow-up chat.
+**Flashcards** is a kind of explanation: highlight or box some lines and the model sorts them into topics and writes conceptual questions with answers, choosing how many the material needs (a model with short replies is told it has room for about 6). The note shows one card at a time, with Turn over, Back and Next (arrow keys and Space work). Cards are saved with the note and exported as Markdown. There is no follow-up chat.
 
 **Later:**
-- **Review deck: built, being tried.** The sidebar's Review tab holds the cards of every Flashcards note in the open PDF, in page order or shuffled, with Got it, Again, Show in PDF and Leave out. Cards left out are kept with their note and can be brought back; Got it and Again are not saved between visits. A deck across all PDFs is not wanted.
-- **Whole-PDF flashcards:** make cards for the entire document. Many requests for a long PDF, so it should say so before starting.
+- **Review and Saved decks:** they hold the cards of the open PDF only. Removed cards are kept with their note and can be brought back; Got it and Again are not saved between visits. A deck across all PDFs is not wanted.
+- **Whole-PDF flashcards: built, being tried.** Make flashcards, in the header, asks for a page range and says how many requests it will take. The pages go in sections of up to four, each becoming a note named after its heading. Stopping keeps the finished sections, and running it again does only the pages without cards.
+- **Three tabs: built, being tried.** Notes (explanations, and typed notes later), Review (new cards: Save, Remove, Save all) and Saved (Again, Got it, Shuffle, Unsave). Review and Saved are hidden when empty, and cards that have been made are not listed in Notes. The model chooses how many cards to make.
 - **Type your own answer** and have it marked, as an option, along the lines of Hints.
 - "Got it / Again", example questions, editing or deleting a card, Anki export.
 - The card's look, with the reader's layout in general.

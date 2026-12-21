@@ -109,15 +109,22 @@ export function createSidebar() {
     e.preventDefault();
   });
 
-  // ---- the two tabs ----
+  // ---- the three tabs ----
+  const TABS = ["notes", "review", "saved"];
   function showTab(name) {
-    panel.classList.toggle("reviewing", name === "review");
-    for (const tab of ["notes", "review"]) $(tab + "Tab").setAttribute("aria-pressed", String(tab === name));
+    panel.dataset.tab = name;
+    for (const tab of TABS) $(tab + "Tab").setAttribute("aria-pressed", String(tab === name));
   }
-  $("notesTab").addEventListener("click", () => showTab("notes"));
-  $("reviewTab").addEventListener("click", () => showTab("review"));
+  for (const tab of TABS) $(tab + "Tab").addEventListener("click", () => showTab(tab));
+  // Which of Review and Saved have anything: the others are not offered. Leaving an emptied tab.
+  function setTabs(has) {
+    for (const tab of ["review", "saved"]) $(tab + "Tab").hidden = !has[tab];
+    const now = panel.dataset.tab;
+    const other = now === "review" ? "saved" : "review";
+    if (now && now !== "notes" && !has[now]) showTab(has[other] ? other : "notes");
+  }
 
-  const refreshEmpty = () => { empty.hidden = cards.childElementCount > 0 || !pending.hidden; };
+  const refreshEmpty = () => { empty.hidden = [...cards.children].some((c) => !c.hidden) || !pending.hidden; };
 
   // ---- a waiting selection (manual mode, a very short highlight, or a choice of kind) ----
   // choices: a function (one "Explain" button) or [{ label, run, primary }].
@@ -214,7 +221,7 @@ export function createSidebar() {
   // when: the date shown on a saved note. order: where it sits in the list
   // (smaller first: its page, then how far down the page).
   // onClose(button): the × in the corner (the app asks first, for a saved note).
-  function addNote({ quote, title, page, lastPage = page, when, kinds, onJump, onOpenKind, onOpen, onRename, onPicture, onClose, chat, order = 0, open = false }) {
+  function addNote({ quote, title, page, lastPage = page, when, kinds, onJump, onOpenKind, onOpen, onRename, onPicture, onClose, onElsewhere, chat, order = 0, open = false }) {
     const el = document.createElement("article");
     el.className = "card note";
     // The head: a click anywhere opens or closes the note, except on the name,
@@ -359,6 +366,15 @@ export function createSidebar() {
       closeButton: close,
       section,
       hasSection: (id) => sections.has(id),
+      // Cards that have been made live in Review and Saved, not here: their fold is hidden, and the whole
+      // note when there is nothing else in it. A whole-PDF section (deckOnly) is never listed.
+      place({ made, deckOnly }) {
+        const fold = sections.get("cards");
+        if (fold) fold.el.hidden = made;
+        const others = [...sections.keys()].some((id) => id !== "cards");
+        el.hidden = !others && (made || deckOnly);
+        refreshEmpty();
+      },
       removeSection(id) {
         sections.get(id)?.el.remove();
         sections.delete(id);
@@ -375,6 +391,7 @@ export function createSidebar() {
       setActions(items = []) { fillActions(noteActions, items); },
       // Open the note, bring it into view and mark it briefly (from a marker on the page).
       reveal() {
+        if (el.hidden) { onElsewhere?.(); return; }
         showTab("notes");
         setOpen(true);
         showPanel(true, false);
@@ -592,5 +609,5 @@ export function createSidebar() {
     refreshEmpty();
   }
 
-  return { open: () => showPanel(true, false), isOpen, addNote, collapseAll, setPending, clearPending, notice, clearCards };
+  return { open: () => showPanel(true, false), isOpen, setTabs, showTab, addNote, collapseAll, setPending, clearPending, notice, clearCards };
 }

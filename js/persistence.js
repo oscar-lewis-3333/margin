@@ -50,13 +50,13 @@ export function createPersistence(ctx) {
     const home = entry.doc; // the document it belongs to, open or not
     if (!home.id) { storageProblem(); return; }
     const now = Date.now();
-    const { text, firstPage, lastPage, anchor, region, box, partial, parts } = entry.selection;
+    const { text, firstPage, lastPage, anchor, region, box, partial, parts, section } = entry.selection;
     const first = !entry.note;
     const note = entry.note
       ? { ...entry.note }
       : {
           id: newId(), docId: home.id, docName: home.name, createdAt: now,
-          selection: { text, firstPage, lastPage, anchor, region, box, ...(partial && { partial }), ...(parts && { parts }) },
+          selection: { text, firstPage, lastPage, anchor, region, box, ...(partial && { partial }), ...(parts && { parts }), ...(section && { section }) },
           thumb: await thumbOf(entry),
         };
     const mine = contentOf(entry);

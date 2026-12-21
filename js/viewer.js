@@ -204,7 +204,8 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
       offsetX: -x0 * base.width * scale,
       offsetY: -y0 * base.height * scale,
     });
-    await page.render({ canvasContext: ctx, viewport }).promise;
+    // "print": drawn without animation frames, which a tab in the background does not get.
+    await page.render({ canvasContext: ctx, viewport, intent: "print" }).promise;
     let dataUrl = canvas.toDataURL("image/jpeg", 0.9);
     for (const quality of [0.75, 0.6, 0.45, 0.3]) {
       if (dataUrl.length <= maxBase64) break;
@@ -236,7 +237,7 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
     const ctx = canvas.getContext("2d", { alpha: false });
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await page.render({ canvasContext: ctx, viewport }).promise;
+    await page.render({ canvasContext: ctx, viewport, intent: "print" }).promise;
     ctx.strokeStyle = "#e00000"; // drawn on the picture sent to the model, not on screen
     ctx.lineWidth = Math.max(3, Math.round(canvas.width / 250));
     ctx.strokeRect(region.x * canvas.width, region.y * canvas.height, region.w * canvas.width, region.h * canvas.height);

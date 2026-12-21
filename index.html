@@ -27,11 +27,12 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.21-4";
-    window.MARGIN_FINGERPRINT = "14e57ece40975e40";
+    window.MARGIN_VERSION = "2026.12.21-13";
+    window.MARGIN_FINGERPRINT = "5c56865c41c2e126";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
+      "bulkcards.js",
       "cards.js",
       "chatview.js",
       "compare.js",
@@ -65,6 +66,7 @@
       "replyutil.js",
       "review.js",
       "scale.js",
+      "sections.js",
       "settings.js",
       "sidebar.js",
       "store.js",
@@ -134,6 +136,7 @@
       <span id="pageInfo" class="readout"></span>
       <button class="btn" id="boxToggle" type="button" aria-pressed="false"
               title="Drag a box around an equation, a figure, or scanned pages. Drag on to the edge to take in more pages.">Draw a box</button>
+      <button class="btn" id="bulkBtn" type="button" title="Flashcards for the whole PDF, or some of its pages">Make flashcards</button>
     </div>
 
     <span id="toolbarError" class="error" role="alert" hidden></span>
@@ -230,7 +233,8 @@
     <aside id="sidebar" aria-label="Explanations">
       <div class="sidebar-head">
         <button class="side-tab" id="notesTab" type="button" aria-pressed="true">Notes</button>
-        <button class="side-tab" id="reviewTab" type="button" aria-pressed="false">Review</button>
+        <button class="side-tab" id="reviewTab" type="button" aria-pressed="false" hidden>Review</button>
+        <button class="side-tab" id="savedTab" type="button" aria-pressed="false" hidden>Saved</button>
         <span class="spacer"></span>
         <button class="btn small" id="exportNotes" type="button" hidden>Export notes</button>
         <button class="btn icon plain" id="sidebarClose" type="button" aria-label="Hide the explanations panel">×</button>
@@ -269,6 +273,10 @@
         <button class="btn small" id="noticeAction" type="button" hidden></button>
         <button class="btn icon plain" id="noticeClose" type="button" aria-label="Dismiss this note">×</button>
       </div>
+      <div id="bulkStatus" class="notice" role="status" hidden>
+        <p id="bulkText"></p>
+        <button class="btn small" id="bulkStop" type="button">Stop</button>
+      </div>
       <div id="pending" class="pending" hidden></div>
       <p id="sidebarEmpty" class="hint sidebar-empty">
         Highlight a passage in the PDF and its explanation appears here.
@@ -276,6 +284,7 @@
       </p>
       <div id="cards"></div>
       <div id="review"></div>
+      <div id="saved" aria-label="Saved flashcards"></div>
     </aside>
 
     <div id="dropHint" aria-hidden="true">Drop the PDF to open it</div>
@@ -376,6 +385,28 @@
     </form>
   </dialog>
 
+  <dialog id="bulkDialog" aria-labelledby="bulkTitle">
+    <h2 id="bulkTitle">Make flashcards for this PDF</h2>
+    <div class="settings-pair">
+      <div>
+        <label for="bulkFrom">From page</label>
+        <input id="bulkFrom" type="number" min="1" step="1" inputmode="numeric">
+      </div>
+      <div>
+        <label for="bulkTo">To page</label>
+        <input id="bulkTo" type="number" min="1" step="1" inputmode="numeric">
+      </div>
+    </div>
+    <label class="check"><input type="checkbox" id="bulkAll"> The entire PDF</label>
+    <p id="bulkSummary" class="hint" role="status"></p>
+    <p class="hint">The pages go a few at a time, with a picture of each page, if your model reads pictures. Each section gets a note of its own.</p>
+    <div class="row">
+      <span class="spacer"></span>
+      <button class="btn" id="bulkCancel" type="button">Cancel</button>
+      <button class="btn primary" id="bulkGo" type="button">Make cards</button>
+    </div>
+  </dialog>
+
   <dialog id="pictureDialog" class="picture-dialog" aria-label="The boxed region, enlarged">
     <div class="picture-frame" id="pictureFrame">
       <img id="pictureLarge" alt="The boxed region, enlarged" draggable="false">
@@ -394,7 +425,8 @@
       <p>When you ask for an explanation, <span data-app-name></span> sends the lines you highlighted or boxed, a picture of them (of each page, for a box or Summary over several),
         text from earlier in the same document (so the answer can use its definitions and results), and your
         "Explain it for" description, with your teaching style when you have chosen one. The PDF file itself is not uploaded, and nothing is sent until you
-        highlight something (or press Explain, if you have turned automatic explanations off).</p>
+        highlight something (or press Explain, if you have turned automatic explanations off).
+        Make flashcards is the exception to the highlighting: it sends the text and a picture of every page you choose, once you press Make cards.</p>
       <p>When you ask a follow-up question, the same things are sent again with your question, the explanation
         it is about and that chat so far. They go to the provider chosen at that moment.</p>
       <p>When you check your working on a problem in Hints, the pictures you add are sent with the problem and its

@@ -2,6 +2,7 @@ import "./setup.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseCards, cardsMarkdown } from "../js/cards.js";
+import { mergeNote } from "../js/notes.js";
 import { buildRequest } from "../js/prompt.js";
 
 const reply = "## Limits\nQ: What is a limit?\nA: The value approached.\n\n**Q2:** Why unique?\n**A:** Two would differ:\n$$\n|L - M| > 0\n$$\n\n## Series\nQ: When does one converge?\n";
@@ -24,9 +25,21 @@ test("cards: the export lists them under their topics", () => {
   assert.ok(out.includes("**Q:** What is a limit?\n\n**A:** The value approached."));
 });
 
-test("cards: the request asks for the form that is read, and caps the number", () => {
-  const { system } = buildRequest({ mode: "cards", lines: "A limit is unique.", maxCards: 6 });
+test("cards: the request asks for the form that is read, and leaves the number to the model", () => {
+  const { system } = buildRequest({ mode: "cards", lines: "A limit is unique." });
   assert.match(system, /## Name of the topic\nQ: the question\nA: the answer/);
-  assert.match(system, /6 at the very most/);
+  assert.match(system, /not on a set number/);
+  assert.doesNotMatch(system, /room for about/);
+  assert.match(buildRequest({ mode: "cards", lines: "A limit is unique.", cardRoom: 6 }).system, /room for about 6 cards/);
   assert.doesNotMatch(system, /Teaching style/);
+});
+
+test("cards: saving in one tab and removing in another both stand", () => {
+  const note = (cards) => ({ title: "T", answers: { cards } });
+  const base = note({ answer: "A", fresh: ["one", "two", "three"] });
+  const mine = note({ answer: "A", fresh: ["two", "three"] });
+  const theirs = note({ answer: "A", fresh: ["one", "two", "three"], out: ["two"] });
+  const merged = mergeNote(base, mine, theirs).answers.cards;
+  assert.deepEqual(merged.fresh, ["two", "three"]);
+  assert.deepEqual(merged.out, ["two"]);
 });

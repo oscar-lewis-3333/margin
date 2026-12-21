@@ -398,24 +398,26 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
   z-index: 2;
   display: flex;
   align-items: center;
-  height: 40px;
+  flex-wrap: wrap;
+  min-height: 40px;
   margin: 0 -12px 8px;
   padding: 0 6px 0 12px;
   background: var(--panel-2);
   border-bottom: 1px solid var(--line);
 }
-.side-tab { align-self: stretch; padding: 0 10px; font: inherit; font-size: 15px; font-weight: 600; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; cursor: pointer; }
+.side-tab { align-self: stretch; min-height: 39px; padding: 0 10px; font: inherit; font-size: 15px; font-weight: 600; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; cursor: pointer; }
 .side-tab:first-child { padding-left: 0; }
 .side-tab[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); }
 /* One tab at a time (sidebar.js). A notice shows on either. */
-#review, #sidebar.reviewing > .sidebar-tools, #sidebar.reviewing > #pending, #sidebar.reviewing > #sidebarEmpty, #sidebar.reviewing > #cards { display: none; }
-#sidebar.reviewing > #review { display: block; }
+#review, #saved, #sidebar:is([data-tab="review"], [data-tab="saved"]) > :is(.sidebar-tools, #pending, #sidebarEmpty, #cards) { display: none; }
+#sidebar[data-tab="review"] > #review, #sidebar[data-tab="saved"] > #saved { display: block; }
 .review-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
 .review-summary { margin: 0; font-size: 13.5px; color: var(--muted); }
 .review-message { margin: 16px 4px 10px; }
 .review-marks { justify-content: center; }
 .review-left-out { font-size: 13px; color: var(--muted); }
-#review [hidden] { display: none; }
+#review [hidden], #saved [hidden], #cards .note[hidden], #cards .kind[hidden] { display: none; }
+.review-save { width: 100%; margin-top: 8px; }
 .btn.plain { border: none; background: transparent; }
 .btn.small { height: 28px; padding: 0 10px; font-size: 13.5px; }
 .sidebar-empty { margin: 16px 4px; }
@@ -674,7 +676,7 @@ dialog::backdrop { background: var(--backdrop); }
 dialog h2 { margin: 0 0 12px; font-size: 19px; }
 dialog label { display: block; font-weight: 600; margin-bottom: 4px; }
 dialog label.check { font-weight: 400; margin-top: 6px; }
-dialog input[type="password"], dialog input[type="text"] {
+dialog input[type="password"], dialog input[type="text"], dialog input[type="number"] {
   width: 100%;
   height: 36px;
   padding: 0 10px;
@@ -1012,6 +1014,8 @@ dialog h2 + .settings-section { margin-top: 4px; padding-top: 0; border-top: 0; 
 #teachingStyleOther[hidden] { display: none; }
 .settings-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .settings-pair input { width: 100%; box-sizing: border-box; }
+dialog input:disabled { color: var(--muted); background: var(--panel-2); opacity: 0.6; cursor: not-allowed; }
+.settings-pair > div:has(input:disabled) label { color: var(--muted); }
 @media (max-width: 480px) { .settings-pair { grid-template-columns: 1fr; } }
 /* Settings spacing: a hint sits right under what it explains, and nothing
    empty (the key status, the provider summary) leaves a blank line. */

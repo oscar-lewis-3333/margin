@@ -35,6 +35,12 @@ export function createDeck(random = Math.random) {
     get total() { return all.length; },
     get shuffled() { return shuffled; },
     go(step) { at = Math.min(Math.max(at + step, 0), Math.max(queue.length - 1, 0)); },
+    // Bring a card into view, if it is still in the round.
+    show(key) {
+      const i = queue.indexOf(key);
+      if (i >= 0) at = i;
+      return i >= 0;
+    },
     gotIt() {
       if (!queue.length) return;
       got.add(queue.splice(at, 1)[0]);

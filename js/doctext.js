@@ -254,6 +254,7 @@ export function createDocText(viewer) {
     locateEnd,
     offsetAtY,
     headingBefore,
+    headings: () => headings.slice(),
     cited,
     pageStart: (page) => pageOffsets[page],
     pageEnd: (page) => pageOffsets[page + 1],
