@@ -394,6 +394,7 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
     goToPage: (n) => { if (doc) pdfViewer.currentPageNumber = n; },
     focus: () => container.focus({ preventScroll: true }),
     pageCount: () => (doc ? doc.numPages : 0),
+    currentPage: () => (doc ? pdfViewer.currentPageNumber : 0),
     showPassage,
     zoomIn: () => zoomBy(ZOOM_STEP),
     zoomOut: () => zoomBy(1 / ZOOM_STEP),

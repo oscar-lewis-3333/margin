@@ -248,7 +248,7 @@ export function createSidebar() {
   // when: the date shown on a saved note. order: where it sits in the list
   // (smaller first: its page, then how far down the page).
   // onClose(button): the × in the corner (the app asks first, for a saved note).
-  function addNote({ quote, title, page, lastPage = page, when, kinds, onJump, onOpenKind, onOpen, onRename, onPicture, onClose, onElsewhere, own, chat, order = 0, open = false }) {
+  function addNote({ quote, title, page, lastPage = page, when, kinds, onJump, onOpenKind, onOpen, onRename, onPicture, onClose, onElsewhere, own, chat, order = 0, open = false, pageNote = false }) {
     const el = document.createElement("article");
     el.className = "card note";
     // The head: a click anywhere opens or closes the note, except on the name,
@@ -294,7 +294,8 @@ export function createSidebar() {
     jump.title = "Show this passage in the PDF";
     const q = document.createElement("span");
     q.className = "card-quote-text";
-    q.textContent = "“" + quote + "”";
+    q.textContent = pageNote ? "Go to this page" : "“" + quote + "”"; // a page note quotes nothing
+    if (pageNote) jump.title = "Show this page in the PDF";
     jump.append(q);
     jump.addEventListener("click", () => onJump());
     const list = document.createElement("div");
@@ -307,7 +308,7 @@ export function createSidebar() {
 
     const label = () => [lastPage > page ? `Pages ${page}–${lastPage}` : "Page " + page, when].filter(Boolean).join(" · ");
     const showName = () => {
-      name.textContent = title || "“" + quote + "”";
+      name.textContent = title || (pageNote ? quote : "“" + quote + "”");
       name.classList.toggle("untitled", !title);
       name.setAttribute("aria-label", "Rename this note: " + (title || quote));
       meta.textContent = label();
@@ -395,6 +396,7 @@ export function createSidebar() {
       section,
       hasSection: (id) => sections.has(id),
       setOwn: (text) => ownNote.set(text),
+      focusOwn: () => ownNote.focus(),
       ownText: () => ownNote.value(),
       // Cards that have been made live in Review and Saved, not here: their fold is hidden, and the whole
       // note when there is nothing else in it. A whole-PDF section (deckOnly) is never listed.

@@ -178,7 +178,7 @@ export function notesToMarkdown(docName, notes, kinds, labelFor = (id) => kinds.
     out.push("", `## ${note.title ? `${note.title} (${pages.toLowerCase()})` : pages}`, "");
     if (s.box && note.thumb) out.push(`![Boxed region on page ${s.firstPage}](${note.thumb})`, "");
     if (s.text) out.push("> " + s.text.replace(/\s+/g, " ").trim(), "");
-    else if (!note.thumb) out.push(`> (Boxed region on page ${s.firstPage})`, "");
+    else if (!note.thumb && !s.page) out.push(`> (Boxed region on page ${s.firstPage})`, "");
     if (note.own) out.push("", "### My note", "", note.own);
     for (const kind of kinds) {
       const a = note.answers?.[kind.id];

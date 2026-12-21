@@ -328,7 +328,8 @@ function makeCard(entry, { when, open = false } = {}) {
     lastPage: selection.parts?.length > 1 ? selection.lastPage : undefined,
     when,
     kinds: ALL_KINDS,
-    onJump: () => viewer.showPassage(selection.anchor, selection.box ? selection.parts : []),
+    pageNote: !!selection.page,
+    onJump: () => (selection.page ? viewer.goToPage(selection.firstPage) : viewer.showPassage(selection.anchor, selection.box ? selection.parts : [])),
     onOpenKind: (mode) => openKind(entry, mode),
     onOpen: () => nameNote(entry),
     onRename: (text) => renameNote(entry, text),
@@ -655,6 +656,7 @@ async function openFile(file) {
     review.reset();
     savedDeck.reset();
     bulk.reset();
+    $("pageNoteRow").hidden = false;
     refreshExport();
     startReading(restoreNotes());
     $("emptyState").hidden = true;
@@ -1107,7 +1109,8 @@ document.addEventListener("keydown", (e) => {
 });
 
 const quoteOf = (selection) =>
-  selection.text ? shorten(selection.text, QUOTE_CHARS)
+  selection.page ? `Note on page ${selection.firstPage}`
+  : selection.text ? shorten(selection.text, QUOTE_CHARS)
   : selection.parts?.length > 1 ? `Boxed region on pages ${selection.firstPage} to ${selection.lastPage}`
   : `Boxed region on page ${selection.firstPage}`;
 
@@ -1135,6 +1138,16 @@ function startNote(selection, mode = firstMode(), summary = {}, own = "") {
 }
 // With the reader's own words only: nothing is sent.
 const startOwnNote = openNote;
+// A note on the page being looked at, with nothing highlighted: its marker sits at the top of the page.
+$("addPageNote").addEventListener("click", () => {
+  const page = viewer.currentPage();
+  if (!page) return;
+  const entry = openNote({
+    text: "", firstPage: page, lastPage: page, anchor: { page, marks: [{ x: 0, y: 0, w: 1, h: 0 }] },
+    region: null, box: false, page: true,
+  });
+  entry.card.focusOwn();
+});
 // The box under a new highlight's choices.
 const ownBox = (selection) => ({ focus: () => { pendingStays = true; }, save: (text) => startOwnNote(selection, text) });
 
@@ -1143,6 +1156,7 @@ function writeOwn(entry, text, leaving = false) {
   if (entry.removed || forgotten(entry)) return;
   if (!text && !hasAnswer(entry) && ![...jobs].some((job) => job.entry === entry)) {
     if (leaving && entry.note) removeNote(entry); // with its Undo, which brings the words back
+    else if (leaving && entry.selection.page) discardNote(entry); // added and left empty
     return;
   }
   if (text === (entry.own || "")) return;
@@ -1176,6 +1190,7 @@ function addKind(entry, mode) {
 // The note's own row: a menu of the kinds not asked yet. Deleting is the ×
 // in the note's corner.
 function noteActions(entry) {
+  if (entry.selection.page) return []; // nothing is highlighted, so there is nothing to explain
   return [
     {
       label: "Add an explanation…",

@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.21-20";
-    window.MARGIN_FINGERPRINT = "9b68117bd8665e91";
+    window.MARGIN_VERSION = "2026.12.21-21";
+    window.MARGIN_FINGERPRINT = "251a59d0f69cf4e7";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -277,6 +277,9 @@
       <div id="bulkStatus" class="notice" role="status" hidden>
         <p id="bulkText"></p>
         <button class="btn small" id="bulkStop" type="button">Stop</button>
+      </div>
+      <div id="pageNoteRow" class="page-note-row" hidden>
+        <button class="btn small" id="addPageNote" type="button" title="A note of your own on the page you are looking at">+ Note on this page</button>
       </div>
       <div id="pending" class="pending" hidden></div>
       <p id="sidebarEmpty" class="hint sidebar-empty">

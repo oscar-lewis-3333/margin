@@ -409,7 +409,7 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .side-tab:first-child { padding-left: 0; }
 .side-tab[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); }
 /* One tab at a time (sidebar.js). A notice shows on either. */
-#review, #saved, #sidebar:is([data-tab="review"], [data-tab="saved"]) > :is(.sidebar-tools, #pending, #sidebarEmpty, #cards) { display: none; }
+#review, #saved, #sidebar:is([data-tab="review"], [data-tab="saved"]) > :is(.sidebar-tools, #pageNoteRow, #pending, #sidebarEmpty, #cards) { display: none; }
 #sidebar[data-tab="review"] > #review, #sidebar[data-tab="saved"] > #saved { display: block; }
 .review-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
 .review-summary { margin: 0; font-size: 13.5px; color: var(--muted); }
@@ -500,6 +500,8 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .flash-edit { margin-bottom: 8px; }
 .flash-note { margin: 8px 0 0; }
 .own-note { margin: 8px 0; }
+.page-note-row { margin-bottom: 10px; }
+.page-note-row[hidden] { display: none; }
 .flash-edit .composer-box { width: 100%; box-sizing: border-box; max-height: 260px; overflow-y: auto; }
 .flash-edit:not(:focus-within) > :is(.composer-bar, .composer-pad, .composer-peek) { display: none; }
 .flash-how { margin: 0; font-size: 12px; color: var(--muted); }

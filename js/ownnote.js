@@ -29,6 +29,7 @@ export function createOwnNote({ makeButton, onChange = () => {}, onLeave = () =>
     el,
     value,
     cancel,
+    focus: () => composer.root.focus(),
     // Not while it is being written in: that would take away what is not yet saved.
     set(text) {
       if (!el.contains(document.activeElement) && value() !== text) composer.root.value = text;
