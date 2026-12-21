@@ -183,15 +183,27 @@ function inline(p, block) {
   if (from < block.length) into.append(plain(block.slice(from)));
 }
 
-// Lines that are all bullets ("- point", or "• point"), as the items of a list; null for any other block.
-const BULLET = /^[-•]\s+(?=\S)/;
+// Lines that are all bullets ("- point", "* point" or "• point"), as the items of a list; null for any other block.
+const BULLET = /^[-*•]\s+(?=\S)/;
+// A block of an introduction with two or more bullets straight under it, as its two parts.
+export function splitList(block) {
+  const lines = block.split("\n");
+  let at = lines.length;
+  while (at > 0 && BULLET.test(lines[at - 1].trim())) at--;
+  if (at === 0 || lines.length - at < 2) return [block];
+  const intro = lines.slice(0, at).join("\n");
+  // Not inside displayed maths, where a line may start with a minus sign.
+  const count = (re) => (intro.match(re) || []).length;
+  if (count(/\$\$/g) % 2 || count(/\\\[/g) !== count(/\\\]/g)) return [block];
+  return [intro, lines.slice(at).join("\n")];
+}
 function bullets(block) {
   const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
   return lines.length && lines.every((l) => BULLET.test(l)) ? lines.map((l) => l.replace(BULLET, "")) : null;
 }
 
 function renderProse(target, text, foldSeen) {
-  const blocks = splitParagraphs(text);
+  const blocks = splitParagraphs(text).flatMap(splitList);
   for (let i = 0; i < blocks.length; i++) {
     // Two or more bullets in a row, one to a paragraph or several to one, are a list: a lone dash is text.
     const items = [];

@@ -4,13 +4,17 @@
 // first stays, and the other is deleted, so both tabs reach the same answer without talking.
 // Only plain twins are settled: the same kinds, each asked by an identical request, and no chat
 // on either, so nothing the reader wrote is ever thrown away.
-const hasChat = (note) => Object.values(note?.answers || {}).some((a) => a?.chat?.length);
+import { sameSummary } from "./notemodel.js";
+
+const hasChat =(note) => Object.values(note?.answers || {}).some((a) => a?.chat?.length);
 
 export function twinOf(a, b) {
   if (!a || !b || a.id === b.id || a.docId !== b.docId || hasChat(a) || hasChat(b)) return false;
   const kinds = Object.keys(a.answers || {});
   if (!kinds.length || kinds.length !== Object.keys(b.answers || {}).length) return false;
-  return kinds.every((k) => a.answers[k]?.requestKey && a.answers[k].requestKey === b.answers?.[k]?.requestKey);
+  // A summary made longer keeps its first request's key, so its length and type are compared too.
+  return kinds.every((k) => a.answers[k]?.requestKey && a.answers[k].requestKey === b.answers?.[k]?.requestKey &&
+    (k !== "summary" || sameSummary(a.answers[k], b.answers[k])));
 }
 
 // The earlier one wins; the id only breaks a tie, so both tabs choose alike.

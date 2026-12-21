@@ -14,7 +14,7 @@ import { tidyReply } from "./math.js";
 import { APP_NAME } from "./name.js";
 import { initWelcome } from "./welcome.js";
 import { jobs, takeTurn, stopJob, dropJobs } from "./jobs.js";
-import { migrate, orderOf, kindFrom, contentOf, kindOf } from "./notemodel.js";
+import { migrate, orderOf, kindFrom, contentOf, kindOf, sameSummary } from "./notemodel.js";
 import { shortDate, seconds, picturesSent, keepPartial, statusOf, hasBareMaths, CHAT_CUT_OFF } from "./replyutil.js";
 import { solutionShown, unlocked, asTalk, inTags, HIDDEN_SOLUTION } from "./hintstate.js";
 import { askStrong } from "./strong.js";
@@ -785,7 +785,7 @@ function onSelectionSettled() {
   if (boxSelect.isActive()) return;
   const selection = readSelection();
   if (!selection) {
-    if (!pendingBox) sidebar.clearPending(); // a waiting box has no text selection to lose
+    if (!pendingStays) sidebar.clearPending();
     lastKey = null;
     return;
   }
@@ -797,9 +797,10 @@ function onSelectionSettled() {
 
 // A finished highlight or box: start at once, or wait for a click on "Explain"
 // (or on one of the kinds, when the kind is chosen after each highlight).
-let pendingBox = false; // what waits in the panel (if anything) is a drawn box
+// What waits in the panel (if anything) has no text selection to lose: a drawn box, or a choice for a saved note.
+let pendingStays = false;
 function handle(selection) {
-  pendingBox = !!selection.box;
+  pendingStays = !!selection.box;
   const words = selection.text ? selection.text.split(" ").length : 0;
   if (chooseModeAfter()) {
     sidebar.open();
@@ -821,14 +822,38 @@ function handle(selection) {
 // chosen "Other" and written no description in Settings: there is nothing to go on until they do.
 const summaryNeedsChoice = () => chooseLengthAfter() || (summaryType() === "other" && !summaryOwn());
 
-// The panel offers them, under the highlight, starting from the ones in the panel. A type that needs a longer
-// summary raises the length shown. "Other" asks for its description here only if Settings holds none.
+// The panel offers them, under the highlight, starting from the ones in the panel.
 function chooseLength(selection) {
+  chooseSummary({
+    quote: quoteOf(selection), type: summaryType(), length: summaryLength(), dismiss: dismissPending,
+    run: (summary) => startNote(selection, "summary", summary),
+  });
+}
+
+// "Other" with no description in Settings: a Summary of a note already there asks for one in the same way.
+const needsOwn = () => summaryType() === "other" && !summaryOwn();
+function chooseForNote(entry) {
+  pendingStays = true;
+  chooseSummary({
+    quote: quoteOf(entry.selection), type: "other", length: entry.kinds.summary?.summaryLength || summaryLength(),
+    dismiss: () => sidebar.clearPending(),
+    run: (summary) => {
+      sidebar.clearPending();
+      if (entry.removed || !entry.card.el.isConnected) return;
+      ask(entry, "summary", false, summary);
+    },
+  });
+  $("pending").scrollIntoView({ block: "nearest" }); // the note asking may be far down the panel
+}
+
+// The choice of type and length. A type that needs a longer summary raises the length shown.
+// "Other" asks for its description here only if Settings holds none.
+function chooseSummary({ quote, type: wanted, length: asked, dismiss, run }) {
   sidebar.open();
   const fixed = summaryOwn();
   const raise = ([type, length, text]) => [type, summaryFit(type, length).length, text];
-  const [type, length] = raise([summaryType(), summaryLength(), ""]);
-  sidebar.setPending(quoteOf(selection), [], dismissPending, {
+  const [type, length] = raise([wanted, asked, ""]);
+  sidebar.setPending(quote, [], dismiss, {
     heading: "Choose summary type and length",
     menu: {
       fields: [
@@ -844,7 +869,7 @@ function chooseLength(selection) {
       fix: raise,
       ready: ([chosen, , text]) => chosen !== "other" || !!fixed || !!tidyOwn(text),
       action: "Summarise",
-      run: ([chosenType, chosenLength, text]) => startNote(selection, "summary", {
+      run: ([chosenType, chosenLength, text]) => run({
         type: chosenType, length: chosenLength, own: chosenType === "other" ? fixed || tidyOwn(text) : "",
       }),
     },
@@ -896,12 +921,13 @@ const takePicture = (selection) =>
 // The reader opened a kind's fold: ask it, unless it has an answer or is on its way.
 function openKind(entry, mode) {
   const k = kindOf(entry, mode);
-  if (!k.answer && !k.busy) ask(entry, mode);
+  if (!k.answer && !k.busy) askKind(entry, mode);
 }
+const askKind = (entry, mode) => (mode === "summary" && needsOwn() ? chooseForNote(entry) : ask(entry, mode));
 
 // Chosen from a menu, which may be older than the note: one it already has is only opened.
 function addKind(entry, mode) {
-  if (!entry.card.hasSection(mode)) return ask(entry, mode);
+  if (!entry.card.hasSection(mode)) return askKind(entry, mode);
   entry.card.section(mode).open();
   return openKind(entry, mode);
 }
@@ -1016,8 +1042,10 @@ function kindActions(entry, mode) {
   if (replaceable && mode === "summary") {
     const type = k.summaryType || DEFAULT_SUMMARY_TYPE;
     const at = k.summaryLength || DEFAULT_SUMMARY_LENGTH;
-    const shorter = summaryStep(type, at, -1);
-    const longer = summaryStep(type, at, 1);
+    const { text, parts } = entry.selection;
+    const size = { lines: text, pages: parts?.length > 1 ? parts.length : 1 };
+    const shorter = summaryStep(type, at, -1, size);
+    const longer = summaryStep(type, at, 1, size);
     if (shorter) list.push({ label: "Shorter", run: () => ask(entry, mode, false, { length: shorter }) });
     if (longer) list.push({ label: "Longer", run: () => ask(entry, mode, false, { length: longer }) });
     list.push({
@@ -1026,7 +1054,7 @@ function kindActions(entry, mode) {
         if (id !== "other") return ask(entry, mode, false, { type: id });
         const own = summaryOwn();
         if (own) return ask(entry, mode, false, { type: id, own });
-        sidebar.notice("To use your own description, write it in Settings, under Summary type, once you choose Other there. Then press Other type… again.", { label: "Open Settings", run: () => settings.open() });
+        chooseForNote(entry);
       },
     });
   }
@@ -1139,7 +1167,7 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     entry.pageImage ||= viewer.capturePage(page, selection.region).catch(() => null);
     pageImage = await entry.pageImage;
   }
-  const { system, user, parts, stable, firstHint } = buildRequest({
+  const { system, untitled, user, parts, stable, firstHint } = buildRequest({
     mode,
     reader: readerLevel(),
     lines: spread && selection.box ? labelled(selection.parts) : selection.text,
@@ -1191,7 +1219,7 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     ...(styled ? [`style: ${styled}`] : []),
     ...(language && (chat || mode !== "latex") ? [`written in ${language}`] : []),
   ];
-  return { system, user, parts, stable, image, pageImage, images: read.images, notes: read.notes, context, sent, option, styled, style, firstHint };
+  return { system, untitled, user, parts, stable, image, pageImage, images: read.images, notes: read.notes, context, sent, option, styled, style, firstHint };
 }
 
 // The pages of a long box or summary, ready to send, or notes on them.
@@ -1458,7 +1486,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
         section.setActions(stopButton);
       }
     };
-    const { system, user, parts, stable, image, pageImage, images, notes, context, sent, styled, style, firstHint } =
+    const { system, untitled, user, parts, stable, image, pageImage, images, notes, context, sent, styled, style, firstHint } =
       await prepare(entry, mode, { title: wantTitle, unhelpful: again ? previous : "", deep, summaryLength: level, summaryType: fit?.type || "", summaryOwn: own, signal: ctrl.signal, onProgress });
     if (ctrl.signal.aborted) return;
     if (reading) {
@@ -1509,15 +1537,29 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     // document, page and position instead, since two scans can send the same
     // words (none) for the same position.
     const region = selection.box && selection.region ? boxPlace(selection) : null;
-    const requestKey = await textDigest(JSON.stringify({
-      // The recommended "Think harder" model keeps the key it always had, so saved answers still match.
-      provider: provider.id, model: deep ? (deepModel.id === (provider.deepModels || [])[0]?.id ? "think-harder" : "think-harder:" + deepModel.id) : option.id, system, user, region,
-    })).catch(() => null);
+    const digest = (model, asSystem) => textDigest(JSON.stringify({ provider: provider.id, model, system: asSystem, user, region })).catch(() => null);
+    // The recommended "Think harder" model keeps the key it always had, so saved answers still match.
+    const keyModel = deep ? (deepModel.id === (provider.deepModels || [])[0]?.id ? "think-harder" : "think-harder:" + deepModel.id) : option.id;
+    const requestKey = await digest(keyModel, system);
+    // Answers are saved without the title instruction, which only a note's first request carries:
+    // or the same answer asked for again later would not be found.
+    const answerKey = untitled === system ? requestKey : await digest(keyModel, untitled);
     if (ctrl.signal.aborted) return;
+    // older: the key with the title instruction, under which answers were saved before.
+    const lookUp = async (key, older) => {
+      const hit = key ? await savedAnswer(key).catch(() => null) : null;
+      if (hit || !older || older === key) return hit;
+      const old = await savedAnswer(older).catch(() => null);
+      if (old && key) saveAnswer(key, old).catch(() => {});
+      return old;
+    };
 
-    // A new note asked exactly as an existing one was: show that note instead.
+    // A new note asked exactly as an existing one was: show that note instead. A summary must also still be
+    // what is asked for now: that note may since have been made longer or changed type.
     if (!deep && !entry.note && !hasAnswer(entry) && requestKey) {
-      const twin = [...entries.values()].find((e) => e !== entry && Object.values(e.kinds).some((x) => x.requestKey === requestKey));
+      const asked = { summaryLength: level, summaryType: fit?.type, summaryOwn: own };
+      const twin = [...entries.values()].find((e) => e !== entry && Object.values(e.kinds).some((x) =>
+        x.requestKey === requestKey && (mode !== "summary" || sameSummary(x, asked))));
       if (twin) {
         // Kinds chosen on this card while it waited are asked on the note that takes its place.
         const chosen = [...jobs].filter((j) => j.entry === entry && j.mode && j !== job).map((j) => j.mode);
@@ -1534,12 +1576,12 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     // Asked before (here or in another visit): reuse the saved answer, send nothing.
     // Hints trying again solves afresh rather than reading the last attempt.
     const fresh = mode === "hints" && again;
-    let saved = requestKey && !fresh ? await savedAnswer(requestKey).catch(() => null) : null;
+    let saved = fresh ? null : await lookUp(answerKey, requestKey);
     if (ctrl.signal.aborted) return;
 
     let result;
     let deepNote = "Deeper answer";
-    let cacheKey = requestKey; // where this answer is saved: for Hints, the first hint's own request
+    let cacheKey = answerKey; // where this answer is saved: for Hints, the first hint's own request
     let solution = "";
     let solving = false;
     let fellBack = false;
@@ -1589,8 +1631,9 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       listen = onText;
       heard = false;
       k.lastSent = { ...k.lastSent, system: system + "\n\n----- then, for the first hint, with the solution -----\n\n" + firstHint(HIDDEN_SOLUTION) };
-      cacheKey = await textDigest(JSON.stringify({ provider: provider.id, model: deep ? "think-harder:" + deepModel.id : option.id, system: reqSystem, user, region })).catch(() => null);
-      saved = cacheKey && !fresh ? await savedAnswer(cacheKey).catch(() => null) : null;
+      const hintModel = deep ? "think-harder:" + deepModel.id : option.id;
+      cacheKey = await digest(hintModel, firstHint(solution, false));
+      saved = fresh ? null : await lookUp(cacheKey, await digest(hintModel, reqSystem));
       if (ctrl.signal.aborted) return;
     }
     if (saved) {
@@ -1604,8 +1647,9 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     const done = performance.now();
     if (typeof result?.text !== "string" || !result.text) throw new Error("the provider returned no text");
     // The saved answer keeps the title line, so a later identical request gets the name too.
+    // A saved one may have it even when no title is wanted now.
     const raw = result.text;
-    const split = splitTitle(raw, wantTitle);
+    const split = splitTitle(raw, wantTitle || !!saved);
     const body = tidyReply(mode === "hints" ? stripRung(hintBody(split.body)) : split.body);
     if (!body.trim()) throw new Error("the provider returned no text");
     if (result.cutOff && previous && (!k.cutOff || body.length < previous.length)) throw new CutShort();

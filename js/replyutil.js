@@ -44,7 +44,7 @@ const LATEX_COMMANDS = new Set((
   "forall exists neg land lor implies iff to mapsto ldots cdots"
 ).split(" "));
 export function hasBareMaths(text) {
-  const t = String(text ?? "");
+  const t = String(text ?? "").replace(/\\\$/g, ""); // \$ is money, not a maths delimiter
   if (/\$|\\\(|\\\[|```/.test(t)) return false;
   return (t.match(/\\([A-Za-z]+)/g) || []).filter((c) => LATEX_COMMANDS.has(c.slice(1))).length >= 2;
 }

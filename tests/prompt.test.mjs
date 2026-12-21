@@ -522,3 +522,33 @@ test("the limit on a description is announced within 50 characters of it, and no
   assert.equal(ownLimitNote(300), "0/300 characters left");
   assert.equal(ownLimitNote(310), "0/300 characters left");
 });
+
+test("77: the title instruction is the only difference from the request an answer is saved by", () => {
+  for (const mode of ["summary", "intuition"]) {
+    const titled = buildRequest({ mode, lines: "a b c", title: true });
+    const plain = buildRequest({ mode, lines: "a b c" });
+    assert.notEqual(titled.system, plain.system);
+    assert.equal(titled.untitled, plain.system);
+  }
+  const hint = buildRequest({ mode: "hints", lines: "Solve x", title: true });
+  assert.equal(hint.firstHint("S", false), buildRequest({ mode: "hints", lines: "Solve x" }).firstHint("S"));
+});
+
+test("81: an escaped money sign does not hide maths written without dollar signs", () => {
+  assert.equal(hasBareMaths("It costs \\$5 million, at angle \\theta and \\phi."), true);
+  assert.equal(hasBareMaths("It costs \\$5 million, at angle $\\theta$."), false);
+});
+
+test("82: Shorter and Longer pass over a length that asks for the same", () => {
+  const of = (n) => ({ lines: Array(n).fill("w").join(" ") });
+  assert.equal(summaryStep("paragraph", "medium", 1, of(100)), "", "Medium and Detailed are both about 60 words");
+  assert.equal(summaryStep("points", "detailed", -1, of(100)), "short");
+  assert.equal(summaryStep("points", "short", 1, of(15)), "", "no length differs");
+  assert.equal(summaryStep("paragraph", "medium", 1, of(1000)), "detailed");
+  assert.equal(summaryStep("points", "short", 1, { lines: "" }), "medium", "a box with no text: nothing to count");
+});
+
+test("82: with no words to count, each length of a layout is asked for differently", () => {
+  const rule = (summaryLength) => buildRequest({ mode: "summary", lines: "", boxed: true, hasImage: true, summaryType: "points", summaryLength }).system.match(/- Length: (.*)\n/)[1];
+  assert.equal(new Set(["short", "medium", "detailed"].map(rule)).size, 3);
+});

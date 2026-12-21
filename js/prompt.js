@@ -351,11 +351,28 @@ export function summaryFit(type, length) {
 }
 // The lengths a type can be written at: the ones a list of lengths leaves enabled once the type is chosen.
 export const summaryLengthsFor = (type) => SUMMARY_LENGTHS.map((l) => l.id).filter((id) => !summaryFit(type, id).raised);
+// The size of the lines in words. Pages read in parts arrive as notes, not as the text.
+function summarySize(lines, pages) {
+  const words = String(lines || "").split(/\s+/).filter(Boolean).length;
+  return pages > 1 ? Math.max(words, pages * 600) : words;
+}
+// What a length asks of lines this long, so that two asking the same can be told. Size 0: nothing to
+// count (a box with no text), and each length is worded its own way.
+function summaryTarget(type, length, size) {
+  if (length === "line" || !size || (length === "short" && type === "paragraph")) return length;
+  return summaryWords(size, ...SHARES[length]) || "any";
+}
+const SHARES = { short: [0.08, 40, 70], medium: [0.12, 60, 200], detailed: [0.25, 120, 500] };
 // One step shorter (dir -1) or longer (+1) for a type, or "" at the end: never shorter than the type can be.
-export function summaryStep(type, length, dir) {
+// of: { lines, pages }, when known: a step that would ask for the same is passed over.
+export function summaryStep(type, length, dir, of = null) {
   const { length: at, min } = summaryFit(type, length);
-  const to = lengthAt(at) + dir;
-  return to < lengthAt(min) || to >= SUMMARY_LENGTHS.length ? "" : SUMMARY_LENGTHS[to].id;
+  const size = of ? summarySize(of.lines, of.pages) : 0;
+  for (let to = lengthAt(at) + dir; to >= lengthAt(min) && to < SUMMARY_LENGTHS.length; to += dir) {
+    const next = SUMMARY_LENGTHS[to].id;
+    if (summaryTarget(type, next, size) !== summaryTarget(type, at, size)) return next;
+  }
+  return "";
 }
 // The length asked for, in words: about frac of the original, between lo and hi, and well short of the
 // original. 0 when the original is too small for the number to mean anything.
@@ -365,7 +382,7 @@ export function summaryWords(size, frac, lo, hi) {
 }
 function summaryTask(lines, { boxed = false, pages = 1, length = DEFAULT_SUMMARY_LENGTH, type = DEFAULT_SUMMARY_TYPE, own = "" } = {}) {
   const words = lines.split(/\s+/).filter(Boolean).length;
-  const size = pages > 1 ? Math.max(words, pages * 600) : words; // pages read in parts arrive as notes, not as the text
+  const size = summarySize(lines, pages);
   const { length: at, type: kind } = summaryFit(type, length);
   const mine = kind === "other" ? tidyOwn(own) : "";
   // "" for a paragraph (and for "other" with nothing written), which has the rules below as they were
@@ -373,8 +390,8 @@ function summaryTask(lines, { boxed = false, pages = 1, length = DEFAULT_SUMMARY
     ? `Layout: the reader describes how they want it: "${mine}". Do every part of it, in the order given. ` +
       "Put each line, step or item in a paragraph of its own. If it asks for steps, number them (1., 2., 3.)."
     : typeOf(kind).how;
-  const medium = summaryWords(size, 0.12, 60, 200);
-  const detailed = summaryWords(size, 0.25, 120, 500);
+  const medium = summaryWords(size, ...SHARES.medium);
+  const detailed = summaryWords(size, ...SHARES.detailed);
   const how = "that covers each main point once, in the order the writer makes them.";
   const sized =
     at === "line" ? "One sentence, as short as it can be while keeping the main point, whatever the length of the lines."
@@ -383,10 +400,10 @@ function summaryTask(lines, { boxed = false, pages = 1, length = DEFAULT_SUMMARY
       ? `A fuller summary of about ${detailed} words: every main point and the reasoning that links them, in the writer's order, with nothing important left out.`
       : "A fuller summary, still much shorter than the original: every main point and the reasoning that links them, in the writer's order, with nothing important left out.")
     : "";
-  const share = at === "short" ? summaryWords(size, 0.08, 40, 70) : at === "medium" ? medium : detailed;
+  const share = at === "short" ? summaryWords(size, ...SHARES.short) : at === "medium" ? medium : detailed;
   const lengthRule =
     laidOut && at === "line" ? "As short as it can be while doing what the layout asks, whatever the length of the lines."
-    : laidOut ? (share ? `About ${share} words in all.` : "Much shorter than the original, and no longer than the layout needs.")
+    : laidOut ? (share ? `About ${share} words in all.` : size ? "Much shorter than the original, and no longer than the layout needs." : UNSIZED[at])
     : sized ? sized
     : pages > 2 ? LONG_LENGTH
     : !words || (words <= SHORT_WORDS && (boxed || pages > 1)) ? "Two or three sentences, or one if there is very little to read."
@@ -437,7 +454,13 @@ function summaryTask(lines, { boxed = false, pages = 1, length = DEFAULT_SUMMARY
     '10% before Monday\'s meeting."'
   );
 }
-const LONG_LENGTH = "At most five sentences, however many points there are: keep only those that matter most.";
+// A layout's length when there are no words to count.
+const UNSIZED = {
+  short: "Brief: only what matters most, and no longer than the layout needs.",
+  medium: "Of moderate length: each main point, said briefly.",
+  detailed: "Full: every main point and the reasoning that links them.",
+};
+const LONG_LENGTH ="At most five sentences, however many points there are: keep only those that matter most.";
 const SHORT_WORDS = 40;
 const PAGE_WORDS = 1200; // a full page in two columns
 const SUMMARY_PICTURE =
@@ -1006,12 +1029,15 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
     (summary ? "Use words they will follow, without adding explanations." : "Pitch the explanation at that level.") +
     "\n\n" + (chat ? CHAT_FORMAT : summary ? SUMMARY_FORMAT : code ? CODE_FORMAT : FORMAT) +
     (language.trim() && !/^english$/i.test(language.trim()) ? "\n\n" + inLanguage(language.trim()) : "");
-  const system = (mode === "latex" && !chat
+  // untitled: the system without the title instruction, by which the answer is saved (see app.js).
+  const untitled = mode === "latex" && !chat
     ? LATEX_TASK + (pictured.length ? "\n\n" + SEVERAL : "") + "\n\n" + LATEX_FORMAT
-    : task + rest) +
-    (title && !(hints && !chat) ? "\n\n" + TITLE : "");
+    : task + rest;
+  const system = untitled + (title && !(hints && !chat) ? "\n\n" + TITLE : "");
   // Hints, first request: the system for the first hint, once the solution is known.
-  const firstHint = hints && !chat && !marking && !fork ? (worked) => HINTS_TUTOR(worked, 0, true) + rest + (title ? "\n\n" + TITLE : "") : undefined;
+  const firstHint = hints && !chat && !marking && !fork
+    ? (worked, titled = title) => HINTS_TUTOR(worked, 0, true) + rest + (titled ? "\n\n" + TITLE : "")
+    : undefined;
 
   const parts = [];
   let user = "";
@@ -1080,5 +1106,5 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
   }
   const stable = parts.length;
   parts.push(user);
-  return { system, user: parts.join(""), parts, stable, ...(firstHint && { firstHint }) };
+  return { system, untitled, user: parts.join(""), parts, stable, ...(firstHint && { firstHint }) };
 }

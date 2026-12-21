@@ -523,7 +523,12 @@ export function createSidebar() {
       first.selected = true;
       menu.add(first);
       for (const c of item.choices) menu.add(new Option(c.label, c.id));
-      menu.addEventListener("change", () => item.onChoose(menu.value));
+      // Back to its label, so the same choice can be made again.
+      menu.addEventListener("change", () => {
+        const id = menu.value;
+        menu.selectedIndex = 0;
+        item.onChoose(id);
+      });
       target.append(menu);
     }
   }

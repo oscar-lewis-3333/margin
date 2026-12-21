@@ -115,3 +115,11 @@ test("a lone dash, or a dash in the middle of a paragraph, is text; other paragr
   assert.deepEqual(drawn("Intro paragraph.\n\n- one\n\n- two\n\nClosing."), [{ p: ["Intro paragraph."] }, { ul: [{ li: ["one"] }, { li: ["two"] }] }, { p: ["Closing."] }]);
   assert.deepEqual(drawn("-5 is a number\n\n- 3 is another"), [{ p: ["-5 is a number"] }, { p: ["- 3 is another"] }]);
 });
+
+import { splitList } from "../js/math.js";
+test("83: an introduction straight above its bullets is split from them", () => {
+  assert.deepEqual(splitList("Main points:\n* one\n* two"), ["Main points:", "* one\n* two"]);
+  assert.deepEqual(splitList("- one\n- two"), ["- one\n- two"]);
+  assert.deepEqual(splitList("Intro\n- only one"), ["Intro\n- only one"]);
+  assert.deepEqual(splitList("$$a\n- b\n- c"), ["$$a\n- b\n- c"], "inside displayed maths");
+});

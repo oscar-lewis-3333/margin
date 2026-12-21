@@ -1,6 +1,6 @@
 // What a note is, as data: the records kept in storage, and the in-memory kinds built from them.
 // Nothing here touches the page, so it can be tested on its own.
-import { MODES, kindLang, codeKind } from "./prompt.js";
+import { MODES, kindLang, codeKind, DEFAULT_SUMMARY_LENGTH, DEFAULT_SUMMARY_TYPE } from "./prompt.js";
 
 // Notes saved before notes held several kinds had one answer each:
 // { mode, answer, deep, deepNote, provider, model, requestKey }.
@@ -41,6 +41,12 @@ export function contentIn(saved) {
   for (const [mode, a] of Object.entries(note.answers)) if (a.answer) answers[mode] = recordOf(kindFrom(a));
   return { title: note.title || "", answers };
 }
+
+// Whether two summaries are of the same length, type and description. Notes leave the defaults out.
+export const sameSummary = (a, b) =>
+  (a.summaryLength || DEFAULT_SUMMARY_LENGTH) === (b.summaryLength || DEFAULT_SUMMARY_LENGTH) &&
+  (a.summaryType || DEFAULT_SUMMARY_TYPE) === (b.summaryType || DEFAULT_SUMMARY_TYPE) &&
+  (a.summaryOwn || "") === (b.summaryOwn || "");
 
 // What a note knows about one kind of explanation.
 export const kindOf = (entry, mode) =>

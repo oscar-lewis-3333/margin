@@ -65,3 +65,10 @@ test("a later note wins nothing against a twin created later, and a different hi
 test("a storage failure reaches the caller, which keeps its note", async () => {
   await assert.rejects(settleTwins(note("a", 1), { notesFor: async () => { throw new Error("no storage"); }, deleteNote: async () => {} }));
 });
+
+test("80: a summary made longer is not the twin of a new short one with the same first request", () => {
+  const s = (more) => ({ summary: { answer: "a", requestKey: "K", ...more } });
+  assert.equal(twinOf(note("a", 1, s({ summaryLength: "medium" })), note("b", 2, s({ summaryLength: "short" }))), false);
+  assert.equal(twinOf(note("a", 1, s({ summaryType: "points" })), note("b", 2, s({}))), false);
+  assert.equal(twinOf(note("a", 1, s({ summaryLength: "short" })), note("b", 2, s({}))), true);
+});
