@@ -15,6 +15,8 @@ import { APP_NAME } from "./name.js";
 import { initWelcome } from "./welcome.js";
 import { jobs, takeTurn, stopJob, dropJobs } from "./jobs.js";
 import { migrate, orderOf, kindFrom, contentOf, kindOf, sameSummary } from "./notemodel.js";
+import { parseCards } from "./cards.js";
+import { createReview } from "./review.js";
 import { shortDate, seconds, picturesSent, keepPartial, statusOf, hasBareMaths, CHAT_CUT_OFF } from "./replyutil.js";
 import { solutionShown, unlocked, asTalk, inTags, HIDDEN_SOLUTION } from "./hintstate.js";
 import { askStrong } from "./strong.js";
@@ -178,9 +180,51 @@ function storageProblem() {
   );
 }
 
+// Called whenever the saved notes change, so the review deck follows them too.
 function refreshExport() {
   $("exportNotes").hidden = ![...entries.values()].some((e) => e.note);
+  review.refresh();
 }
+
+// The review deck: the cards of every note, in page order, less those left out.
+function deckCards() {
+  const cards = [];
+  let notes = 0;
+  let leftOut = 0;
+  for (const entry of [...entries.values()].sort((a, b) => orderOf(a.selection) - orderOf(b.selection))) {
+    const k = entry.kinds.cards;
+    if (!k?.answer || entry.removed) continue;
+    let used = 0;
+    for (const card of parseCards(k.answer)) {
+      if (!card.a) continue; // cut off before its answer
+      if (k.out?.includes(card.q)) { leftOut++; continue; }
+      cards.push({ ...card, key: `${entry.note.id}\n${card.q}`, page: entry.selection.firstPage, entry });
+      used++;
+    }
+    if (used) notes++;
+  }
+  return { cards, notes, leftOut };
+}
+// Which cards a note's deck leaves out is kept with the note; the note itself still shows them all.
+function setLeftOut(entry, out) {
+  const k = kindOf(entry, "cards");
+  k.out = out;
+  persistNote(entry);
+  review.refresh();
+}
+const review = createReview({
+  root: $("review"),
+  read: deckCards,
+  onShow: ({ entry }) => viewer.showPassage(entry.selection.anchor, entry.selection.box ? entry.selection.parts : []),
+  onLeaveOut: ({ entry, q }) => {
+    const before = kindOf(entry, "cards").out || [];
+    setLeftOut(entry, [...before, q]);
+    sidebar.notice("Card left out of the deck.", { label: "Undo", run: () => { if (!forgotten(entry) && !entry.removed) setLeftOut(entry, before); } });
+  },
+  onRestore: () => {
+    for (const entry of entries.values()) if (entry.kinds.cards?.out?.length) setLeftOut(entry, []);
+  },
+});
 
 
 // The card for a note: new (open, nothing asked yet) or saved (closed, with its answers).
@@ -515,6 +559,7 @@ async function openFile(file) {
     markers.set([]);
     lastKey = null;
     doc = { id, name: file.name };
+    review.reset();
     refreshExport();
     startReading(restoreNotes());
     $("emptyState").hidden = true;
@@ -1670,7 +1715,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       section.chat.show(k.chat);
     }
     Object.assign(k, {
-      answer: body, deep, deepNote: deep ? deepNote : "", busy: false, cutOff: !!result.cutOff, style: styled, styleChoice: styled ? style : null, summaryLength: level, summaryType: fit?.type || "", summaryOwn: own, summaryRaised: !!fit?.raised,
+      answer: body, deep, deepNote: deep ? deepNote : "", busy: false, out: [], cutOff: !!result.cutOff, style: styled, styleChoice: styled ? style : null, summaryLength: level, summaryType: fit?.type || "", summaryOwn: own, summaryRaised: !!fit?.raised,
       // Hints: a new first hint starts the ladder again, with its own solution.
       ...(mode === "hints" && { solution, rung: 1, branch: null }),
       take: (k.take || 0) + 1, // a replacement is a new take, even with the same words

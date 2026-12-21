@@ -135,6 +135,7 @@ export function createPersistence(ctx) {
     }
     entry.card.setWhen(shortDate(saved.updatedAt || saved.createdAt));
     markers.add(markerOf(entry.note));
+    refreshExport(); // another tab's changes reach the review deck too
   }
 
   const leaving = new Map(); // note id -> its deletion by this tab

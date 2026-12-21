@@ -404,7 +404,18 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
   background: var(--panel-2);
   border-bottom: 1px solid var(--line);
 }
-.sidebar-head h2 { margin: 0; font-size: 15px; }
+.side-tab { align-self: stretch; padding: 0 10px; font: inherit; font-size: 15px; font-weight: 600; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; cursor: pointer; }
+.side-tab:first-child { padding-left: 0; }
+.side-tab[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+/* One tab at a time (sidebar.js). A notice shows on either. */
+#review, #sidebar.reviewing > .sidebar-tools, #sidebar.reviewing > #pending, #sidebar.reviewing > #sidebarEmpty, #sidebar.reviewing > #cards { display: none; }
+#sidebar.reviewing > #review { display: block; }
+.review-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+.review-summary { margin: 0; font-size: 13.5px; color: var(--muted); }
+.review-message { margin: 16px 4px 10px; }
+.review-marks { justify-content: center; }
+.review-left-out { font-size: 13px; color: var(--muted); }
+#review [hidden] { display: none; }
 .btn.plain { border: none; background: transparent; }
 .btn.small { height: 28px; padding: 0 10px; font-size: 13.5px; }
 .sidebar-empty { margin: 16px 4px; }

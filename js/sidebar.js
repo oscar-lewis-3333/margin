@@ -109,6 +109,14 @@ export function createSidebar() {
     e.preventDefault();
   });
 
+  // ---- the two tabs ----
+  function showTab(name) {
+    panel.classList.toggle("reviewing", name === "review");
+    for (const tab of ["notes", "review"]) $(tab + "Tab").setAttribute("aria-pressed", String(tab === name));
+  }
+  $("notesTab").addEventListener("click", () => showTab("notes"));
+  $("reviewTab").addEventListener("click", () => showTab("review"));
+
   const refreshEmpty = () => { empty.hidden = cards.childElementCount > 0 || !pending.hidden; };
 
   // ---- a waiting selection (manual mode, a very short highlight, or a choice of kind) ----
@@ -183,6 +191,7 @@ export function createSidebar() {
     } else for (const { label, run, primary } of list) row.append(makeButton(label, run, primary));
     const title = heading && Object.assign(document.createElement("p"), { className: "pending-heading", textContent: heading });
     pending.append(close, q, ...(title ? [title] : []), row);
+    showTab("notes"); // something new waits there
     pending.hidden = false;
     refreshEmpty();
   }
@@ -339,7 +348,10 @@ export function createSidebar() {
     el.dataset.order = String(order);
     const next = [...cards.children].find((c) => Number(c.dataset.order) > order);
     cards.insertBefore(el, next || null);
-    if (open) el.scrollIntoView({ block: "nearest" });
+    if (open) {
+      showTab("notes");
+      el.scrollIntoView({ block: "nearest" });
+    }
     refreshEmpty();
 
     return {
@@ -363,6 +375,7 @@ export function createSidebar() {
       setActions(items = []) { fillActions(noteActions, items); },
       // Open the note, bring it into view and mark it briefly (from a marker on the page).
       reveal() {
+        showTab("notes");
         setOpen(true);
         showPanel(true, false);
         el.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });

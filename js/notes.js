@@ -122,8 +122,12 @@ function mergeAnswer(base, mine, theirs) {
   // goes with it: a fork can move the hints back to an earlier one.
   const sameFork = same(mine.branch, theirs.branch);
   const lead = !sameFork && same(mine.branch, base?.branch) ? theirs : mine;
+  // Flashcards left out of the deck: either tab's, less any that either has brought back.
+  const out = [...new Set([...(mine.out || []), ...(theirs.out || [])])]
+    .filter((q) => !(base?.out?.includes(q) && !(mine.out?.includes(q) && theirs.out?.includes(q))));
   return {
     ...mine,
+    ...((mine.out || theirs.out) && { out: out.length ? out : undefined }),
     ...(lead !== mine && { solution: lead.solution, branch: lead.branch }),
     ...(mine.rung && { rung: sameFork ? Math.max(mine.rung, theirs.rung || 0) : lead.rung }),
     ...(chat.length && { chat }),

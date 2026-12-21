@@ -95,7 +95,7 @@ A Summary is no longer capped at five sentences. It has four lengths: **One line
 **Flashcards** is a kind of explanation: highlight or box some lines and the model sorts them into topics and writes conceptual questions with answers (at most 12, or 6 for a model with short replies). The note shows one card at a time, with Turn over, Back and Next (arrow keys and Space work). Cards are saved with the note and exported as Markdown. There is no follow-up chat.
 
 **Later:**
-- **Review deck:** go through the cards of every note, perhaps as a second tab of the sidebar. Sends no requests.
+- **Review deck: built, being tried.** The sidebar's Review tab holds the cards of every Flashcards note in the open PDF, in page order or shuffled, with Got it, Again, Show in PDF and Leave out. Cards left out are kept with their note and can be brought back; Got it and Again are not saved between visits. A deck across all PDFs is not wanted.
 - **Whole-PDF flashcards:** make cards for the entire document. Many requests for a long PDF, so it should say so before starting.
 - **Type your own answer** and have it marked, as an option, along the lines of Hints.
 - "Got it / Again", example questions, editing or deleting a card, Anki export.

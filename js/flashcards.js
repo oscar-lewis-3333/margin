@@ -7,43 +7,56 @@ import { renderReply } from "./math.js";
 // Only headings and a question mark not yet finished: the first card is still on its way.
 const NOT_YET = /^\s*(?:#[^\n]*(?:\n|$)\s*)*(?:\**Q?\d*\**:?\**)?\s*$/;
 
-function element(tag, className, text = "") {
+export function element(tag, className, text = "") {
   const e = document.createElement(tag);
   e.className = className;
   e.textContent = text;
   return e;
 }
-function button(label, run) {
+export function button(label, run) {
   const b = element("button", "btn small", label);
   b.type = "button";
   b.addEventListener("click", run);
   return b;
 }
 
+// The face of a card, used here and by the review deck. topic is placed by the caller.
+export function makeFace() {
+  const topic = element("span", "flash-topic");
+  topic.dir = "auto";
+  const side = element("p", "flash-side");
+  const words = element("div", "flash-words");
+  const el = element("div", "flash-face");
+  el.append(side, words);
+  let shown = null;
+  return {
+    el,
+    topic,
+    fill(card, turned) {
+      topic.textContent = card.topic;
+      side.textContent = turned ? "Answer" : "Question";
+      el.classList.toggle("turned", turned);
+      const text = turned ? card.a : card.q;
+      if (text !== shown) renderReply(words, (shown = text), { seen: false });
+    },
+  };
+}
+
 function makeView() {
-  const view = { cards: [], at: 0, turned: false, first: "", shown: null };
+  const view = { cards: [], at: 0, turned: false, first: "" };
   const el = element("div", "flash");
   el.tabIndex = 0;
   el.setAttribute("aria-label", "Flashcards. Left and right arrows move between cards, Space turns one over.");
-  const topic = element("span", "flash-topic");
-  topic.dir = "auto";
+  const face = makeFace();
   const count = element("span", "flash-count");
   const head = element("div", "flash-head");
-  head.append(topic, count);
-  const side = element("p", "flash-side");
-  const words = element("div", "flash-words");
-  const face = element("div", "flash-face");
-  face.append(side, words);
+  head.append(face.topic, count);
 
   const draw = () => {
     const card = view.cards[view.at];
     const turned = view.turned && !!card.a;
-    topic.textContent = card.topic;
     count.textContent = `${view.at + 1} of ${view.cards.length}`;
-    side.textContent = turned ? "Answer" : "Question";
-    face.classList.toggle("turned", turned);
-    const text = turned ? card.a : card.q;
-    if (text !== view.shown) renderReply(words, (view.shown = text), { seen: false });
+    face.fill(card, turned);
     back.disabled = view.at === 0;
     next.disabled = view.at === view.cards.length - 1;
     turn.disabled = !card.a;
@@ -67,7 +80,7 @@ function makeView() {
   const next = button("Next ›", () => go(1));
   const row = element("div", "flash-buttons");
   row.append(back, turn, next);
-  el.append(head, face, row);
+  el.append(head, face.el, row);
   el.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     if (e.key === "ArrowLeft") go(-1);
