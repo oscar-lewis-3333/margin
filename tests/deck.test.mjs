@@ -12,7 +12,7 @@ const walk = (deck) => {
   return seen.join("");
 };
 
-test("deck: Got it takes a card out of the round, and Start again brings it back", () => {
+test("deck: Got it takes a card out of the round, and Restart brings it back", () => {
   const deck = createDeck();
   deck.set(cards("a", "b", "c"));
   deck.gotIt();

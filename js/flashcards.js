@@ -31,6 +31,7 @@ export function makeFace() {
   let shown = null;
   return {
     el,
+    words,
     topic,
     fill(card, turned) {
       topic.textContent = card.topic;

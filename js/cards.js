@@ -34,9 +34,24 @@ export function parseCards(text) {
   return cards.map((c) => ({ topic: c.topic, q: c.q.trim(), a: c.a.trim() })).filter((c) => c.q);
 }
 
+// study: what the reader has done with a note's cards, by the question as first written:
+// { [id]: { q, a (their wording), hint (their note to themselves), mark: "got" | "again" } }.
+export function studied(card, study) {
+  const mine = study?.[card.q] || {};
+  return { ...card, id: card.q, orig: { q: card.q, a: card.a }, q: mine.q || card.q, a: mine.a || card.a, hint: mine.hint || "", got: mine.mark === "got", again: mine.mark === "again" };
+}
+
+// study with one card's changes. A change of "" takes that field away.
+export function studyWith(study, id, changes) {
+  const next = { ...study, [id]: { ...study?.[id], ...changes } };
+  for (const [name, value] of Object.entries(next[id])) if (!value) delete next[id][name];
+  if (!Object.keys(next[id]).length) delete next[id];
+  return next;
+}
+
 // For the Markdown export, whose headings for a kind are at level 3.
-export function cardsMarkdown(text) {
-  const cards = parseCards(text);
+export function cardsMarkdown(text, study) {
+  const cards = parseCards(text).map((c) => studied(c, study));
   if (!cards.length) return String(text ?? "").trim();
   const out = [];
   let topic = null;
@@ -44,6 +59,7 @@ export function cardsMarkdown(text) {
     if (c.topic !== topic && c.topic) out.push(`#### ${c.topic}`);
     topic = c.topic;
     out.push(`**Q:** ${c.q}`, `**A:** ${c.a}`);
+    if (c.hint) out.push(`*My note:* ${c.hint}`);
   }
   return out.join("\n\n");
 }

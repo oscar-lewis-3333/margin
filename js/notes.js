@@ -127,10 +127,22 @@ function mergeAnswer(base, mine, theirs) {
     .filter((q) => !(base?.[name]?.includes(q) && !(mine[name]?.includes(q) && theirs[name]?.includes(q))));
   const out = listed("out");
   const fresh = listed("fresh");
+  // Cards' wording, notes and marks: field by field, whichever tab changed it (this one, if both did).
+  const study = {};
+  for (const id of new Set([...Object.keys(mine.study || {}), ...Object.keys(theirs.study || {})])) {
+    const [b, m, t] = [base, mine, theirs].map((x) => x?.study?.[id] || {});
+    const card = {};
+    for (const name of ["q", "a", "hint", "mark"]) {
+      const value = m[name] === b[name] ? t[name] : m[name];
+      if (value) card[name] = value;
+    }
+    if (Object.keys(card).length) study[id] = card;
+  }
   return {
     ...mine,
     ...((mine.out || theirs.out) && { out: out.length ? out : undefined }),
     ...((mine.fresh || theirs.fresh) && { fresh: fresh.length ? fresh : undefined }),
+    ...((mine.study || theirs.study) && { study: Object.keys(study).length ? study : undefined }),
     ...(lead !== mine && { solution: lead.solution, branch: lead.branch }),
     ...(mine.rung && { rung: sameFork ? Math.max(mine.rung, theirs.rung || 0) : lead.rung }),
     ...(chat.length && { chat }),
@@ -164,7 +176,7 @@ export function notesToMarkdown(docName, notes, kinds, labelFor = (id) => kinds.
     for (const kind of kinds) {
       const a = note.answers?.[kind.id];
       if (!a?.answer) continue;
-      out.push("", `### ${labelFor(kind.id, a)}`, "", kind.id === "cards" ? cardsMarkdown(a.answer) : a.answer.trim(), "");
+      out.push("", `### ${labelFor(kind.id, a)}`, "", kind.id === "cards" ? cardsMarkdown(a.answer, a.study) : a.answer.trim(), "");
       const about = [a.deep ? "Deeper answer" : null, a.cutOff ? "Answer cut off before it finished" : null, a.style ? `Style: ${a.style}` : null, a.summaryLength ? `Length: ${summaryLengthLabel(a.summaryLength)}` : null, a.summaryType === "other" && a.summaryOwn ? `Type: Own: “${a.summaryOwn}”` : a.summaryType ? `Type: ${summaryTypeLabel(a.summaryType)}` : null, [a.provider, a.model].filter(Boolean).join(", ")].filter(Boolean);
       if (about.length) out.push(`*${about.join(" · ")}*`);
       // The chat that followed, in order; a revealed Hints solution and a check of the reader's working are labelled as such.

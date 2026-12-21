@@ -1,7 +1,7 @@
 import "./setup.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCards, cardsMarkdown } from "../js/cards.js";
+import { parseCards, cardsMarkdown, studied, studyWith } from "../js/cards.js";
 import { mergeNote } from "../js/notes.js";
 import { buildRequest } from "../js/prompt.js";
 
@@ -42,4 +42,17 @@ test("cards: saving in one tab and removing in another both stand", () => {
   const merged = mergeNote(base, mine, theirs).answers.cards;
   assert.deepEqual(merged.fresh, ["two", "three"]);
   assert.deepEqual(merged.out, ["two"]);
+});
+
+test("cards: the reader's wording and note are used, and two tabs' changes both stand", () => {
+  const reply = "## T\nQ: old\nA: answer";
+  const study = studyWith({}, "old", { q: "new", hint: "think of limits", mark: "got" });
+  const card = studied(parseCards(reply)[0], study);
+  assert.deepEqual([card.id, card.q, card.a, card.hint, card.got], ["old", "new", "answer", "think of limits", true]);
+  assert.match(cardsMarkdown(reply, study), /\*\*Q:\*\* new[\s\S]*My note:\* think of limits/);
+  assert.deepEqual(studyWith(study, "old", { q: "", hint: "", mark: "" }), {});
+
+  const note = (s) => ({ title: "T", answers: { cards: { answer: reply, study: s } } });
+  const merged = mergeNote(note({}), note({ old: { hint: "mine" } }), note({ old: { mark: "again" } }));
+  assert.deepEqual(merged.answers.cards.study, { old: { hint: "mine", mark: "again" } });
 });

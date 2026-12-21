@@ -15,7 +15,7 @@ import { APP_NAME } from "./name.js";
 import { initWelcome } from "./welcome.js";
 import { jobs, takeTurn, stopJob, dropJobs } from "./jobs.js";
 import { migrate, orderOf, kindFrom, contentOf, kindOf, sameSummary } from "./notemodel.js";
-import { parseCards } from "./cards.js";
+import { parseCards, studied, studyWith } from "./cards.js";
 import { createReview } from "./review.js";
 import { createBulkCards } from "./bulkcards.js";
 import { shortDate, seconds, picturesSent, keepPartial, statusOf, hasBareMaths, CHAT_CUT_OFF } from "./replyutil.js";
@@ -214,13 +214,14 @@ function deckCards(saved) {
     const k = entry.kinds.cards;
     if (!k?.answer || entry.removed) continue;
     let used = 0;
-    for (const card of parseCards(k.answer)) {
-      if (!card.a) continue; // cut off before its answer
-      if (k.out?.includes(card.q)) { if (!saved) removed++; continue; }
-      if (!!k.fresh?.includes(card.q) === saved) continue;
+    for (const written of parseCards(k.answer)) {
+      if (!written.a) continue; // cut off before its answer
+      const card = studied(written, k.study); // as the reader has left it
+      if (k.out?.includes(card.id)) { if (!saved) removed++; continue; }
+      if (!!k.fresh?.includes(card.id) === saved) continue;
       const { firstPage, lastPage, section } = entry.selection;
       const page = section && lastPage > firstPage ? `${firstPage}–${lastPage}` : firstPage;
-      cards.push({ ...card, key: `${entry.note.id}\n${card.q}`, page, entry });
+      cards.push({ ...card, key: `${entry.note.id}\n${card.id}`, page, entry });
       used++;
     }
     if (used) notes++;
@@ -236,22 +237,28 @@ function setMarks(entry, marks) {
 const stillThere = (entry) => !forgotten(entry) && !entry.removed;
 const showCard = ({ entry }) => viewer.showPassage(entry.selection.anchor, entry.selection.box ? entry.selection.parts : []);
 const freshOf = (entry) => kindOf(entry, "cards").fresh || [];
+// The reader's wording, note and Got it / Again for one card.
+const change = ({ entry, id }, changes) => setMarks(entry, { study: studyWith(kindOf(entry, "cards").study, id, changes) });
+// Only wording that differs from what was written is kept; an emptied question or answer goes back to it.
+const editCard = (card, { q, a, hint }) =>
+  change(card, { q: q === card.orig.q ? "" : q, a: a === card.orig.a ? "" : a, hint });
 const markNew = (entry, q, isNew) =>
   setMarks(entry, { fresh: isNew ? [...new Set([...freshOf(entry), q])] : freshOf(entry).filter((x) => x !== q) });
-const undoNotice = (text, tab, { entry, q }, undo) =>
+const undoNotice = (text, tab, { entry, id }, undo) =>
   sidebar.notice(text, { label: "Undo", run: () => {
     if (!stillThere(entry)) return;
     undo();
     sidebar.showTab(tab);
-    (tab === "saved" ? savedDeck : review).show(entry, q);
+    (tab === "saved" ? savedDeck : review).show(entry, id);
   } });
 const review = createReview({
   root: $("review"),
   read: () => deckCards(false),
   onShow: showCard,
+  onEdit: editCard,
   onMove: (card) => {
-    markNew(card.entry, card.q, false);
-    undoNotice("Card saved.", "review", card, () => markNew(card.entry, card.q, true));
+    markNew(card.entry, card.id, false);
+    undoNotice("Card saved.", "review", card, () => markNew(card.entry, card.id, true));
   },
   onSaveAll: () => {
     const { cards } = deckCards(false);
@@ -266,9 +273,9 @@ const review = createReview({
     } });
   },
   onRemove: (card) => {
-    const { entry, q } = card;
+    const { entry, id } = card;
     const before = kindOf(entry, "cards").out || [];
-    setMarks(entry, { out: [...before, q] });
+    setMarks(entry, { out: [...before, id] });
     undoNotice("Card removed.", "review", card, () => setMarks(entry, { out: before }));
   },
   onRestore: () => {
@@ -280,9 +287,29 @@ const savedDeck = createReview({
   saved: true,
   read: () => deckCards(true),
   onShow: showCard,
+  onEdit: editCard,
+  onMark: (card, mark) => change(card, { mark }),
+  onRestart: () => {
+    const before = [...new Set(deckCards(true).cards.map((c) => c.entry))].map((entry) => [entry, kindOf(entry, "cards").study || {}]);
+    for (const [entry, study] of before) {
+      let next = study;
+      for (const id of Object.keys(study)) next = studyWith(next, id, { mark: "" });
+      setMarks(entry, { study: next });
+    }
+    sidebar.notice("Got it and Again cleared.", { label: "Undo", run: () => {
+      for (const [entry, study] of before) if (stillThere(entry)) setMarks(entry, { study });
+      if (deckCards(true).cards.length) sidebar.showTab("saved");
+    } });
+  },
   onMove: (card) => {
-    markNew(card.entry, card.q, true);
-    undoNotice("Card moved back to Review.", "saved", card, () => markNew(card.entry, card.q, false));
+    // Back in Review it is a new card: its mark goes, and Undo brings it back.
+    const mark = card.got ? "got" : card.again ? "again" : "";
+    if (mark) change(card, { mark: "" });
+    markNew(card.entry, card.id, true);
+    undoNotice("Card moved back to Review.", "saved", card, () => {
+      markNew(card.entry, card.id, false);
+      if (mark) change(card, { mark });
+    });
   },
 });
 
@@ -1860,7 +1887,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       section.chat.show(k.chat);
     }
     Object.assign(k, {
-      answer: body, deep, deepNote: deep ? deepNote : "", busy: false, out: [], fresh: mode === "cards" ? parseCards(body).map((c) => c.q) : [], cutOff: !!result.cutOff, style: styled, styleChoice: styled ? style : null, summaryLength: level, summaryType: fit?.type || "", summaryOwn: own, summaryRaised: !!fit?.raised,
+      answer: body, deep, deepNote: deep ? deepNote : "", busy: false, out: [], study: {}, fresh: mode === "cards" ? parseCards(body).map((c) => c.q) : [], cutOff: !!result.cutOff, style: styled, styleChoice: styled ? style : null, summaryLength: level, summaryType: fit?.type || "", summaryOwn: own, summaryRaised: !!fit?.raised,
       // Hints: a new first hint starts the ladder again, with its own solution.
       ...(mode === "hints" && { solution, rung: 1, branch: null }),
       take: (k.take || 0) + 1, // a replacement is a new take, even with the same words

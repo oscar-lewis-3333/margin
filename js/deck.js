@@ -1,11 +1,10 @@
 // The order of the review deck: which cards are still to come, and which one is in view.
-// Nothing is saved: a round lasts until the page is closed or another PDF is opened.
+// A card marked got is out of the round; the marks are saved by the caller, on the card objects.
 const AGAIN_AFTER = 3; // "Again" brings a card back after this many others
 
 export function createDeck(random = Math.random) {
   let all = []; // every card, in page order: [{ key, ... }]
   let queue = []; // keys still to come
-  const got = new Set();
   let at = 0;
   let shuffled = false;
 
@@ -16,13 +15,17 @@ export function createDeck(random = Math.random) {
   function set(cards) {
     const current = queue[at];
     all = cards;
-    const there = new Set(cards.map((c) => c.key));
+    const there = new Set(cards.filter((c) => !c.got).map((c) => c.key));
     queue = queue.filter((key) => there.has(key));
-    for (const { key } of cards) {
-      if (queue.includes(key) || got.has(key)) continue;
+    const starting = !queue.length;
+    for (const { key, got } of cards) {
+      if (queue.includes(key) || got) continue;
       const later = queue.findIndex((other) => inPageOrder(other, key) > 0);
       queue.splice(shuffled ? Math.floor(random() * (queue.length + 1)) : later < 0 ? queue.length : later, 0, key);
     }
+    // A round that starts afresh begins with the cards marked Again.
+    const marked = (key) => (all.find((c) => c.key === key).again ? 0 : 1);
+    if (starting && !shuffled) queue.sort((a, b) => marked(a) - marked(b));
     if (queue.includes(current)) at = queue.indexOf(current);
     wrap();
   }
@@ -43,7 +46,8 @@ export function createDeck(random = Math.random) {
     },
     gotIt() {
       if (!queue.length) return;
-      got.add(queue.splice(at, 1)[0]);
+      const [done] = queue.splice(at, 1);
+      all.find((c) => c.key === done).got = true;
       wrap();
     },
     again() {
@@ -66,7 +70,7 @@ export function createDeck(random = Math.random) {
     },
     // A new round, with every card back in.
     restart() {
-      got.clear();
+      for (const card of all) card.got = card.again = false;
       queue = [];
       at = 0;
       set(all);
