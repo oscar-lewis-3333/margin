@@ -473,6 +473,16 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .card-body .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; }
 .card-body details { margin-bottom: 8px; color: var(--muted); font-size: 13px; }
 .card-message { color: var(--danger); }
+/* Flashcards (flashcards.js) */
+.flash { margin-bottom: 8px; }
+.flash-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; font-size: 12.5px; color: var(--muted); }
+.flash-topic { min-width: 0; font-weight: 600; }
+.flash-count { flex: none; margin-left: auto; }
+.flash-face { min-height: 130px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); }
+.flash-face.turned { border-color: var(--accent); }
+.card-body .flash-side { margin: 0 0 6px; font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.flash-words > :last-child { margin-bottom: 0; }
+.flash-buttons { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; }
 /* "I can see ..." / "Reading: ..." before the explanation of a drawn box */
 .card-body details.seen summary { cursor: pointer; }
 .card-body details.seen p { margin: 6px 0 0; padding-left: 9px; border-left: 3px solid var(--line); }

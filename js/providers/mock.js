@@ -140,6 +140,9 @@ export function createMock(mode) {
       if (/^Solve the problem in the lines/.test(system)) {
         reply = "Sample worked solution (no AI was used), kept hidden until the last hint. Step 1: name what is asked. " +
           "Step 2: pick the method. Step 3: carry it out, with $x^2 \\ge 0$. Step 4: conclude.";
+      } else if (/making revision flashcards/.test(system)) {
+        reply = title + "## Sample topic (no AI was used)\nQ: What does $|a+b| \\le |a| + |b|$ say?\nA: A sum is never longer than its parts.\n\n" +
+          "Q: When is it an equality?\nA: When $a$ and $b$ point the same way.";
       } else if (/one hint at a time/.test(system)) {
         // Which hint: one more than the hints the prompt says have been covered.
         const covered = (system.match(/have covered, in order: ([^\n]*?)\.\n/) || [])[1];

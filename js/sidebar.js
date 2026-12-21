@@ -1,5 +1,6 @@
 // The explanations panel on the right: open/close, resize, and the cards.
 import { renderReply } from "./math.js";
+import { renderCards } from "./flashcards.js";
 import { copyText } from "./compare.js";
 import { createChatView, pointTo } from "./chatview.js";
 
@@ -467,7 +468,9 @@ export function createSidebar() {
         if (frame) return;
         frame = requestAnimationFrame(() => {
           frame = 0;
-          if (latest !== null) { renderReply(body, latest); addCopyButtons(body); }
+          if (latest === null) return;
+          if (kind.id === "cards") renderCards(body, latest);
+          else { renderReply(body, latest); addCopyButtons(body); }
         });
       },
       // A plain-English message in place of an answer, with technical text tucked away.

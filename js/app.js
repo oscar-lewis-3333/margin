@@ -1036,7 +1036,7 @@ function kindActions(entry, mode) {
   // A revealed solution (or working marked correct) does not count: it is replaced with the hints it followed.
   const replaceable = k.answer && k.chat.every(earned) && !k.chatJob;
   // Not for Hints: its chat box is always shown, so the button would only point at it.
-  if (replaceable && !k.solution) list.push({ label: "Ask a follow-up", run: () => entry.card.section(mode).chat.open() });
+  if (replaceable && !k.solution && mode !== "cards") list.push({ label: "Ask a follow-up", run: () => entry.card.section(mode).chat.open() });
   // Summary: the same lines again, one step shorter or longer (an answer already seen is not paid for twice),
   // or as another type. Never shorter than its type can be written.
   if (replaceable && mode === "summary") {
@@ -1119,6 +1119,10 @@ function showRequest(area, lastSent) {
   area.hidden = false;
 }
 
+// A Summary and Flashcards are made from the lines themselves: all of their pages, and nothing after them.
+const wholeLines = (mode) => mode === "summary" || mode === "cards";
+const SHORT_REPLY_TOKENS = 1500; // a model that stops before this has room for fewer flashcards
+
 // Everything that is sent for one answer: the picture, the earlier text, the request.
 // How much earlier text, and whether a picture goes, depend on the model in use.
 // title: also ask for a name for the note.
@@ -1132,11 +1136,11 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
   const { selection } = entry;
   const option = modelChoice();
   if (!entry.image) entry.image = takePicture(selection); // a restored note takes it only when asked again
-  const summarising = mode === "summary" && !chat;
-  // Several pages: a box, or a highlight being summarised, has a picture of each.
-  const spread = selection.parts?.length > 1 && (selection.box || mode === "summary");
-  // A summary never goes by a picture of only the first of its pages.
-  const firstOnly = mode === "summary" && !selection.box && selection.lastPage > selection.firstPage && selection.parts?.length !== 1;
+  const summarising = wholeLines(mode) && !chat;
+  // Several pages: a box, or a highlight being summarised or made into cards, has a picture of each.
+  const spread = selection.parts?.length > 1 && (selection.box || wholeLines(mode));
+  // Those never go by a picture of only the first of their pages.
+  const firstOnly = wholeLines(mode) && !selection.box && selection.lastPage > selection.firstPage && selection.parts?.length !== 1;
   // The model that answers must see the picture, or the request must not say there is one.
   const blind = option.image === false || (deep && getProvider().deepImage === false);
   const image = blind || spread || firstOnly ? null : await entry.image;
@@ -1167,8 +1171,11 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     entry.pageImage ||= viewer.capturePage(page, selection.region).catch(() => null);
     pageImage = await entry.pageImage;
   }
+  // Only some providers cap a reply short, and say so with `output`.
+  const room = ((deep && deepChoice()) || option).output;
   const { system, untitled, user, parts, stable, firstHint } = buildRequest({
     mode,
+    ...(room && room < SHORT_REPLY_TOKENS && { maxCards: 6 }),
     reader: readerLevel(),
     lines: spread && selection.box ? labelled(selection.parts) : selection.text,
     pieces: context.pieces,
@@ -1388,9 +1395,9 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     section.setActions(actions);
   };
 
-  if (mode === "summary" && selection.partial) {
+  if (wholeLines(mode) && selection.partial) {
     failed(
-      "This highlight is too long to summarise in one go: some of its pages were no longer loaded, so their words are missing. " +
+      "This highlight is too long to take in at one go: some of its pages were no longer loaded, so their words are missing. " +
       "Highlight up to about eight pages at a time, or press Draw a box and drag over them, which works for any number of pages.", "", [],
     );
     return;
