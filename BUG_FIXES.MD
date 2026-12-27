@@ -1,6 +1,10 @@
 # Known bugs not yet fixed
 
-As of 2026-12-27. Fixed bugs are not listed; new ones are numbered from 84.
+As of 2026-12-27. Fixed bugs are not listed; new ones are numbered from 85.
+
+| # | Bug | Where |
+|-|-|-|
+| 84 | Two tabs that ask about the same lines at the same moment both keep their live note. `twins.js` should leave one, but the note is first saved while its request still counts as running, so the check is skipped | `writeNote` in `js/persistence.js` |
 
 ## Suspected, needing a real account
 

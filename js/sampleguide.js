@@ -15,18 +15,21 @@ const STARTS = [
   { place: "proof22", mode: "why", label: "Why the average is smooth" },
 ];
 const SLOW_MS = 300;   // the recordings are normally here already: only a longer wait is mentioned
+const LATE_MS = 10000; // after which the card stops waiting for them
 const FLASH_MS = 1300; // while the lines are marked on the page
 
 export function createSampleGuide(ctx) {
   // From app.js. The open document is read when needed (ctx.doc), as another PDF can be opened at any time.
-  const { entries, sidebar, viewer, forgotten, hasAnswer, keyActions, noteActions, kindActions, ask, addKind, removeKind, startNote, discardNote, showAnswer, persistNote } = ctx;
+  const { entries, sidebar, viewer, forgotten, hasAnswer, keyActions, noteActions, kindActions, addKind, removeKind, startNote, discardNote, showAnswer, persistNote } = ctx;
   const $ = (id) => document.getElementById(id);
   let recordings = null;    // sampleanswers.js, once it is here
-  const offers = new Map(); // note -> the kind under which it offers a choice, or says that there is nothing
+  const offers = new Map(); // note -> { mode, k, again }: the kind under which it offers a choice, or says that there is nothing
 
   const noKey = () => !!getProvider().needsKey && !loadKey();
   const byRecordings = () => isSample(ctx.doc.id) && noKey();
   const gone = (entry) => entry.removed || forgotten(entry);
+  // Still as it was offered: not taken out, answered, being asked, or failed since.
+  const stands = (entry, { mode, k }) => !gone(entry) && entry.kinds[mode] === k && !k.answer && !k.busy && !k.failure;
 
   // The label under a recorded answer. Settings have no say in one, so a reader who has changed them is told.
   const changed = () => !!answerLanguage() && !/^english$/i.test(answerLanguage())
@@ -41,36 +44,46 @@ export function createSampleGuide(ctx) {
   }
 
   // Answers from the recordings. False if there are none to be had, so that the missing key is reported.
-  async function answer(entry, mode) {
+  // again(): asks once more, just as it was asked now.
+  async function answer(entry, mode, again) {
     if (!isSample(entry.doc.id)) return false;
     const section = entry.card.section(mode);
     const k = kindOf(entry, mode);
     if (!recordings) {
       k.busy = true;
       const slow = setTimeout(() => { section.setState("busy"); section.loading("Fetching the explanation"); }, SLOW_MS);
-      recordings = await loadRecordings();
+      const got = await Promise.race([loadRecordings(), new Promise((resolve) => { setTimeout(resolve, LATE_MS, null); })]);
+      recordings ||= got;
       clearTimeout(slow);
       k.busy = false;
       if (gone(entry) || entry.kinds[mode] !== k) return true;
-      if (!recordings) return false;
+      if (!recordings && noKey()) return false;
+      if (!recordings) { again(); return true; } // a key was added while it waited
+      drawStarts();
     }
     const { place, under } = placesFor(entry.selection, recordings.PLACES);
     const recording = recordingOf(place, mode);
     if (recording) { show(entry, mode, place, recording); return true; }
     const say = (text, choices) => {
-      offers.set(entry, mode);
+      offers.set(entry, { mode, k, again });
       section.setMessage(text, "", { calm: true });
       section.setStatus("");
       section.setState("empty");
-      section.setActions([...choices, ...keyActions()]);
+      section.setActions([...choices, ...keyActions(() => { if (!gone(entry)) again(); })]);
     };
     if (place) {
       say(`“${kindLabel(mode)}” needs a live answer, and for that you need a key. These explanations are ready now:`,
-        MODES.filter((m) => place.answers[m.id]).map((m) => ({ label: m.label, run: () => { offers.delete(entry); removeKind(entry, mode); addKind(entry, m.id); } })));
+        MODES.filter((m) => place.answers[m.id]).map((m) => ({ label: m.label, run: () => {
+          offers.delete(entry);
+          removeKind(entry, mode);
+          addKind(entry, m.id);
+          if (!gone(entry)) entry.card.section(m.id).focus(); // the button pressed has gone
+        } })));
     } else if (under.length) {
       say("This covers several ideas. Choose one:",
-        under.map((p) => ({ label: recordingOf(p, ALWAYS).title, run: () => { leave(entry, mode); startAt(p, mode); } })));
-    } else say("Nothing was recorded for this spot. Highlight a sentence, or draw a box round an equation or the figure.", []);
+        under.map((p) => ({ label: recordingOf(p, ALWAYS).title, run: () => { leave(entry); startAt(p, mode); } })));
+    } else if (entry.selection.text) say("There is no explanation ready for this line. Try another sentence, or start with one of these:", starts(() => leave(entry)));
+    else say("Nothing was recorded for this spot. Highlight a sentence, or draw a box round an equation or the figure.", []);
     return true;
   }
 
@@ -80,6 +93,11 @@ export function createSampleGuide(ctx) {
     if (!entry.note && !entry.own && !entry.card.ownText() && !hasAnswer(entry)) {
       const twin = [...entries.values()].find((e) => e !== entry && e.kinds[mode]?.recorded && e.kinds[mode].requestKey === requestKey);
       if (twin) {
+        if (entry.title) { // the name they typed here goes with them
+          twin.title = entry.title;
+          twin.card.setTitle(entry.title);
+          persistNote(twin);
+        }
         discardNote(entry);
         twin.card.reveal();
         twin.card.section(mode).open();
@@ -93,13 +111,18 @@ export function createSampleGuide(ctx) {
     persistNote(entry);
   }
 
-  // Done with a card that offered something. It goes, unless there is more on it: the reader's own words are never lost.
-  function leave(entry, mode) {
+  // Done with a card that offered something. It goes, unless there is more on it: the reader's own words, a name they
+  // gave it, or another explanation, here or on its way.
+  function leave(entry) {
+    const offer = offers.get(entry);
     offers.delete(entry);
-    const k = entry.kinds[mode];
-    if (gone(entry) || k?.answer || k?.busy) return; // it has been answered since, with a key
-    if (entry.note || entry.own || entry.card.ownText() || hasAnswer(entry)) removeKind(entry, mode);
-    else discardNote(entry);
+    if (!offer || !stands(entry, offer)) return;
+    if (!entry.note && !entry.own && !entry.title && !entry.card.ownText() && !Object.values(entry.kinds).some((k) => k.answer || k.busy)) {
+      discardNote(entry);
+      return;
+    }
+    removeKind(entry, offer.mode);
+    if (entry.title) persistNote(entry); // it may have been given before there was a note to save it in
   }
 
   // Highlights a place for the reader.
@@ -110,21 +133,30 @@ export function createSampleGuide(ctx) {
     viewer.showPassage(selection.anchor);
     // On a small screen the panel lies over the page, so the lines are seen first.
     if (narrow() && !sidebar.isOpen()) await new Promise((resolve) => { setTimeout(resolve, FLASH_MS); });
-    if (ctx.doc === mine) startNote(selection, place.answers[mode] ? mode : ALWAYS);
+    if (ctx.doc !== mine) return;
+    const entry = startNote(selection, place.answers[mode] ? mode : ALWAYS);
+    if (!gone(entry)) entry.card.focus(); // the button pressed has gone
   }
+  // STARTS, as buttons. first(): done before.
+  const starts = (first = () => {}) => STARTS.map(({ place, mode, label: text }) =>
+    ({ label: text, run: () => { first(); startAt(recordings.PLACES.find((p) => p.id === place), mode); } }));
 
   // ---- places to start: in the empty panel, and on a small screen, where that is closed, over the page ----
   const hideTip = () => { $("sampleTip").hidden = true; };
-  const starters = () => STARTS.map(({ place, mode, label: text }) => {
-    const button = Object.assign(document.createElement("button"), { type: "button", className: "btn small", textContent: text });
-    button.addEventListener("click", () => startAt(recordings.PLACES.find((p) => p.id === place), mode));
-    return button;
-  });
+  function fillStarts(row) {
+    if (row.childElementCount) return;
+    row.replaceChildren(...starts().map(({ label: text, run }) => {
+      const button = Object.assign(document.createElement("button"), { type: "button", className: "btn small", textContent: text });
+      button.addEventListener("click", run);
+      return button;
+    }));
+  }
   function drawStarts() {
     const on = !!recordings && byRecordings();
     $("emptyHint").hidden = on;
     $("sampleStarts").hidden = !on;
-    if (!on) hideTip();
+    if (on) for (const id of ["sampleStarts", "sampleTip"]) fillStarts($(id).querySelector(".starts"));
+    else hideTip();
   }
   $("sampleTipClose").addEventListener("click", hideTip);
   $("sidebarToggle").addEventListener("click", hideTip);
@@ -139,13 +171,14 @@ export function createSampleGuide(ctx) {
     const [got, notes] = await Promise.all([loadRecordings(), restored]);
     if (ctx.doc !== mine) return;
     recordings = got;
-    if (recordings) for (const id of ["sampleStarts", "sampleTip"]) $(id).querySelector(".starts").replaceChildren(...starters());
     refresh(); // the notes were drawn before it was known what is ready for them
     if (recordings && byRecordings() && !notes && !offers.size && narrow() && !sidebar.isOpen()) $("sampleTip").hidden = false;
   }
 
   // A key was added or removed, or a setting changed: what the cards say and offer follows.
   function refresh() {
+    const at = document.activeElement; // it may be on a button that is drawn again
+    const row = at?.closest(".card-actions");
     drawStarts();
     for (const entry of entries.values()) {
       if (gone(entry)) continue;
@@ -153,22 +186,29 @@ export function createSampleGuide(ctx) {
       for (const [mode, k] of Object.entries(entry.kinds)) {
         if (!k.recorded || k.busy) continue;
         const section = entry.card.section(mode);
-        section.setText(k.answer, label(k));
+        section.setOrigin(label(k)); // only that: the answer itself would be read out again
         section.setActions(kindActions(entry, mode));
       }
     }
-    if (noKey()) return;
-    for (const [entry, mode] of offers) {
-      entry.card.section(mode)?.setActions([{ label: "Get a live answer", primary: true, run: () => { offers.delete(entry); ask(entry, mode); } }]);
+    for (const [entry, offer] of [...offers]) {
+      if (!stands(entry, offer)) { offers.delete(entry); continue; }
+      entry.card.setActions(noteActions(entry));
+      if (noKey()) continue;
+      const section = entry.card.section(offer.mode);
+      section.setMessage("You have a key now, so this can be explained live.", "", { calm: true });
+      section.setActions([{ label: "Get a live answer", primary: true, run: () => { offers.delete(entry); offer.again(); } }]);
     }
+    if (!row || at.isConnected) return;
+    const buttons = [...row.querySelectorAll("button")];
+    (buttons.find((b) => b.textContent === at.textContent) || buttons[0])?.focus({ preventScroll: true });
   }
 
   return {
-    noKey, label, offered, answer, opened, refresh,
+    noKey, label, offered, answer, opened, refresh, hideTip,
     // A note is being made: an earlier one that had nothing to show gives way to it.
     makeWay() {
       hideTip();
-      for (const [entry, mode] of [...offers]) leave(entry, mode);
+      for (const entry of [...offers.keys()]) leave(entry);
     },
   };
 }

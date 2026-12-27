@@ -69,7 +69,9 @@ export function createViewer(container, { onScale, onPage, onPageDrawn, onPlace 
     document.addEventListener(type, () => { if (doc) settled = true; }, { capture: true, passive: true });
   }
   // Being put back where they were is not a move: saved each time, its rounding would creep down the page.
-  const atStart = (at) => start && at.pageNumber === start.pageNumber && at.scale === start.scale && Math.abs(at.top - start.top) < 3;
+  // On a page lying on its side, moving down the screen is moving along the page: PDF.js then changes left, not top.
+  const down = (at) => (pdfViewer.getPageView(at.pageNumber - 1)?.viewport.rotation % 180 ? at.left : at.top);
+  const atStart = (at) => start && at.pageNumber === start.pageNumber && at.scale === start.scale && Math.abs(down(at) - down(start)) < 3;
   eventBus.on("updateviewarea", ({ location: at }) => {
     if (!settled || !at || atStart(at)) return;
     start = null;

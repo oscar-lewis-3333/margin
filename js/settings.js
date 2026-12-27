@@ -42,9 +42,8 @@ const write = (name, value) => {
 };
 
 // The key for the provider chosen in Settings.
-export function loadKey() {
-  return read(keyName(chosenProvider())) || "";
-}
+export const keyFor = (provider) => read(keyName(provider)) || "";
+export const loadKey = () => keyFor(chosenProvider());
 // Store a key for one provider (used by the first-run screen). False if the browser refuses.
 export function storeKey(provider, key) {
   return write(keyName(provider), key);

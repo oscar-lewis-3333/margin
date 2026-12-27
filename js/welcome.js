@@ -2,13 +2,13 @@
 // short privacy note. Shown whenever no document is open. The key steps also open in a window over a PDF.
 import { PROVIDERS, chooseProvider, chosenProvider, getProvider, isMock } from "./providers/index.js";
 import { friendlyMessage } from "./providers/errors.js";
-import { loadKey, storeKey } from "./settings.js";
+import { keyFor, loadKey, storeKey } from "./settings.js";
 import { SAMPLE } from "./sample.js";
 
 const $ = (id) => document.getElementById(id);
 
 // openFile(file): open a PDF. pickFile(): ask the reader for one. openSettings(focus): open the Settings panel.
-// onKey(provider): a key was saved here.
+// onKey(provider, had): a key was saved here, or (had) one saved before is now the one in use.
 export function initWelcome({ openFile, pickFile, openSettings, onKey }) {
   const free = PROVIDERS.find((p) => p.recommended) || PROVIDERS[0]; // the free route: Gemini
   $("setupLink").href = free.keyUrl;
@@ -38,6 +38,7 @@ export function initWelcome({ openFile, pickFile, openSettings, onKey }) {
     $("setupStatus").className = "status" + (tone ? " " + tone : "");
   };
   let testing = false;
+  let waiting = null; // what the reader wanted a key for, while the window is open
   async function saveAndTest() {
     const key = $("setupKey").value.trim();
     if (!key) { say("Paste your key into the box first.", "bad"); $("setupKey").focus(); return; }
@@ -56,10 +57,12 @@ export function initWelcome({ openFile, pickFile, openSettings, onKey }) {
       chooseProvider(free.id);
       $("setupKey").value = "";
       say("");
-      keyDialog.close(); // it may be closed already: the key was still being tested
+      const then = waiting; // none if they closed the window while the key was being tested
+      keyDialog.close();
       refresh();
       if (!$("emptyState").hidden) $("sampleBtn").focus();
       onKey(free);
+      then?.();
     } catch (err) {
       say(friendlyMessage(err, free.name), "bad");
     } finally {
@@ -75,16 +78,25 @@ export function initWelcome({ openFile, pickFile, openSettings, onKey }) {
   const keyDialog = $("keyDialog");
   const home = document.createComment("the key steps");
   $("setup").before(home);
-  function openSetup() {
+  function openSetup(then) {
+    waiting = then;
     $("keySteps").append($("setup"));
     $("setup").hidden = false;
     keyDialog.showModal();
   }
-  keyDialog.addEventListener("close", () => { home.after($("setup")); refresh(); });
+  keyDialog.addEventListener("close", () => { waiting = null; home.after($("setup")); refresh(); });
   // What to offer a reader who has no key. One who has chosen another provider is not moved off it unasked.
-  function keyActions() {
-    if (chosenProvider() === free) return [{ label: "Get a free key", run: openSetup }];
-    return [{ label: "Open Settings", run: () => openSettings() }, { label: `Use ${free.name} free instead`, run: openSetup }];
+  // then(): what it is wanted for, done once there is one.
+  function keyActions(then) {
+    const run = () => {
+      if (!keyFor(free)) { openSetup(then); return; }
+      chooseProvider(free.id); // its key was saved before: nothing to ask for
+      refresh();
+      onKey(free, true);
+      then?.();
+    };
+    if (chosenProvider() === free) return [{ label: "Get a free key", run }];
+    return [{ label: "Open Settings", run: () => openSettings() }, { label: `Use ${free.name} free instead`, run }];
   }
 
   $("chooseBtn").addEventListener("click", () => pickFile());

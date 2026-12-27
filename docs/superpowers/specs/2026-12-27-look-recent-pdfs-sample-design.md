@@ -130,8 +130,10 @@ People who installed the app may see the old icon for a while.
 - **Several ideas highlighted at once:** "This covers several ideas. Choose one:" with a button for each.
 - **A kind that was not recorded** (Summary, for example): "“Summary” needs a live answer, and for that you need a
   key. These explanations are ready now:" with buttons for the ones that are.
-- **Blank paper or the licence line:** "Nothing was recorded for this spot. Highlight a sentence, or draw a box round
-  an equation or the figure."
+- **A line with nothing recorded** (the title, the sample's own opening line, the licence line): "There is no
+  explanation ready for this line. Try another sentence, or start with one of these:" with the three places to start.
+- **Blank paper:** "Nothing was recorded for this spot. Highlight a sentence, or draw a box round an equation or the
+  figure."
 - **After a key is added:** every new highlight is live. Recorded explanations keep their label and gain "Get a live
   answer", "Ask a follow-up" and "Think harder".
 - **On a phone** the panel stays closed at first, so the page can be seen, and opens after the lines have flashed.
@@ -160,10 +162,13 @@ in [2026-12-27-sample-recordings.json](2026-12-27-sample-recordings.json) with t
   answer", follow-ups and Think harder use the reader's highlight, as for any note.
 - `ask()` uses a recording only where it would now refuse for lack of a key, and only when that kind has no answer
   yet, so a live answer is never overwritten. Try again, Think harder and bulk flashcards never use one.
-- If the recordings are still loading, `ask()` waits for them. If they fail to load, today's no-key message shows.
+- If the recordings are still loading, `ask()` waits up to 10 seconds for them. If they do not come, today's no-key
+  message shows.
 - A recording is marked by a `recorded` field, not by its label, and is never put in the saved-answers store.
-- Choosing one of several ideas must not discard anything the reader has written on the card.
-- "Get a free key" opens the existing steps in a window over the PDF, so nothing they have done is lost.
+- Choosing one of several ideas must not discard anything the reader has written on the card, its name included.
+- "Get a free key" opens the existing steps in a window over the PDF, so nothing they have done is lost. If a card was
+  waiting for the key, its explanation is asked for as soon as the key works. A key saved before is used, not asked for
+  again.
 
 ## Not doing
 

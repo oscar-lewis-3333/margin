@@ -609,7 +609,7 @@ deleteBtn.addEventListener("click", async () => {
   if (!deleteArmed) {
     const n = await countNotes().catch(() => 0);
     const pdfs = recent.list().length;
-    const list = pdfs ? `the list of ${pdfs} recent PDF${pdfs === 1 ? "" : "s"} with ${pdfs === 1 ? "its copy" : "their copies"}, ` : "";
+    const list = pdfs ? `the list of ${pdfs} recent PDF${pdfs === 1 ? "" : "s"} and any copies, ` : "";
     deleteBtn.textContent = `Click again to delete ${list}${n} note${n === 1 ? "" : "s"} and all saved answers`;
     $("deleteSavedStatus").textContent = "";
     deleteArmed = setTimeout(disarm, 8000);
@@ -1300,6 +1300,7 @@ function onSelectionSettled() {
 // What waits in the panel (if anything) has no text selection to lose: a drawn box, or a choice for a saved note.
 let pendingStays = false;
 function handle(selection) {
+  sampleGuide.hideTip();
   pendingStays = !!selection.box;
   pressedPdf = false;
   justMade = null; // the pickers are for this one now, not the one before (startNote sets it)
@@ -1428,6 +1429,7 @@ function openNote(selection, own = "") {
 function startNote(selection, mode = firstMode(), summary = {}, own = "") {
   justMade = openNote(selection, own);
   ask(justMade, mode, false, summary);
+  return justMade;
 }
 
 // The note of the highlight or box just made: until the reader clicks elsewhere in the PDF, the pickers at
@@ -1639,7 +1641,7 @@ function kindActions(entry, mode, without = new Set()) {
   // A revealed solution (or working marked correct) does not count: it is replaced with the hints it followed.
   const replaceable = k.answer && k.chat.every(earned) && !k.chatJob;
   const remove = { label: "Delete explanation", run: (button) => deleteKind(entry, mode, button) };
-  if (k.recorded && sampleGuide.noKey()) return tuckAway([...welcome.keyActions(), remove]); // the rest need a key
+  if (k.recorded && sampleGuide.noKey()) return tuckAway([...welcome.keyActions(), remove].filter((a) => !without.has(a.label))); // the rest need a key
   if (k.recorded && replaceable) list.push({ label: "Get a live answer", run: () => ask(entry, mode) }); // in place of Try again
   // Not for Hints: its chat box is always shown, so the button would only point at it.
   if (replaceable && !k.solution && mode !== "cards") list.push({ label: "Ask a follow-up", run: () => entry.card.section(mode).chat.open() });
@@ -2026,9 +2028,10 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
   }
   if (provider.needsKey && !key) {
     // In the sample there are recorded explanations: only for a kind not answered yet, so none ever takes a live one's place.
-    if (!previous && !deep && !bulk && await sampleGuide.answer(entry, mode)) return;
-    const [first, ...others] = welcome.keyActions();
-    failed(`To get explanations, add your ${provider.free ? "free " : ""}${provider.name} key.`, "",
+    if (!previous && !deep && !bulk && await sampleGuide.answer(entry, mode, retry.run)) return;
+    const [first, ...others] = welcome.keyActions(() => { if (!entry.removed && !forgotten(entry)) retry.run(); });
+    // A run over the whole PDF shows the words without the buttons.
+    failed(`To get explanations, add your ${provider.free ? "free " : ""}${provider.name} key${bulk ? " in Settings" : ""}.`, "",
       [{ ...first, primary: true }, ...others, { ...retry, primary: false }]);
     return;
   }
@@ -2580,15 +2583,17 @@ const hints = createHints({
 
 // The sample PDF read without a key.
 const sampleGuide = createSampleGuide({
-  entries, sidebar, viewer, forgotten, hasAnswer, noteActions, kindActions, ask, addKind, removeKind, startNote, discardNote, showAnswer, persistNote,
-  keyActions: () => welcome.keyActions(),
+  entries, sidebar, viewer, forgotten, hasAnswer, noteActions, kindActions, addKind, removeKind, startNote, discardNote, showAnswer, persistNote,
+  keyActions: (then) => welcome.keyActions(then),
   get doc() { return doc; },
 });
 $("settingsDialog").addEventListener("close", () => sampleGuide.refresh());
-// A key was saved with the steps on the start screen, or in the window over a PDF.
-function keySaved(provider) {
+// A key was saved with the steps on the start screen, or in the window over a PDF. had: it was there already, and is now in use.
+function keySaved(provider, had = false) {
   sampleGuide.refresh();
-  if (viewer.hasDocument()) sidebar.notice(`Your ${provider.name} key works. Highlight anything, here or in a PDF of your own, for a live answer.`);
+  if (!viewer.hasDocument()) return;
+  sidebar.notice(had ? `Explanations now come from ${provider.name}, with the key you saved before.`
+    : `Your ${provider.name} key works. Highlight anything, here or in a PDF of your own, for a live answer.`);
 }
 
 // Everything is wired up (tests wait for this).

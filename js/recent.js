@@ -190,13 +190,14 @@ export async function dropCopies() {
   tell();
 }
 
-// At the start: no copy without a row, and no row that promises a copy the browser has cleared.
+// At the start: no copy without a row, and each row says whether its copy is there. The browser may have cleared one,
+// and a tab closed just after writing one had no time to say so.
 export async function tidy() {
   if (!globalThis.caches) return;
   const box = await cache();
   const urls = new Set((await box.keys()).map((request) => request.url));
   const listed = list();
-  for (const r of listed) if (r.kept && !urls.has(at(r.id))) mark(r.id, false);
+  for (const r of listed) mark(r.id, urls.has(at(r.id)));
   const wanted = new Set(listed.map((r) => at(r.id)));
   for (const url of urls) if (!wanted.has(url)) await box.delete(url);
   tell();

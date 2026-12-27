@@ -171,6 +171,7 @@ body { display: flex; flex-direction: column; }
 }
 .btn:hover { background: var(--hover); }
 .btn.icon { width: 32px; padding: 0; font-size: 18px; }
+#deleteSaved { height: auto; padding-block: 5px; } /* what it asks to confirm takes two or three lines */
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn:disabled { opacity: 0.55; cursor: default; }
@@ -802,6 +803,7 @@ input, textarea, select { accent-color: var(--accent); }
   border-radius: 8px;
 }
 .notice[hidden] { display: none; }
+#notice { position: sticky; top: 50px; z-index: 1; } /* seen wherever the panel is scrolled to; just below its head */
 .notice p { margin: 0; flex: 1; }
 .card-thumb-button { display: block; margin: 8px 12px 0; padding: 0; background: none; border: none; cursor: zoom-in; }
 .card-thumb-button[hidden] { display: none; }
@@ -892,6 +894,8 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
   .toolbar .btn { padding: 0 10px; }
   .welcome h1 { font-size: 26px; }
 }
+/* The arrow beside Open PDF leaves no room for the zoom buttons: they go below, rather than Settings on a row of its own. */
+@media (max-width: 411px) { #docControls { order: 1; } }
 @media (pointer: coarse) {
   .btn { min-height: 40px; }
   .btn.icon { min-width: 40px; }
@@ -1016,7 +1020,7 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
 .chat-next-note { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--muted); }
 /* A hint pointed to from a check of the reader's working */
 .part-focus { border-radius: 6px; box-shadow: 0 0 0 3px var(--accent-soft); background: var(--accent-soft); }
-@media (prefers-reduced-motion: no-preference) { .chat-reply, .kind > .card-body { transition: box-shadow 0.3s, background-color 0.3s; } }
+@media (prefers-reduced-motion: no-preference) { .chat-reply, .kind .card-body { transition: box-shadow 0.3s, background-color 0.3s; } }
 /* Hints: pictures of the reader's working, waiting to be checked */
 .chat-tray { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
 .chat-tray[hidden] { display: none; }

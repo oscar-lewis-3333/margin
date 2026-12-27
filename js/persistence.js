@@ -83,6 +83,7 @@ export function createPersistence(ctx) {
   // Another tab may have made the same note at the same moment (see twins.js). If this one is the
   // one that goes, its card goes and the other tab's note is shown instead.
   async function settleTwin(entry, note) {
+    if (entry.card.ownText()) return; // typed and not saved yet, so storage does not show that this one has more
     let winner;
     try { winner = await settleTwins(note, { notesFor, deleteNote }); } catch { return; } // kept as it is
     if (!winner) return;

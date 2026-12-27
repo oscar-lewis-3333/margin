@@ -346,9 +346,9 @@ export function createSidebar() {
     noteActions.className = "card-actions note-actions";
     const ownNote = createOwnNote({ makeButton, ...own });
     inner.append(picture, jump, ownNote.el, list, noteActions);
-    // Leaving that box folds its tools away, and what is under it moves up: a button there stays put until the press lands.
+    // Leaving that box folds its tools away, and what is under it moves up: what is pressed there stays put until the press lands.
     inner.addEventListener("pointerdown", (e) => {
-      if (ownNote.el.contains(document.activeElement) && e.target.closest("button") && !ownNote.el.contains(e.target)) e.preventDefault();
+      if (ownNote.el.contains(document.activeElement) && e.target.closest("button, summary") && !ownNote.el.contains(e.target)) e.preventDefault();
     });
     el.append(head, inner);
 
@@ -443,6 +443,7 @@ export function createSidebar() {
       hasSection: (id) => sections.has(id),
       setOwn: (text) => ownNote.set(text),
       focusOwn: () => ownNote.focus(),
+      focus() { toggle.focus({ preventScroll: true }); },
       ownText: () => ownNote.value(),
       // Cards that have been made live in Review and Saved, not here: their fold is hidden, and the whole
       // note when there is nothing else in it. A whole-PDF section (deckOnly) is never listed.
@@ -478,7 +479,7 @@ export function createSidebar() {
         void el.offsetWidth; // restart the highlight
         el.classList.add("card-focus");
         setTimeout(() => el.classList.remove("card-focus"), 2000);
-        toggle.focus({ preventScroll: true });
+        this.focus();
       },
       remove() {
         el.remove();
@@ -501,11 +502,13 @@ export function createSidebar() {
     summary.append(label, hint);
     const body = document.createElement("div");
     body.className = "card-body";
-    body.setAttribute("aria-live", "polite");
     // Under an answer that was recorded: says so (see setText).
     const origin = document.createElement("p");
     origin.className = "card-status card-origin";
     origin.hidden = true;
+    const live = document.createElement("div"); // read out as it changes, so with the line that says where it is from
+    live.setAttribute("aria-live", "polite");
+    live.append(body, origin);
     const status = document.createElement("p");
     status.className = "card-status";
     status.hidden = true;
@@ -535,7 +538,7 @@ export function createSidebar() {
         openSettings: () => chat.openSettings(),
       } : null,
     });
-    el.append(summary, body, origin, status, timing, actions, sent, compare, talk.el);
+    el.append(summary, live, status, timing, actions, sent, compare, talk.el);
 
     // Opening the fold asks the app for the answer, unless the app opened it itself.
     let quiet = false;
@@ -547,6 +550,7 @@ export function createSidebar() {
     let latest = null;
     let frame = 0;
     const setOrigin = (text) => {
+      if (text === origin.textContent) return; // or it is read out again
       origin.textContent = text;
       origin.hidden = !text;
     };
@@ -561,6 +565,7 @@ export function createSidebar() {
         el.open = true;
       },
       close() { el.open = false; },
+      focus() { summary.focus({ preventScroll: true }); },
       setLabel(text) { label.textContent = text; },
       setState(state) {
         el.className = "kind kind-" + state;
@@ -593,6 +598,7 @@ export function createSidebar() {
           else { renderReply(body, latest); addCopyButtons(body); }
         });
       },
+      setOrigin, // that line alone, for an answer already shown
       // A plain-English message in place of an answer, with technical text tucked away. calm: nothing went wrong.
       setMessage(message, detail = "", { calm = false } = {}) {
         latest = null;

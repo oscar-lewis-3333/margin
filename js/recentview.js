@@ -46,7 +46,8 @@ export function createRecentView({ onOpen, openDoc, onRows }) {
     const b = el("button", className, text);
     b.type = "button";
     b.dataset.key = key;
-    b.addEventListener("click", run);
+    // The second half of a double-click falls on whatever has taken the button's place: it is not a press on that.
+    b.addEventListener("click", (e) => { if (e.detail < 2) run(); });
     return b;
   };
 
@@ -99,7 +100,9 @@ export function createRecentView({ onOpen, openDoc, onRows }) {
       $("recentMore").textContent = `Show ${rows.length - SHOWN} more`;
     }
     const others = rows.filter((r) => r.id !== doc);
+    const held = menu.contains(document.activeElement);
     menu.hidden = !doc || !others.length;
+    if (held && menu.hidden) $("openBtn").focus(); // its last row has gone
     if (doc) draw($("recentMenuList"), others, focus);
   }
 
@@ -139,6 +142,8 @@ export function createRecentView({ onOpen, openDoc, onRows }) {
   closingMenu(menu, { stays, onClose: () => { gone.clear(); refresh(); } });
   menu.addEventListener("toggle", () => { if (menu.open) count(); });
   recent.watch(() => refresh());
+  // Another tab may have added or deleted notes meanwhile.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) count(); });
   recent.tidy().catch(() => { /* tried again at the next visit */ });
   refresh();
   count();

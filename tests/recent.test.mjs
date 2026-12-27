@@ -205,6 +205,16 @@ test("a copy the browser has cleared is noticed, at the start and when it is ask
   assert.equal(recent.list().find((r) => r.id === "b").kept, false);
 });
 
+test("a tab closed just after its copy was written: the next start finds the copy, so × and a full browser can delete it", async () => {
+  await openAndKeep("a");
+  const row = JSON.parse(items.get("margin.recent.a"));
+  items.set("margin.recent.a", JSON.stringify({ ...row, kept: false })); // closed before the row could say so
+  await recent.tidy();
+  assert.equal(recent.list()[0].kept, true);
+  assert.equal(await recent.remove("a").done, true);
+  assert.deepEqual(kept(), []);
+});
+
 test("the sample is listed, without a copy of its own", async () => {
   open("s", { sample: true });
   assert.equal(await recent.keep("s", file()), false);
