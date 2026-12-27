@@ -36,7 +36,9 @@ export function pageInnerBox(pageEl) {
 
 // onPageDrawn(pageNumber): a page has just been drawn (PDF.js empties a page's
 // element when it redraws it, so anything added to it must be added again).
-export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
+// onPlace({ page, place }): the reader has moved. page: the one filling most of the screen; place: where to
+// go back to, as PDF.js has it (the first page in sight, how far down it, and the zoom).
+export function createViewer(container, { onScale, onPage, onPageDrawn, onPlace } = {}) {
   const eventBus = new EventBus();
   // A web link in the PDF opens in a new tab: in this one it would replace the
   // app and the open document. Links to pages inside the PDF still jump there.
@@ -47,8 +49,31 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
   let doc = null;
   let task = null;
 
-  eventBus.on("pagesinit", () => {
-    pdfViewer.currentScaleValue = "page-width";
+  let start = null;    // where the open document was left, or null
+  let settled = false; // its first positioning is over, or the reader has moved: what is seen now is their place
+  function goToStart() {
+    const { pageNumber, left, top, scale } = start || {};
+    const known = Number.isInteger(pageNumber) && pageNumber >= 1 && pageNumber <= pdfViewer.pagesCount && Number.isFinite(left) && Number.isFinite(top);
+    if (known && scale >= MIN_SCALE * 100 && scale <= MAX_SCALE * 100) pdfViewer.currentScale = scale / 100;
+    else pdfViewer.currentScaleValue = "page-width";
+    if (known) pdfViewer.scrollPageIntoView({ pageNumber, destArray: [null, { name: "XYZ" }, left, top, null], allowNegativeOffset: true });
+  }
+  eventBus.on("pagesinit", goToStart);
+  // PDF.js first takes every page to be the size of page 1. Once it knows better, the pages have shifted.
+  eventBus.on("pagesloaded", () => {
+    if (start && !settled && !pdfViewer.hasEqualPageSizes) goToStart();
+    settled = true;
+  });
+  // Anywhere on the page: a press on a note or in the toolbar moves the PDF too.
+  for (const type of ["pointerdown", "wheel", "keydown", "touchmove"]) {
+    document.addEventListener(type, () => { if (doc) settled = true; }, { capture: true, passive: true });
+  }
+  // Being put back where they were is not a move: saved each time, its rounding would creep down the page.
+  const atStart = (at) => start && at.pageNumber === start.pageNumber && at.scale === start.scale && Math.abs(at.top - start.top) < 3;
+  eventBus.on("updateviewarea", ({ location: at }) => {
+    if (!settled || !at || atStart(at)) return;
+    start = null;
+    onPlace?.({ page: pdfViewer.currentPageNumber, place: { pageNumber: at.pageNumber, left: at.left, top: at.top, scale: at.scale } });
   });
   eventBus.on("scalechanging", (e) => onScale?.(e.scale));
   eventBus.on("pagechanging", (e) => onPage?.(e.pageNumber, pdfViewer.pagesCount));
@@ -101,9 +126,10 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
   container.parentElement.addEventListener("wheel", onWheel, { passive: false });
 
   // data: ArrayBuffer of the PDF file. Throws an Error with a plain-English message.
-  // ready(): asked once it has loaded, just before it is shown; false (another file has been chosen
-  // since) leaves everything as it is. Resolves with whether it was shown.
-  async function open(data, ready = async () => true) {
+  // ready(): asked once it has loaded, just before it is shown. Resolves with false (another file has been
+  // chosen since), which leaves everything as it is, or with the place to start at (null: the first page).
+  // open() resolves with whether it was shown.
+  async function open(data, ready = async () => null) {
     const newTask = pdfjsLib.getDocument({
       data,
       cMapUrl: PDFJS_BASE + "cmaps/",
@@ -122,10 +148,13 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
     } catch (err) {
       throw new Error(openErrorMessage(err));
     }
-    if (!(await ready())) { newTask.destroy(); return false; }
+    const from = await ready();
+    if (from === false) { newTask.destroy(); return false; }
     const oldTask = task;
     task = newTask;
     doc = newDoc;
+    start = from;
+    settled = false;
     pdfViewer.setDocument(doc);
     linkService.setDocument(doc, null);
     onPage?.(1, doc.numPages);

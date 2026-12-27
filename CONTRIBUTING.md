@@ -89,6 +89,8 @@ opening a pull request, please:
 | `js/math.js` | Finding and typesetting maths in answers |
 | `js/sidebar.js`, `js/chatview.js`, `js/welcome.js`, `js/settings.js` | The side panel, the chat under an explanation, the start screen, Settings |
 | `js/store.js`, `js/notes.js` | Saved notes and answers (in the browser), markers, export |
+| `js/recent.js`, `js/recentview.js` | Recent PDFs: the list, each one's place and copy; the rows that show them |
+| `js/menu.js` | What the menus behind an arrow share: how they close |
 | `js/providers/` | One file per provider, plus shared helpers |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installing the app and opening it offline |
 | `sample/` | The sample PDF, written for the project |
@@ -100,8 +102,9 @@ opening a pull request, please:
 The name people see is set in one place: the `window.APP_NAME = "..."` line
 near the top of `index.html`. Change it there and run `node tools/stamp.mjs`,
 which copies it into the page title and `manifest.webmanifest`. Names used
-inside the browser's storage (`margin.key.gemini`, the `margin` database) are
-internal labels; changing them would lose people's saved keys and notes.
+inside the browser's storage (`margin.key.gemini`, the `margin` database, the
+`margin-pdfs` cache) are internal labels; changing them would lose people's
+saved keys, notes and recent PDFs.
 
 ## Adding a provider
 

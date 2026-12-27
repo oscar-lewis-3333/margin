@@ -51,6 +51,9 @@ _(A short screen recording will go here.)_
   it and kept afterwards. Delete a note with the × in its corner, or click it
   and press Ctrl+X (⌘X on a Mac). Deleted something by mistake? Press Undo,
   or Ctrl+Z (⌘Z on a Mac).
+- **Pick up where you left off.** The start screen lists the PDFs you opened
+  lately. One click reopens one at the same page, with its notes. With a PDF
+  open, the small arrow beside Open PDF lists the others.
 - **Find your page.** Rest the pointer at the left edge of the PDF (or press
   the small tab there) for thumbnails of every page, and click one to go to it.
 - **Whole documents, handwritten too.** Draw a box across as many pages as
@@ -116,6 +119,11 @@ Every provider is called directly from your browser.
 - **Your keys** are stored in your browser only, and each is sent only to the
   provider it belongs to. Anyone who uses that browser on that computer could
   read them.
+- **Recent PDFs:** your browser keeps copies of up to 10 PDFs you opened
+  recently, with their names and your page, so that you can go back to them.
+  They are never sent anywhere. The names show as soon as Margin opens, and
+  anyone using that browser could open the copies. Remove one with its ×, or
+  turn this off in Settings, under More settings › While reading.
 - **Saved notes** are kept in your browser only and never sent anywhere.
   Clearing the browser's data deletes them, and some browsers (Safari among
   them) may delete them after some weeks without a visit. Use **More › Export

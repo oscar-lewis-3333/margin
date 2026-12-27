@@ -16,6 +16,10 @@ const DB_VERSION = 1;
 const MAX_ANSWERS = 400; // oldest saved answers are dropped past this
 const DELETED_ALL = "deleted-all"; // never a request's key: those are hex digests
 
+let makeRoom = null;
+// fn(): asked for room when a note does not fit, before it is tried once more.
+export const whenFull = (fn) => { makeRoom = fn; };
+
 let known; // the DELETED_ALL id this tab knows (null: never deleted)
 let onDeleted = () => {};
 const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("margin.deleted-all") : null;
@@ -71,10 +75,19 @@ async function run(storeName, mode, fn) {
 // same transaction, so no other tab's save falls in between.
 // Resolves with what was written, or null if refused.
 async function save(storeName, record, change) {
-  let written = null;
-  let expected = known; // as it was when the save was asked for, not when it runs
+  let expected = known; // as it was when the save was asked for, not when it runs, and the same for both tries
   const d = await db();
   if (expected === undefined) expected = known;
+  try {
+    return await saveOnce(d, storeName, record, change, expected);
+  } catch (err) {
+    if (storeName !== "notes" || !makeRoom || err?.name !== "QuotaExceededError") throw err;
+    await makeRoom();
+    return saveOnce(d, storeName, record, change, expected);
+  }
+}
+async function saveOnce(d, storeName, record, change, expected) {
+  let written = null;
   const refused = await new Promise((resolve, reject) => {
     const tx = d.transaction([...new Set([storeName, "answers"])], "readwrite");
     let stale = false;
@@ -95,7 +108,7 @@ async function save(storeName, record, change) {
       stored.onsuccess = () => put(() => change(stored.result));
     };
     tx.oncomplete = () => resolve(stale);
-    tx.onerror = () => reject(tx.error);
+    tx.onerror = (e) => reject(e.target?.error || tx.error); // the request's: the transaction has none yet
     tx.onabort = () => reject(failure || tx.error || new Error("storage aborted"));
   });
   if (refused) await catchUp(); // this tab had not heard of the deletion
@@ -118,6 +131,12 @@ export function watchDeletions(fn) {
 
 // ---- notes ----
 export const notesFor = (docId) => run("notes", "readonly", (s) => s.index("byDoc").getAll(docId));
+// How many notes a document has, and how many sections of flashcards, which are kept as notes too.
+export async function tallyFor(docId) {
+  const list = await notesFor(docId);
+  const cards = list.filter((note) => note.selection?.section).length;
+  return { notes: list.length - cards, cards };
+}
 export const noteById = (id) => run("notes", "readonly", (s) => s.get(id));
 export async function saveNote(note, change) {
   const written = await save("notes", note, change);

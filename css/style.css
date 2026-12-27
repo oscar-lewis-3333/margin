@@ -276,6 +276,51 @@ main {
 .thumb-number { display: block; width: fit-content; min-width: 26px; margin: 4px auto 0; padding: 0 7px; font-size: 14px; font-weight: 600; text-align: center; }
 .thumb[aria-current] .thumb-number { font-weight: 700; }
 
+/* recent PDFs: on the start screen, and behind the arrow beside Open PDF */
+.recent-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.recent-row { display: flex; align-items: center; gap: 2px; padding-right: 4px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 8px; }
+.recent-open {
+  flex: 1;
+  min-width: 0; /* so that a long name is cut short, not the row widened */
+  padding: 8px 12px;
+  font: inherit;
+  text-align: left;
+  color: var(--ink);
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.recent-open:hover { background: var(--hover); }
+.recent-open:focus-visible { outline-offset: -2px; }
+.recent-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.recent-detail { display: block; font-size: 13.5px; color: var(--muted); }
+.recent-remove { flex: none; color: var(--muted); }
+.recent-remove:hover { color: var(--ink); }
+.recent-gone { padding: 8px 8px 8px 12px; gap: 12px; background: var(--panel-2); border-color: var(--line); }
+.welcome .recent-gone p, .recent-gone p { flex: 1; min-width: 0; margin: 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+#recentMore { margin-top: 8px; }
+#recentMore[hidden], #recent[hidden], .recent-menu[hidden] { display: none; }
+.open-group { position: relative; gap: 0; }
+.open-group:has(> .recent-menu:not([hidden])) > .btn { border-radius: 6px 0 0 6px; }
+.recent-menu > summary { width: 28px; margin-left: -1px; padding: 0; list-style: none; border-radius: 0 6px 6px 0; }
+.recent-menu > summary::-webkit-details-marker { display: none; }
+.recent-menu > summary::after { content: "▾"; }
+.recent-menu > .recent-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(380px, calc(100vw - 16px));
+  max-height: min(480px, 70vh);
+  padding: 8px;
+  overflow-y: auto;
+  white-space: normal;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px var(--shadow);
+}
+
 /* empty state */
 .empty {
   position: absolute;
@@ -844,6 +889,7 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
   .btn.small { min-height: 36px; }
   .sidebar-tools select, dialog select { min-height: 40px; }
   .kind-menu { min-height: 36px; }
+  .recent-menu > summary { width: 36px; }
   input[type="checkbox"] { width: 20px; height: 20px; }
 }
 

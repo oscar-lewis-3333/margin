@@ -3,12 +3,12 @@
 import { PROVIDERS, chooseProvider, chosenProvider, getProvider, isMock } from "./providers/index.js";
 import { friendlyMessage } from "./providers/errors.js";
 import { loadKey, storeKey } from "./settings.js";
+import { SAMPLE } from "./sample.js";
 
-const SAMPLE = "sample/why-averaging-smooths.pdf";
 const $ = (id) => document.getElementById(id);
 
-// openFile(file): open a PDF. openSettings(focus): open the Settings panel.
-export function initWelcome({ openFile, openSettings }) {
+// openFile(file): open a PDF. pickFile(): ask the reader for one. openSettings(focus): open the Settings panel.
+export function initWelcome({ openFile, pickFile, openSettings }) {
   const free = PROVIDERS.find((p) => p.recommended) || PROVIDERS[0]; // the free route: Gemini
   $("setupLink").href = free.keyUrl;
 
@@ -59,23 +59,23 @@ export function initWelcome({ openFile, openSettings }) {
   $("setupKey").addEventListener("keydown", (e) => { if (e.key === "Enter") saveAndTest(); });
   $("setupOwn").addEventListener("click", () => openSettings("provider"));
 
-  $("chooseBtn").addEventListener("click", () => $("fileInput").click());
-  $("openBtn").addEventListener("click", () => $("fileInput").click());
-  $("sampleBtn").addEventListener("click", async () => {
-    const error = $("openError");
-    error.hidden = true;
+  $("chooseBtn").addEventListener("click", () => pickFile());
+  $("openBtn").addEventListener("click", () => pickFile());
+  async function openSample() {
     $("sampleBtn").disabled = true;
-    try {
-      const res = await fetch(SAMPLE);
-      if (!res.ok) throw new Error("missing");
-      openFile(new File([await res.blob()], "Why averaging smooths (sample).pdf", { type: "application/pdf" }));
-    } catch {
-      error.textContent = "The sample couldn't be loaded. Check your connection, or choose a PDF of your own.";
-      error.hidden = false;
-    } finally {
-      $("sampleBtn").disabled = false;
-    }
-  });
+    // Handed over before it is fetched, so that a PDF chosen meanwhile still wins.
+    await openFile({
+      name: SAMPLE.name,
+      type: "application/pdf",
+      arrayBuffer: async () => {
+        const res = await fetch(SAMPLE.url).catch(() => null);
+        if (!res?.ok) throw new Error("The sample couldn't be loaded. Check your connection, or choose a PDF of your own.");
+        return res.arrayBuffer();
+      },
+    });
+    $("sampleBtn").disabled = false;
+  }
+  $("sampleBtn").addEventListener("click", openSample);
 
   // Privacy details, with each provider's own position.
   const list = $("privacyProviders");
@@ -88,5 +88,5 @@ export function initWelcome({ openFile, openSettings }) {
   }
   $("privacyOpen").addEventListener("click", () => $("privacyDialog").showModal());
 
-  return { refresh };
+  return { refresh, openSample };
 }

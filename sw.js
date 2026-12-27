@@ -8,7 +8,7 @@
 //   bundled libraries      kept for good (vendor/<name>-<version>/: the version is in the address)
 //   other files of the app fetched fresh; the kept copy is used only offline
 // Nothing else is touched: requests to explanation providers pass straight through.
-const CACHE = "margin-shell-1";
+const CACHE = "margin-shell-1"; // another, "margin-pdfs", holds the reader's recent PDFs (js/recent.js): never clear it here
 const HOME = new URL("./", self.location.href); // the app's folder
 const LIBRARIES = new URL("vendor/", HOME).href;
 

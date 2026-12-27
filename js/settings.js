@@ -6,6 +6,7 @@ import { friendlyMessage } from "./providers/errors.js";
 import { DEFAULT_READER, MODES, CODE_LANGUAGES, STYLES, STYLE_NOTE_CHARS, SUMMARY_LENGTHS, DEFAULT_SUMMARY_LENGTH, SUMMARY_TYPES, DEFAULT_SUMMARY_TYPE, SUMMARY_OWN_CHARS, ownLimitNote, summaryFit, summaryLengthsFor } from "./prompt.js";
 import { testing } from "./testing.js";
 import { APP_NAME } from "./name.js";
+import { keeping, setKeeping } from "./recent.js";
 
 const AUTO_NAME = "margin.autoExplain";
 const READER_NAME = "margin.readerLevel";
@@ -292,6 +293,8 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {}, onCho
     $("chooseSummaryLength").checked = chooseLengthAfter();
     $("confirmDelete").checked = confirmDelete();
     $("pictureOverPdf").checked = pictureOverPdf();
+    $("keepRecent").checked = keeping();
+    $("keepRecentNote").textContent = "";
     showLanguages();
     $("testTiming").checked = testing.saved.timing();
     $("testPicture").checked = testing.saved.picture();
@@ -375,6 +378,11 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {}, onCho
   }
   showLanguages();
   $("pictureOverPdf").addEventListener("change", (e) => write(PICTURE_OVER_PDF_NAME, e.target.checked ? null : "0"));
+  $("keepRecent").addEventListener("change", async (e) => {
+    $("keepRecentNote").textContent = "";
+    if (await setKeeping(e.target.checked)) return;
+    $("keepRecentNote").textContent = `This browser would not let ${APP_NAME} delete its copies. Clearing this site's data in your browser will remove them.`;
+  });
   $("signInBtn").addEventListener("click", async () => {
     try {
       await chosenProvider().signIn.start();

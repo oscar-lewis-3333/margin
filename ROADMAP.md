@@ -743,6 +743,18 @@ Part 7 (2026-12-16)
      colour in both modes, as in 99. `tests/style.test.mjs` measures the pairs
      and refuses a colour named outside the top of `css/style.css`.
 
+117. **Pick up where you left off** (2026-12-27). Copies of recent PDFs are
+     kept in the browser, on by default (the owner's choice, over keeping only
+     the name and page). Up to 10 are listed, 100 MB a copy, 300 MB in all.
+     Copies are in Cache Storage (`margin-pdfs`), the list and each place in
+     localStorage, one item per PDF: extends 90, whose database would need a
+     new version that an older tab blocks. A place belongs to the file (91),
+     so it is restored however the file is opened. Nothing reopens by itself.
+     Notes come first: a note that does not fit has the copies dropped for it.
+     "Delete all" (97) takes the list and the copies too, whether or not the
+     notes could be deleted, and 98's wording covers them. The open question
+     is Safari: whether a copy kept one day still opens the next.
+
 ## Known gaps and risks
 
 - Anthropic and OpenAI have not been run with a real key; OpenRouter's paid

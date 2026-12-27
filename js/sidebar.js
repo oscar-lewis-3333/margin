@@ -3,6 +3,7 @@ import { renderReply } from "./math.js";
 import { renderCards } from "./flashcards.js";
 import { createOwnNote } from "./ownnote.js";
 import { copyText } from "./compare.js";
+import { closingMenu } from "./menu.js";
 import { createChatView, pointTo } from "./chatview.js";
 
 const WIDTH_KEY = "margin.sidebarWidth";
@@ -133,23 +134,7 @@ export function createSidebar() {
     e.preventDefault();
   });
 
-  // ---- the panel's More menu ----
-  const more = $("panelMore");
-  const closeMore = () => {
-    if (more.contains(document.activeElement)) more.querySelector("summary").focus(); // not left on a hidden button
-    more.open = false;
-  };
-  // Before the button's own action, so that what it opens takes the focus.
-  more.addEventListener("click", (e) => { if (e.target.closest("button")) closeMore(); }, true);
-  document.addEventListener("pointerdown", (e) => { if (more.open && !more.contains(e.target)) more.open = false; }, true);
-  more.addEventListener("focusout", (e) => { if (e.relatedTarget && !more.contains(e.relatedTarget)) more.open = false; });
-  // Wherever the focus is: Safari does not move it to a menu that is clicked.
-  document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !more.open) return;
-    e.preventDefault(); // one thing per press: a waiting highlight stays
-    e.stopPropagation();
-    closeMore();
-  }, true);
+  closingMenu($("panelMore"));
 
   // ---- the three tabs ----
   const TABS = ["notes", "review", "saved"];

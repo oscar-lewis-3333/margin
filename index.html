@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.27-16";
-    window.MARGIN_FINGERPRINT = "7f897966cccda59d";
+    window.MARGIN_VERSION = "2026.12.27-19";
+    window.MARGIN_FINGERPRINT = "4388bd0b94323cb2";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -48,6 +48,7 @@
       "jobs.js",
       "keyboard.js",
       "math.js",
+      "menu.js",
       "name.js",
       "notemodel.js",
       "notes.js",
@@ -66,8 +67,11 @@
       "providers/openrouter.js",
       "providers/sse.js",
       "reading.js",
+      "recent.js",
+      "recentview.js",
       "replyutil.js",
       "review.js",
+      "sample.js",
       "scale.js",
       "sections.js",
       "settings.js",
@@ -128,7 +132,13 @@
 <body class="side-closed">
   <header class="toolbar">
     <span class="brand" data-app-name></span>
-    <button class="btn" id="openBtn" type="button">Open PDF</button>
+    <div class="toolbar-group open-group">
+      <button class="btn" id="openBtn" type="button">Open PDF</button>
+      <details id="recentMenu" class="recent-menu" hidden>
+        <summary class="btn" aria-label="Recent PDFs" title="Recent PDFs"></summary>
+        <ul id="recentMenuList" class="recent-list" aria-label="Recent PDFs"></ul>
+      </details>
+    </div>
     <input id="fileInput" class="visually-hidden" type="file" accept="application/pdf,.pdf" tabindex="-1" aria-hidden="true">
 
     <div class="toolbar-group" id="docControls" hidden>
@@ -183,6 +193,12 @@
           <h1 id="welcomeTitle" data-app-name></h1>
           <p class="lead">Highlight a passage in a PDF and a short explanation appears beside it.</p>
 
+          <section id="recent" aria-labelledby="recentTitle" hidden>
+            <h2 id="recentTitle">Pick up where you left off</h2>
+            <ul id="recentList" class="recent-list"></ul>
+            <button class="btn small" id="recentMore" type="button" hidden></button>
+          </section>
+
           <div id="setup" class="setup" hidden>
             <h2>Get a free key (1 minute)</h2>
             <p class="hint">Explanations come from Google Gemini, which is free to use with your own key.</p>
@@ -206,6 +222,8 @@
           </div>
           <p id="setupDone" class="status ok" hidden></p>
 
+          <p id="openError" class="error" role="alert" hidden></p>
+
           <h2 id="startTitle">Open something to read</h2>
           <div class="row center">
             <button class="btn primary" id="sampleBtn" type="button">Try the sample PDF</button>
@@ -213,12 +231,11 @@
           </div>
           <p class="hint">Or drop a PDF anywhere on this page. Then highlight any passage with the mouse or your finger.
             For an equation or a figure, press <b>Draw a box</b> and drag round it.</p>
-          <p id="openError" class="error" role="alert" hidden></p>
 
           <p class="privacy-short">
             What you highlight, a picture of it, earlier text from the document, and any follow-up questions you ask
             are sent to the provider you choose, and to no one else. Free services may use what you send to improve their models.
-            Your notes stay in this browser.
+            Your notes stay in this browser, and so do copies of recent PDFs unless you turn that off in Settings.
             <button class="linklike" id="privacyOpen" type="button">Privacy details</button>
           </p>
         </div>
@@ -363,6 +380,9 @@
       <p class="hint">Any language: type it in. Formulas, code and LaTeX conversions stay as they are.</p>
 
       <h3 class="settings-section">While reading</h3>
+      <label class="check"><input id="keepRecent" type="checkbox" checked>
+        Keep the PDFs I open, so I can pick up where I left off</label>
+      <p class="hint">Copies stay in this browser only. Turning this off removes them now. Your notes are kept. <span id="keepRecentNote" role="status"></span></p>
       <label class="check"><input id="autoExplain" type="checkbox" checked>
         Explain automatically when I highlight text</label>
       <p class="hint">When off, a highlight waits in the panel until you press Explain. <span id="autoNote"></span></p>
@@ -454,14 +474,20 @@
       <p>Keys are stored in this browser only, and each is sent only to the provider it belongs to. Anyone who
         uses this browser on this computer could read them. Use Remove key in Settings to delete one, and delete the
         key in the provider's account if you think it has been seen.</p>
+      <h3>Recent PDFs</h3>
+      <p>So that you can pick up where you left off, this browser keeps copies of up to 10 PDFs you opened recently,
+        with their names and the page you were on. Very large ones may be listed without a copy. None of it is sent
+        anywhere. The names show as soon as <span data-app-name></span> is opened, and anyone who uses this browser on
+        this computer could open the copies. Press × beside a PDF to remove it, or turn this off in
+        <b>Settings › More settings › While reading</b>.</p>
       <h3>Saved notes</h3>
       <p>Each explanation is saved as a note, with the lines it explains and any chat about it, so that it comes
         back when you open the same PDF again. Notes are kept in this browser only and are never sent anywhere. Answers are also
         kept for a while, so that asking the identical question again costs nothing.</p>
-      <p>Clearing this browser's data (its history, cookies and site data) deletes them. Some browsers, Safari
-        among them, may also delete them on their own if <span data-app-name></span> is not opened for some weeks. Use
+      <p>Clearing this browser's data (its history, cookies and site data) deletes your notes and the copies of recent
+        PDFs, but not your own PDF files. Some browsers, Safari among them, may also delete them on their own if <span data-app-name></span> is not opened for some weeks. Use
         <b>More › Export notes</b> in the side panel to keep a copy (it includes the chats).</p>
-      <p class="row"><button class="btn" id="deleteSaved" type="button">Delete all saved notes and answers</button>
+      <p class="row"><button class="btn" id="deleteSaved" type="button">Delete all recent PDFs, notes and answers</button>
         <span id="deleteSavedStatus" class="hint" role="status"></span></p>
       <h3>Paid keys: set a spending limit</h3>
       <p>If you use a paid key, set a monthly spending limit in that provider's account, so that a mistake or a

@@ -17,6 +17,7 @@ These follow from the fixes or were accepted with them.
 - Notes whose key was changed by "Try again", before the fix for 24, are still not recognised as duplicates.
 - A tab still running an older version can overwrite newer changes until it is reloaded.
 - When two tabs give different answers for one explanation, only one is kept: the one with a chat, otherwise the last saved.
+- "Delete all" pressed in a tab still running a version from before 2026-12-27 leaves the list of recent PDFs and their copies. Reload that tab first, or press it again in a new one.
 - A chat cleared in one tab comes back if another tab added to it meanwhile.
 - A note deleted in one tab comes back if another tab was still working on it.
 - Deleting a note in one tab discards an unsent question typed on it in another.

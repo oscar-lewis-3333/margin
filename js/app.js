@@ -26,7 +26,10 @@ import { askStrong } from "./strong.js";
 import { createHints } from "./hints.js";
 import { createPersistence } from "./persistence.js";
 import { same, earned, createMarkers, notesToMarkdown, download } from "./notes.js";
-import { notesFor, deleteNote, countNotes, savedAnswer, saveAnswer, deleteEverything, watchDeletions, fileDigest, textDigest } from "./store.js";
+import { notesFor, tallyFor, deleteNote, countNotes, savedAnswer, saveAnswer, deleteEverything, watchDeletions, whenFull, fileDigest, textDigest } from "./store.js";
+import * as recent from "./recent.js";
+import { createRecentView, titleOf, askAgainWords } from "./recentview.js";
+import { isSample } from "./sample.js";
 import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
 import {
   initSettings, loadKey, modelChoice, deepChoice, isAutoExplain, readerLevel, currentMode, setMode,
@@ -97,7 +100,23 @@ const viewer = createViewer(container, {
     thumbs.setCurrent(n);
   },
   onPageDrawn: (n) => markers.placeOn(n),
+  onPlace: (at) => {
+    here = at;
+    clearTimeout(placeTimer);
+    placeTimer = setTimeout(keepPlace, 1000);
+  },
 });
+
+// Where the reader is in the open PDF, to come back to (recent.js). Kept once they stop, and when the page may be going.
+let here = null; // not kept yet
+let placeTimer = 0;
+function keepPlace() {
+  clearTimeout(placeTimer);
+  if (here) recent.moved(doc.id, here);
+  here = null;
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) keepPlace(); });
+window.addEventListener("pagehide", keepPlace);
 
 // ---- saved notes ---------------------------------------------------------
 // Every finished explanation is saved as a note in this browser (store.js),
@@ -580,7 +599,7 @@ watchDeletions(() => {
   if (doc.id) restoreNotes(); // anything saved since the deletion
 });
 
-// Privacy > "Delete all saved notes and answers": two clicks, the second confirms.
+// Privacy > "Delete all recent PDFs, notes and answers": two clicks, the second confirms.
 let deleteArmed = null;
 const deleteBtn = $("deleteSaved");
 const deleteLabel = deleteBtn.textContent;
@@ -588,21 +607,24 @@ const disarm = () => { clearTimeout(deleteArmed); deleteArmed = null; deleteBtn.
 deleteBtn.addEventListener("click", async () => {
   if (!deleteArmed) {
     const n = await countNotes().catch(() => 0);
-    deleteBtn.textContent = `Click again to delete ${n} note${n === 1 ? "" : "s"} and all saved answers`;
+    const pdfs = recent.list().length;
+    const list = pdfs ? `the list of ${pdfs} recent PDF${pdfs === 1 ? "" : "s"} with ${pdfs === 1 ? "its copy" : "their copies"}, ` : "";
+    deleteBtn.textContent = `Click again to delete ${list}${n} note${n === 1 ? "" : "s"} and all saved answers`;
     $("deleteSavedStatus").textContent = "";
     deleteArmed = setTimeout(disarm, 8000);
     return;
   }
   disarm();
   forget(); // before waiting, so nothing queued is sent meanwhile
-  try {
-    await deleteEverything();
-  } catch {
-    $("deleteSavedStatus").textContent = `This browser would not let ${APP_NAME} delete them.`;
-    if (doc.id) restoreNotes(); // they are still saved
-    return;
-  }
-  $("deleteSavedStatus").textContent = `Deleted. Nothing saved by ${APP_NAME} remains in this browser except your settings and keys.`;
+  // Kept in two places, so one may refuse without the other.
+  const [copiesGone, notesGone] = await Promise.all([recent.clear(), deleteEverything().then(() => true, () => false)]);
+  if (!notesGone && doc.id) restoreNotes(); // they are still saved
+  const own = "Your own PDF files are untouched.";
+  $("deleteSavedStatus").textContent = copiesGone && notesGone
+    ? `Deleted. Nothing saved by ${APP_NAME} remains in this browser except your settings and keys. ${own}`
+    : notesGone ? `Your notes and answers are deleted, but this browser would not let ${APP_NAME} delete its copies of recent PDFs. Clearing this site's data in your browser will remove them.`
+    : copiesGone ? `The list of recent PDFs and their copies are deleted, but this browser would not let ${APP_NAME} delete your notes and answers. ${own}`
+    : `This browser would not let ${APP_NAME} delete them.`;
 });
 $("privacyDialog").addEventListener("close", () => { disarm(); $("deleteSavedStatus").textContent = ""; });
 
@@ -776,7 +798,8 @@ function takeUpWords(saved) {
     } else if (own) startOwnNote(selection, own).card.setOpen(false);
   }
 }
-async function openFile(file) {
+// wanted: the recent PDF this file was asked for, if any.
+async function openFile(file, wanted = null) {
   const errorEl = viewer.hasDocument() ? $("toolbarError") : $("openError");
   $("toolbarError").hidden = true;
   $("openError").hidden = true;
@@ -786,14 +809,18 @@ async function openFile(file) {
     if (!looksLikePdf) throw new Error("That file isn't a PDF. Choose a file ending in .pdf.");
     mine = ++opening;
     const bytes = await file.arrayBuffer();
+    const bytesLong = bytes.byteLength; // PDF.js takes the bytes, and leaves none here
     const id = await fileDigest(bytes).catch(() => null); // before PDF.js takes the bytes
+    let from = null; // where this PDF was left
     const shown = await viewer.open(bytes, async () => {
       if (mine !== opening) return false;
       keepTyped();
+      keepPlace();
       // A box's small picture is drawn from this PDF, so its note is saved before the PDF goes.
       await Promise.race([Promise.all([...typedInto].map((entry) => entry.saving)), new Promise((resolve) => { setTimeout(resolve, KEEP_MS); })]);
       typedInto.clear();
-      return mine === opening;
+      from = recent.placeOf(id);
+      return mine === opening && from;
     });
     if (!shown) return;
     review.flush();
@@ -807,6 +834,7 @@ async function openFile(file) {
     markers.set([]);
     lastKey = null;
     doc = { id, name: file.name };
+    here = null;
     review.reset();
     savedDeck.reset();
     bulk.reset();
@@ -817,12 +845,53 @@ async function openFile(file) {
     $("docControls").hidden = false;
     sidebar.documentOpened();
     document.title = file.name + " – " + APP_NAME;
+    recentView.settle();
+    recent.opened({ id, name: file.name, size: bytesLong, pages: viewer.pageCount(), sample: isSample(id) });
+    recent.keep(id, file); // in the background: it settles with whether there is a copy, and never fails
+    recentView.refresh();
     container.focus();
+    if (wanted && wanted.id !== id) notTheSame(wanted, from);
   } catch (err) {
     if (mine !== null && mine !== opening) return; // another file has been chosen since
     errorEl.textContent = err.message;
     errorEl.hidden = false;
+    errorEl.scrollIntoView({ block: "nearest" }); // the button pressed may be some way from it
   }
+}
+
+// The reader was asked for a recent PDF's file, and chose another. from: where that one was left, if it was open before.
+async function notTheSame(wanted, from) {
+  const mine = doc;
+  const { notes = 0, cards = 0 } = await tallyFor(wanted.id).catch(() => ({}));
+  if (doc !== mine) return;
+  sidebar.open(); // where the message is
+  sidebar.notice(`This is not the same file as before${from ? "" : ", so it starts at page 1"}.` +
+    (notes || cards ? ` Your ${notes ? "notes" : "flashcards"} are still with the earlier file.` : ""));
+}
+
+// ---- recent PDFs (recent.js) ----
+whenFull(recent.dropCopies);
+const recentView = createRecentView({ openDoc: () => (viewer.hasDocument() ? doc.id : null), onOpen: openRecent });
+function openRecent(item) {
+  if (item.sample) { welcome.openSample(); return; }
+  if (!item.kept) { pickFile(item); return; }
+  // Read once its turn is settled in openFile, so the last row pressed is the one that opens.
+  openFile({
+    name: item.name,
+    type: "application/pdf",
+    arrayBuffer: async () => {
+      const copy = await recent.copyOf(item.id);
+      if (copy) return copy.arrayBuffer();
+      throw new Error(`This browser no longer has its copy of “${titleOf(item.name)}”. ${askAgainWords(item)}`);
+    },
+  });
+}
+// Asks the reader for a file. item: the recent PDF it should be, when this browser has no copy.
+let askedFor = null;
+function pickFile(item = null) {
+  askedFor = item;
+  recentView.asking(item);
+  $("fileInput").click();
 }
 
 // ---- flashcards for a whole PDF (bulkcards.js) ----
@@ -959,11 +1028,14 @@ window.marginDebug = { doc: () => docText, docId: () => doc.id, notes: () => [..
 
 $("fileInput").addEventListener("change", (e) => {
   const file = e.target.files[0];
-  if (file) openFile(file);
+  if (file) openFile(file, askedFor);
+  askedFor = null;
+  recentView.asking(null);
   e.target.value = ""; // so choosing the same file again still works
 });
+$("fileInput").addEventListener("cancel", () => { askedFor = null; recentView.asking(null); });
 
-initWelcome({ openFile, openSettings: (focus) => settings.open(focus) });
+const welcome = initWelcome({ openFile, pickFile, openSettings: (focus) => settings.open(focus) });
 
 // A file chosen while the app was still loading is opened now.
 if ($("fileInput").files[0]) openFile($("fileInput").files[0]);
