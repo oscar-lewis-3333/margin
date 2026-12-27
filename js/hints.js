@@ -142,7 +142,7 @@ export function createHints(ctx) {
       tick();
       ticker = setInterval(tick, 1000);
       const { system, user, parts, stable, image, pageImage, images, sent } = await prepare(entry, mode, {
-        deep: true, checking: count, typed, solution: k.solution, signal: ctrl.signal,
+        deep: true, checking: count, typed, solution: k.solution, signal: ctrl.signal, provider, key, option, deepOption: deepModel,
         onProgress: (text) => { progress = text; tick(); },
       });
       if (gone()) return;
@@ -211,7 +211,7 @@ export function createHints(ctx) {
         fellBack ? `${deepModel.model} had not started after ${Math.round(waitMs / 1000)} seconds, so this was marked by ${provider.deepFallbackLabel}.` : "",
         result.cutOff ? "The marking was cut off before it finished. Press Check my working to try again." : "",
       ].filter(Boolean).join(" "), caption, check);
-      if (!result.cutOff) view.clearWorking(typed); // kept to try again
+      if (!result.cutOff) view.clearWorking(typed, pictures); // kept to try again
       if (testing.showTiming()) {
         view.setTiming([
           ...(saved ? [`From saved answers (first asked ${shortDate(saved.savedAt)}); nothing was sent`] : []),
@@ -323,7 +323,7 @@ export function createHints(ctx) {
       tick();
       ticker = setInterval(tick, 1000);
       const { system, user, parts, stable, image, pageImage, images, sent } = await prepare(entry, mode, {
-        deep: true, forking: from.check.reading, solution: k.solution, signal: ctrl.signal,
+        deep: true, forking: from.check.reading, solution: k.solution, signal: ctrl.signal, provider, key, option, deepOption: deepModel,
         onProgress: (text) => { progress = text; tick(); },
       });
       if (gone()) return;

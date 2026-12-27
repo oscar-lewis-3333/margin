@@ -552,3 +552,38 @@ test("82: with no words to count, each length of a layout is asked for different
   const rule = (summaryLength) => buildRequest({ mode: "summary", lines: "", boxed: true, hasImage: true, summaryType: "points", summaryLength }).system.match(/- Length: (.*)\n/)[1];
   assert.equal(new Set(["short", "medium", "detailed"].map(rule)).size, 3);
 });
+
+// ---- counting words in languages written without spaces ----
+import { countWords } from "../js/prompt.js";
+const summarySystem = (lines, summaryLength, extra = {}) => buildRequest({ mode: "summary", reader: "", lines, summaryLength, ...extra }).system;
+const chinese = "设函数在闭区间上连续，则它在该区间上有界并且取得最大值和最小值。";
+const lengthRuleOf = (system) => system.match(/- Length: (.*)/)[1];
+
+test("countWords: text with spaces is counted by its spaces, exactly as before", () => {
+  const spaced = ["", "  ", "one", "Let $x_{n}$ be real, i.e. x ∈ ℝ — not 𝑥.", "Привет, мир", "한국어 문장 입니다", "كتاب جديد", "a\u00a0b\nc\td", "naïve café 12.5%"];
+  for (const text of spaced) assert.equal(countWords(text), text.split(/\s+/).filter(Boolean).length, text);
+  assert.equal(countWords(null), 0);
+});
+
+test("countWords: Chinese, Japanese and Thai are counted in words, with or without the browser's own splitter", () => {
+  const texts = { [chinese]: [14, 24], "平均化は関数を滑らかにする。": [5, 10], "ฟังก์ชันต่อเนื่องมีค่าสูงสุด": [4, 9], "函数 f(x) 在 [a,b] 上连续": [5, 8] };
+  const real = Intl.Segmenter;
+  try {
+    for (const splitter of [real, undefined]) {
+      Intl.Segmenter = splitter;
+      for (const [text, [lo, hi]] of Object.entries(texts)) {
+        const n = countWords(text);
+        assert.ok(n >= lo && n <= hi, `${n} words in ${text}, ${splitter ? "splitter" : "fallback"}`);
+      }
+    }
+  } finally { Intl.Segmenter = real; }
+});
+
+test("a long Chinese text is asked for as long a summary as an English one of its size", () => {
+  const long = chinese.repeat(30); // about 550 words
+  assert.match(lengthRuleOf(summarySystem(long, "medium")), /about [67]0 words/);
+  assert.match(lengthRuleOf(summarySystem(long, "detailed")), /about 1[2-5]0 words/);
+  assert.match(lengthRuleOf(summarySystem(long, "short")), /^Two or three sentences/);
+  assert.match(lengthRuleOf(summarySystem(chinese, "short")), /^One sentence/);
+  assert.equal(summaryStep("paragraph", "medium", 1, { lines: long, pages: 1 }), "detailed", "Longer is offered");
+});

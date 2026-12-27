@@ -123,3 +123,56 @@ test("83: an introduction straight above its bullets is split from them", () => 
   assert.deepEqual(splitList("Intro\n- only one"), ["Intro\n- only one"]);
   assert.deepEqual(splitList("$$a\n- b\n- c"), ["$$a\n- b\n- c"], "inside displayed maths");
 });
+
+test("splitCode: code fenced on one line is code, and what follows it is prose", () => {
+  const text = "Run this:\n```pip install numpy```\nThen $x$ is small.\n\nSecond paragraph.";
+  const parts = splitCode(text);
+  assert.deepEqual(parts.map((p) => p.prose ?? [p.code]), ["Run this:\n", ["pip install numpy"], "\nThen $x$ is small.\n\nSecond paragraph."]);
+  assert.equal(parts.map((p) => p.prose ?? p.raw).join(""), text, "joined back, nothing is lost");
+  assert.equal(tidyReply(text), text);
+  assert.deepEqual(splitCode("```ls -l``` lists the files").map((p) => p.prose ?? [p.code]), ["", ["ls -l"], " lists the files"]);
+  const two = splitCode("- a\n  ```one```\n- b\n  ```two```\n```python\nx = 1\n```");
+  assert.deepEqual(two.filter((p) => p.code !== undefined).map((p) => [p.lang, p.code]), [["", "one"], ["", "two"], ["python", "x = 1"]]);
+});
+
+test("splitCode: a fence arriving a character at a time never loses text", () => {
+  for (const text of ["Run:\n```pip install numpy```\nThen stop.", "Run:\n```python\nx = 1\n```\nThen stop."]) {
+    for (let n = 0; n <= text.length; n++) {
+      const part = text.slice(0, n);
+      assert.equal(splitCode(part).map((p) => p.prose ?? p.raw).join(""), part);
+    }
+  }
+  assert.deepEqual(splitCode("a\n```python").map((p) => p.prose ?? [p.code, p.lang]), ["a\n", ["", "python"]]);
+});
+
+import katex from "katex";
+// The LaTeX handed to KaTeX for a reply.
+function typeset(text) {
+  const { render } = katex;
+  const given = [];
+  katex.render = (tex) => { given.push(tex); };
+  try { drawn(text); } finally { katex.render = render; }
+  return given;
+}
+test("a \\label is not drawn: KaTeX does not know it and would show it in red", () => {
+  const cases = {
+    "$$\\begin{equation}\\label{eq:a} x^2 = 1 \\end{equation}$$": "\\begin{equation} x^2 = 1 \\end{equation}",
+    "\\begin{align} a &= b \\label {x}\\\\\\label{y_1} c &= d \\end{align}": "\\begin{align} a &= b \\\\ c &= d \\end{align}",
+    "so $x \\label{in line}$ here": "x ",
+  };
+  for (const [text, tex] of Object.entries(cases)) {
+    assert.deepEqual(typeset(text), [tex]);
+    assert.ok(!katex.renderToString(tex, { displayMode: true, throwOnError: true }).includes("katex-error"));
+  }
+  assert.deepEqual(typeset("$a \\\\label{b}$"), ["a \\\\label{b}"], "a line break, then the word");
+});
+test("a \\label stays in the LaTeX source and in what is copied", () => {
+  const source = "\\begin{equation}\\label{eq:a} x = 1 \\end{equation}";
+  const { render } = katex;
+  katex.render = () => {};
+  try {
+    const [block] = drawn("```latex\n" + source + "\n```");
+    assert.deepEqual(block.div[1], { details: [{ summary: ["LaTeX source"] }, { pre: [{ code: [source] }] }] });
+  } finally { katex.render = render; }
+  assert.equal(tidyReply("$x \\label{a}$"), "$x \\label{a}$");
+});

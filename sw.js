@@ -15,52 +15,70 @@ const LIBRARIES = new URL("vendor/", HOME).href;
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
+// Keeping is a bonus: with storage full or broken, the file still reaches the page.
 async function keep(request, response) {
   if (response && (response.ok || response.type === "opaque")) {
-    const cache = await caches.open(CACHE);
-    await cache.put(request, response.clone());
+    try {
+      const cache = await caches.open(CACHE);
+      await cache.put(request, response.clone());
+    } catch { /* not kept this time */ }
   }
   return response;
 }
+const keptCopy = (key) => caches.match(key, { ignoreVary: true }).catch(() => undefined);
 
 // Kept copy first; otherwise fetch and keep.
 async function keptFirst(request) {
-  const kept = await caches.match(request, { ignoreVary: true });
+  const kept = await keptCopy(request);
   return kept || keep(request, await fetch(request));
 }
 
 // Fresh copy first; the kept copy only if the network fails.
-async function freshFirst(request, key = request) {
+async function freshFirst(request) {
   try {
-    const fresh = await fetch(request);
-    return await keep(key, fresh);
+    return await keep(request, await fetch(request));
   } catch (err) {
-    const kept = await caches.match(key, { ignoreVary: true });
+    const kept = await keptCopy(request);
     if (kept) return kept;
     throw err;
   }
 }
 
-// The page: fetched fresh, and when a new version arrives the files of older
-// versions are dropped.
+// The page: fetched fresh. It is not kept here but by keepVersion, once the files
+// it needs are kept: a page kept without them would not open offline.
 async function page() {
-  const response = await freshFirst(new Request(HOME.href, { cache: "no-cache" }), HOME.href);
-  if (response.ok && !response.bodyUsed) {
-    response.clone().text().then(async (html) => {
-      const version = (html.match(/MARGIN_VERSION = "([^"]+)"/) || [])[1];
-      if (!version) return;
-      // The library folders this page uses ("vendor/pdfjs-dist-6.5.438/" ...).
-      const libraries = [...html.matchAll(/_DIR = "(vendor\/[^"\/]+)"/g)].map((m) => new URL(m[1] + "/", HOME).href);
-      const cache = await caches.open(CACHE);
-      for (const request of await cache.keys()) {
-        const url = new URL(request.url);
-        const oldApp = url.origin === HOME.origin && url.searchParams.has("v") && url.searchParams.get("v") !== version;
-        const oldLibrary = libraries.length && url.href.startsWith(LIBRARIES) && !libraries.some((dir) => url.href.startsWith(dir));
-        if (oldApp || oldLibrary) await cache.delete(request);
-      }
-    }).catch(() => {});
+  try {
+    return await fetch(new Request(HOME.href, { cache: "no-cache" }));
+  } catch (err) {
+    const kept = await keptCopy(HOME.href);
+    if (kept) return kept;
+    throw err;
   }
-  return response;
+}
+
+// Keeps the page that loaded these files, and only then drops the files of
+// older versions. Until every file is kept (connection lost, storage full), the
+// older page and its files stay as they are, so offline there is always one
+// whole version.
+async function keepVersion(cache, urls) {
+  await keepAll(cache, urls);
+  const home = await fetch(HOME.href, { cache: "no-cache" });
+  if (!home.ok) return;
+  const html = await home.clone().text();
+  const version = (html.match(/MARGIN_VERSION = "([^"]+)"/) || [])[1];
+  const needed = urls.filter((href) => href.startsWith(HOME.href) && (new URL(href).searchParams.has("v") || href.startsWith(LIBRARIES)));
+  // A version published since the page loaded: its files are not these. It is kept at the next visit.
+  if (!needed.some((href) => new URL(href).searchParams.get("v") === version)) return;
+  for (const href of needed) if (!(await cache.match(href, { ignoreVary: true }))) return;
+  await cache.put(HOME.href, home);
+  // The library folders this page uses ("vendor/pdfjs-dist-6.5.438/" ...).
+  const libraries = [...html.matchAll(/_DIR = "(vendor\/[^"\/]+)"/g)].map((m) => new URL(m[1] + "/", HOME).href);
+  for (const request of await cache.keys()) {
+    const url = new URL(request.url);
+    const oldApp = url.origin === HOME.origin && url.searchParams.has("v") && url.searchParams.get("v") !== version;
+    const oldLibrary = libraries.length && url.href.startsWith(LIBRARIES) && !libraries.some((dir) => url.href.startsWith(dir));
+    if (oldApp || oldLibrary) await cache.delete(request);
+  }
 }
 
 // Fetches and keeps each address of the app's own that is not kept yet, a few at a time.
@@ -91,24 +109,18 @@ async function keepAll(cache, urls) {
 }
 
 // The page sends the addresses it loaded before this worker took over, so a
-// first visit is enough to open offline next time. It later sends the data files
+// first visit is enough to open offline next time, and does so at every visit,
+// which is when a new version is kept. It later sends the data files
 // PDF.js reads only for some documents (character maps, fonts), so those open offline too.
 self.addEventListener("message", (event) => {
   const urls = event.data && event.data.keep;
   const data = event.data && event.data.keepData;
   if (Array.isArray(data)) {
-    event.waitUntil((async () => keepAll(await caches.open(CACHE), data))());
+    event.waitUntil((async () => keepAll(await caches.open(CACHE), data))().catch(() => { /* not kept this time */ }));
     return;
   }
   if (!Array.isArray(urls)) return;
-  event.waitUntil((async () => {
-    const cache = await caches.open(CACHE);
-    try {
-      const home = await fetch(HOME.href, { cache: "no-cache" });
-      if (home.ok) await cache.put(HOME.href, home);
-    } catch { /* not kept this time */ }
-    await keepAll(cache, urls);
-  })());
+  event.waitUntil((async () => keepVersion(await caches.open(CACHE), urls))().catch(() => { /* not kept this time */ }));
 });
 
 self.addEventListener("fetch", (event) => {

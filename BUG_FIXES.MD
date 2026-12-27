@@ -1,6 +1,6 @@
 # Known bugs not yet fixed
 
-As of 2026-12-21. Fixed bugs are not listed; new ones are numbered from 84.
+As of 2026-12-27. Fixed bugs are not listed; new ones are numbered from 84.
 
 ## Suspected, needing a real account
 
@@ -29,3 +29,13 @@ These follow from the fixes or were accepted with them.
 - The 30 s limit on the naming request (29) and the fix for 44 have not been tested: practice names arrive at once and are never cut off.
 - The fix for 27 still takes an introduction line that looks exactly like a statement, such as "Theorem 2 (informal). …", as the statement.
 - In the maths typing box, a `\text{…}` or `\operatorname{…}` formula is not typeset until its closing `}` is typed. A possible improvement is to show the strip above the box with the missing `}` added.
+- Words typed in your own notes, or on a flashcard, in the last second before a page is reloaded or closed come back when that PDF is opened again, not before.
+- Opening the fold of an explanation that failed or was stopped asks for it again at once.
+- If the browser's storage stays full, offline use stays on the version kept before.
+- "see [12], Theorem 3.2" and "(Rudin 1976, Theorem 3.2)" are still taken as this document's Theorem 3.2, as is "Theorem 3.2" when the highlight stops before "of [12]".
+- `\ref` and `\eqref` inside maths are shown in red.
+- A flashcards section that always runs out of room is cut off again when it is redone: it is not split smaller.
+- Cards made again are matched with the ones kept only when the question is the same, so a kept card and a new one can overlap.
+- When storage is already full, each run of "Make flashcards" sends one request before it finds out and stops.
+- The fixes of 2026-12-27 have been tested in headless Chrome with practice or simulated replies only: not in Safari, by touch, or with a real provider.
+- In a note saved before 2026-12-27 whose cards ask the same question twice, the second card was never shown. It now appears in Saved, even if the first was removed.

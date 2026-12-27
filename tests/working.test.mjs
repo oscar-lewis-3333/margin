@@ -1,7 +1,7 @@
 import "./setup.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { tidyMaths, cleanWorking, workingText, workingLines, tooLong, workingMarkdown, workingSent, mathSpans, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths, autoStep, headEnd, renderPlan, lineBounds, inMaths, afterMaths, expandSnippet, nextSlot, MAX_WORKING_LINES, MAX_WORKING_CHARS } from "../js/working.js";
+import { tidyMaths, cleanWorking, workingText, workingLines, sentLength, tooLong, workingMarkdown, workingSent, mathSpans, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths, autoStep, headEnd, renderPlan, lineBounds, inMaths, afterMaths, expandSnippet, nextSlot, MAX_WORKING_LINES, MAX_WORKING_CHARS } from "../js/working.js";
 import { asTalk } from "../js/hintstate.js";
 import { buildRequest, readCheck } from "../js/prompt.js";
 import { notesToMarkdown } from "../js/notes.js";
@@ -19,6 +19,14 @@ test("working is limited in lines and in characters, and tooLong says so", () =>
   const long = ["a".repeat(MAX_WORKING_CHARS - 10), "b".repeat(20)];
   assert.deepEqual(cleanWorking(long), [long[0]]);
   assert.equal(tooLong(["a", "b"]), false);
+});
+test("sentLength: what is left after the lines that were sent starts at the first that was not", () => {
+  const left = (lines) => { const text = lines.join("\n"); return text.slice(sentLength(text)); };
+  const many = Array.from({ length: MAX_WORKING_LINES + 2 }, (_, i) => `x_${i}`);
+  assert.equal(left(many), "x_40\nx_41");
+  assert.equal(left(["", many[0], "  ", ...many.slice(1)]), "x_40\nx_41", "empty lines are not counted");
+  assert.equal(left(["a", "b"]), "");
+  assert.equal(left(["a".repeat(MAX_WORKING_CHARS - 10), "b".repeat(20)]), "b".repeat(20));
 });
 test("workingSent says what a check was given, and old notes (pictures only) read as before", () => {
   assert.equal(workingSent({ pictures: 2 }), "2 pictures");

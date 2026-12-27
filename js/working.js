@@ -4,17 +4,26 @@ export const MAX_WORKING_LINES = 40;
 export const MAX_WORKING_CHARS = 6000;
 
 // Lines as typed -> the lines worth sending: trimmed, empty ones dropped, and no more than the limits allow.
-export function cleanWorking(lines) {
+export const cleanWorking = (lines) => takeWorking(lines).out;
+// used: how many of the lines as typed that took.
+function takeWorking(lines) {
   const out = [];
   let chars = 0;
+  let used = 0;
   for (const raw of lines || []) {
     const line = tidyMaths(String(raw ?? "").replace(/\s+/g, " ").trim());
+    if (line && (out.length >= MAX_WORKING_LINES || chars + line.length > MAX_WORKING_CHARS)) break;
+    used++;
     if (!line) continue;
-    if (out.length >= MAX_WORKING_LINES || chars + line.length > MAX_WORKING_CHARS) break;
     out.push(line);
     chars += line.length;
   }
-  return out;
+  return { out, used };
+}
+// How many characters of the typed text are sent, up to the start of the first line that is not.
+export function sentLength(text) {
+  const lines = String(text ?? "").split("\n");
+  return Math.min(text.length, lines.slice(0, takeWorking(lines).used).reduce((n, l) => n + l.length + 1, 0));
 }
 export const workingText = (lines) => cleanWorking(lines).join("\n");
 export const workingLines = (text) => String(text || "").split("\n").filter((l) => l.trim());

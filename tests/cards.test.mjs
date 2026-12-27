@@ -1,7 +1,7 @@
 import "./setup.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCards, cardsMarkdown, studied, studyWith } from "../js/cards.js";
+import { parseCards, finishedCards, remadeCards, cardId, cardsMarkdown, studied, studyWith, marksOf, withMarks } from "../js/cards.js";
 import { mergeNote } from "../js/notes.js";
 import { buildRequest } from "../js/prompt.js";
 
@@ -55,4 +55,71 @@ test("cards: the reader's wording and note are used, and two tabs' changes both 
   const note = (s) => ({ title: "T", answers: { cards: { answer: reply, study: s } } });
   const merged = mergeNote(note({}), note({ old: { hint: "mine" } }), note({ old: { mark: "again" } }));
   assert.deepEqual(merged.answers.cards.study, { old: { hint: "mine", mark: "again" } });
+});
+
+test("cards: a # line in an answer's code or maths is not a topic", () => {
+  const code = parseCards("## Python\nQ: How is it set?\nA: Like this:\n```python\n# a comment\nx = 1\n```\nThen use it.\n\n## Next\nQ: b?\nA: c");
+  assert.deepEqual(code.map((c) => c.topic), ["Python", "Next"]);
+  assert.match(code[0].a, /# a comment\nx = 1\n```\nThen use it\.$/);
+  const bare = parseCards("## T\nQ: a?\nA: The size is\n#S = 5\nin all.\n\n# Next\nQ: b?\nA: c");
+  assert.deepEqual(bare, [{ topic: "T", q: "a?", a: "The size is\n#S = 5\nin all." }, { topic: "Next", q: "b?", a: "c" }]);
+  assert.equal(parseCards("Q: a?\nA:\n```\nnever closed\n\nQ: b?\nA: c").length, 2);
+});
+
+test("cards: one question asked twice is two cards, known apart; the same card twice is one", () => {
+  const cards = parseCards("## A\nQ: same?\nA: one\n\n## B\nQ: same?\nA: two\n\nQ: same?\nA: one");
+  assert.deepEqual(cards.map((c) => c.a), ["one", "two"]);
+  assert.equal(cardId(cards[0]), "same?", "the first keeps the name saved notes know it by");
+  assert.notEqual(cardId(cards[1]), "same?");
+  assert.equal(studied(cards[1], { "same?": { mark: "got" } }).got, false);
+});
+
+const CUT = "## T\nQ: one\nA: first\n\nQ: two\nA: only ha";
+const names = (cards) => cards.map((c) => c.q).join();
+test("cards: the last card of a cut-off reply is left out unless the reader had taken it", () => {
+  const k = { answer: CUT, cutOff: true, fresh: ["one", "two"], out: [], study: {} };
+  assert.equal(names(finishedCards(k)), "one");
+  assert.equal(names(finishedCards({ ...k, cutOff: false })), "one,two");
+  assert.equal(names(finishedCards({ ...k, answer: CUT + "lf.\n\n## Next" })), "one,two", "it broke off in a later topic");
+  assert.equal(names(finishedCards({ ...k, answer: CUT + "lf.\n\nQ: thr" })), "one,two", "or in a later question");
+  assert.equal(names(finishedCards({ ...k, fresh: ["one"] })), "one,two", "saved before");
+  assert.equal(names(finishedCards({ ...k, study: { two: { hint: "h" } } })), "one,two", "has a note");
+  assert.doesNotMatch(cardsMarkdown(CUT, {}, k), /only ha/);
+});
+
+test("cards: made again, those saved, removed or changed stay, and none is there twice", () => {
+  const k = { answer: CUT, cutOff: true, fresh: ["two"], out: [], study: { one: { hint: "mine", mark: "got" } } };
+  const whole = "## T\nQ: one\nA: first again\n\nQ: two\nA: only half.\n\nQ: three\nA: third";
+  const next = remadeCards(k, whole, false);
+  assert.equal(names(parseCards(next.answer)), "one,two,three");
+  assert.equal(parseCards(next.answer)[0].a, "first");
+  assert.deepEqual([next.fresh, next.out, next.study], [["two", "three"], [], k.study]);
+  // nothing touched: the new reply as it is
+  assert.deepEqual(remadeCards({ ...k, fresh: ["one", "two"], study: {} }, whole, false), { answer: whole, fresh: ["one", "two", "three"], out: [], study: {} });
+  // the card that had broken off, saved as it was, gets its whole answer
+  const saved = remadeCards({ ...k, fresh: [] }, whole, false);
+  assert.equal(parseCards(saved.answer).find((c) => c.q === "two").a, "only half.");
+  assert.deepEqual(saved.fresh, ["three"]);
+});
+
+test("cards: made again and cut off again, only the unfinished card is left out", () => {
+  const k = { answer: CUT, cutOff: true, fresh: ["two"], out: [], study: {} };
+  const shown = (reply) => names(finishedCards({ ...remadeCards(k, reply, true), cutOff: true }));
+  assert.equal(shown("Q: two\nA: whole\n\nQ: three\nA: brok"), "one,two");
+  assert.equal(shown("Q: two\nA: whole\n\n## Then"), "one,two");
+  assert.equal(shown("Q: two\nA: whole\n\nQ: one\nA: fir"), "one,two");
+});
+
+test("cards: a reply with none to show never replaces cards there were", () => {
+  const k = { answer: "Q: one\nA: first", fresh: ["one"], out: [], study: {} };
+  assert.match(remadeCards(k, "There is nothing to ask about.", false).problem, /were kept/);
+  assert.match(remadeCards({ answer: "" }, "## T\nQ: one\nA: ha", true).problem, /cut off/);
+  assert.equal(remadeCards({ answer: "" }, "There is nothing to ask about.", false).problem, undefined);
+});
+
+test("cards: Undo of Restart puts back the marks and nothing else", () => {
+  const before = { a: { mark: "got", hint: "old" }, b: { mark: "again" }, c: { q: "worded" } };
+  const since = { a: { hint: "new" }, b: { mark: "got" }, c: { q: "worded" }, d: { hint: "d" } };
+  assert.deepEqual(marksOf(before), { a: "got", b: "again" });
+  assert.deepEqual(withMarks(since, marksOf(before)), { a: { hint: "new", mark: "got" }, b: { mark: "got" }, c: { q: "worded" }, d: { hint: "d" } });
 });

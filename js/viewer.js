@@ -97,7 +97,9 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
   container.parentElement.addEventListener("wheel", onWheel, { passive: false });
 
   // data: ArrayBuffer of the PDF file. Throws an Error with a plain-English message.
-  async function open(data) {
+  // ready(): asked once it has loaded, just before it is shown; false (another file has been chosen
+  // since) leaves everything as it is. Resolves with whether it was shown.
+  async function open(data, ready = async () => true) {
     const newTask = pdfjsLib.getDocument({
       data,
       cMapUrl: PDFJS_BASE + "cmaps/",
@@ -116,6 +118,7 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
     } catch (err) {
       throw new Error(openErrorMessage(err));
     }
+    if (!(await ready())) { newTask.destroy(); return false; }
     const oldTask = task;
     task = newTask;
     doc = newDoc;
@@ -123,7 +126,7 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
     linkService.setDocument(doc, null);
     onPage?.(1, doc.numPages);
     if (oldTask) oldTask.destroy();
-    return doc.numPages;
+    return true;
   }
 
   function openErrorMessage(err) {

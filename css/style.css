@@ -135,6 +135,7 @@ body { display: flex; flex-direction: column; }
   transform: rotate(45deg);
 }
 .tip.above::before { top: auto; bottom: -7px; transform: rotate(225deg); }
+.tip.adrift::before { display: none; } /* what it is about is off the screen */
 .toolbar-group[hidden] { display: none; }
 .brand { font-weight: 650; letter-spacing: 0.01em; margin-right: 6px; }
 .spacer { flex: 1; }

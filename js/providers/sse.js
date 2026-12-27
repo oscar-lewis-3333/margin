@@ -62,10 +62,23 @@ export async function readStream(res, textOf, onText, onDone) {
   return text;
 }
 
+// Text cut in the middle of a character outside the basic plane (maths italic,
+// emoji) ends in half of one. JSON.stringify writes that half as an escape,
+// which strict JSON readers refuse, and the whole request with it.
+function jsonOf(body) {
+  const json = JSON.stringify(body);
+  // Backslashes are read in pairs, so that "\\ud835" typed as text is left alone.
+  return /\\ud[89a-f]/.test(json) ? json.replace(/\\(?:\\|ud[89a-f][0-9a-f]{2})/g, (m) => (m === "\\\\" ? m : "\ufffd")) : json;
+}
+
 // fetch that turns a failed connection into a plain "network" error.
 export async function send(url, { headers, body, signal, method = "POST" }) {
+  // Only the key can hold a character a header cannot (a masked key's "…", a
+  // zero-width space copied with it). fetch would fail as if the connection had.
+  // Said in our own words: the browser's message can quote the key.
+  try { new Headers(headers); } catch { throw new ProviderError("key", "the key has a character that cannot be sent"); }
   try {
-    return await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined, signal });
+    return await fetch(url, { method, headers, body: body ? jsonOf(body) : undefined, signal });
   } catch (err) {
     if (err?.name === "AbortError") throw err;
     throw new ProviderError("network", String(err?.message || err));

@@ -219,7 +219,8 @@ export function createThumbs({ pane, panel, tab, viewer, canHover }) {
     if (e.relatedTarget && !panel.contains(e.relatedTarget)) close();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !isOpen() || document.querySelector("dialog[open]")) return;
+    if (e.key !== "Escape" || e.defaultPrevented || !isOpen() || document.querySelector("dialog[open]")) return;
+    e.preventDefault(); // one thing per press: a waiting highlight stays
     const hadFocus = panel.contains(document.activeElement);
     muted = true;
     close();

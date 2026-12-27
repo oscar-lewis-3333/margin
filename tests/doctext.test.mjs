@@ -193,6 +193,116 @@ test("buildContext: results mentioned in the chat's questions are resolved too",
   assert.equal(CONTEXT_BUDGET_CHARS, 80000);
 });
 
+// ---- which statement a number stands for ----
+const texts = (cited) => cited.map((c) => c.text);
+const at = (d, words) => d.slice(0, d.length()).indexOf(words);
+// cited as buildContext asks for it: with the place the lines were found at
+const citedAt = (d, lines) => d.cited(lines, { from: at(d, lines), to: at(d, lines) + lines.length });
+const chapters = [
+  ["Chapter 1 Groups", "Lemma 2. Every subgroup of a cyclic group is cyclic.", "x = y + z (1)", "Hence Lemma 2 and (1) settle groups."],
+  ["Chapter 2 Rings", "By Lemma 2 below we may assume more.", "Lemma 2. Every field is an integral domain.", "u = v w (1)", "Proof. By Lemma 2 and (1) we are done."],
+  ["Chapter 3 Modules", "We use Lemma 9 and (7) later.", "Lemma 9. Free modules are projective.", "p = q (7)", "Lemma 9. Projective modules are flat."],
+];
+
+test("cited: numbering that starts again in each chapter gives the nearest one before the lines", async () => {
+  const d = await open(chapters);
+  assert.deepEqual(texts(citedAt(d, "Hence Lemma 2 and (1) settle groups.")).map((t) => t.slice(0, 22)), ["Lemma 2. Every subgrou", "Chapter 1 Groups Lemma"]);
+  const second = texts(citedAt(d, "Proof. By Lemma 2 and (1) we are done."));
+  assert.match(second[0], /^Lemma 2\. Every field/);
+  assert.match(second[1], /u = v w \(1\)$/);
+});
+
+test("cited: with none before the lines, the first one after them", async () => {
+  const d = await open(chapters);
+  const found = texts(citedAt(d, "We use Lemma 9 and (7) later."));
+  assert.match(found[0], /Free modules/);
+  assert.match(found[1], /p = q \(7\)$/);
+});
+
+test("cited: a statement inside the lines is the one they mean, not an earlier chapter's", async () => {
+  const d = await open(chapters);
+  const from = at(d, "Chapter 2 Rings");
+  assert.deepEqual(texts(d.cited("Chapter 2 Rings By Lemma 2 below we may assume more. Lemma 2. Every field", { from, to: at(d, "u = v w") })), []);
+});
+
+test("buildContext passes the place of the lines on, also when they cannot be found in the text", async () => {
+  const d = await open(chapters);
+  const lines = "Proof. By Lemma 2 and (1) we are done.";
+  const placed = await buildContext(d, { page: 2, linesText: lines, yTop: 0.8 });
+  assert.match(placed.cited[0].text, /Every field/);
+  const lost = await buildContext(d, { page: 2, linesText: "gibberish that names Lemma 2" });
+  assert.equal(lost.found, "none");
+  assert.match(lost.cited[0].text, /Every field/);
+  const boxed = await buildContext(d, { page: 2, linesText: lines, yTop: 0.8, yBottom: 0.9, boxed: true });
+  assert.match(boxed.cited[0].text, /Every field/);
+});
+
+test("cited: another work's theorem is not this document's", async () => {
+  const d = await open([["Theorem 3.2. Every widget has a unique root.", "Lemma 4. Widgets exist.", "a = b (3.2)"]]);
+  for (const other of [
+    "The claim follows from [12, Theorem 3.2].", "see [KS91, Sec. 5, Theorem 3.2]", "[11, 12, Thm. 3.2 and Lemma 4]", "by [12, (3.2)]", "by [12, Eq. (3.2)]",
+    "By Theorem 3.2 of [12] the operator is bounded.", "Theorem 3.2 in [12]", "Theorem 3.2(ii) from [12]", "Lemma 4 of [12]",
+    "Theorem 3.2 of Smith and Jones [12]", "equation (3.2) of [12]",
+  ]) assert.deepEqual(texts(d.cited(other)), [], other);
+  for (const own of [
+    "By Theorem 3.2 the operator is bounded.", "As in [12], we use Theorem 3.2.", "[see Theorem 3.2]", "on [0, 1), Theorem 3.2 holds",
+    "Theorem 3.2 in [0, 1]", "Theorem 3.2 in the setting of [12]", "[Theorem 3.2]", "(cf. [12, Lemma 1] and Theorem 3.2)",
+  ]) assert.deepEqual(d.cited(own).map((c) => c.label), ["Theorem 3.2"], own);
+  assert.deepEqual(d.cited("By [12, Theorem 3.2] and Theorem 3.2 we are done.").map((c) => c.label), ["Theorem 3.2"], "both in one sentence: ours is still found");
+});
+
+test("cited: the tail of a sentence is not a statement", async () => {
+  const d = await open([
+    ["1 Introduction", "We deduce this from the main compactness result (see", "Theorem 4.1) and a covering argument.", "The rest follows from", "Theorem 4.1. We then apply it twice."],
+    ["4 Compactness", "Theorem 4.1. Every bounded sequence has a weakly convergent subsequence."],
+  ]);
+  assert.match(texts(d.cited("By Theorem 4.1 we are done"))[0], /Every bounded sequence/);
+  assert.deepEqual(d.cited("Theorem 5.1", null), []);
+  const none = await open([["It is known (see", "Theorem 4.1) that this holds."]]);
+  assert.deepEqual(none.cited("By Theorem 4.1 we are done"), [], "with no statement, nothing is invented");
+});
+
+test("cited: a sentence that ends by naming an equation is not the equation", async () => {
+  const prose = ["The proof rests on the energy estimate, which we state as inequality (3.2)", "This follows from x = y and (3.2)", "By Lemma 4 (3.2)", "see (3.1), (3.2)", "the solution then has the bound (3.2)"];
+  for (const line of prose) {
+    const d = await open([["1 Introduction", line, "and prove in Section 3."], ["Integrating by parts gives", "E(t) \u2264 E(0) + Ct (3.2)", "for all t."]]);
+    assert.match(texts(d.cited("Applying (3.2) with t = 1 finishes the proof."))[0] || "", /Ct \(3\.2\)$/, line);
+  }
+  const words = await open([["Suppose that", "f is continuous (3.2)", "on the whole line."]]);
+  assert.match(texts(words.cited("By (3.2) we are done."))[0], /f is continuous \(3\.2\)$/, "a numbered condition in words is still found when nothing better is");
+});
+
+test("cited: an equation that ends in a number in brackets is still an equation", async () => {
+  for (const line of ["\u222b f(x) dx = F(1) \u2212 F(0) (2.3)", "E(t) \u2264 E(0) (2.3)", "\u0393(5) = 4\u0393(4) (2.3)"]) {
+    const d = await open([["Integrating gives", line, "for all t."], ["Hence (2.3) shows it."]]);
+    assert.ok(texts(d.cited("Hence by (2.3) we are done."))[0]?.endsWith(line), line);
+  }
+});
+
+test("cited: the number of an exercise at the start of the lines is not an equation", async () => {
+  const d = await open([["a = b (2)"], ["(2) Suppose that G is abelian."]]);
+  assert.deepEqual(d.cited("(2) Suppose that G is abelian."), []);
+  assert.deepEqual(d.cited("(2) shows that G is abelian.").map((c) => c.label), ["Equation (2)"]);
+});
+
+test("headings: the numbered points of a theorem are not section headings", async () => {
+  const d = await open([
+    ["2. Compact spaces", "Theorem 2.1. For a metric space X the following are equivalent:", "1. Every sequence in X has a convergent", "subsequence", "2. Every open cover of X has a finite subcover", "3. X is complete and totally bounded", "Proof. We show each."],
+    ["3. Applications", "By Theorem 2.1, X is compact.", "The method has these steps:", "1. Choose a cover", "2. Shrink every ball", "Then we stop.", "3.1 Further Remarks", "Lemma 3.2. Balls are open.", "4. Conclusion of Part One"],
+  ]);
+  assert.deepEqual(d.headings().map((h) => h.title), ["2. Compact spaces", "3. Applications", "3.1 Further Remarks", "4. Conclusion of Part One"]);
+  const [cited] = d.cited("By Theorem 2.1, X is compact.");
+  assert.match(cited.text, /convergent subsequence 2\. Every open cover .* 3\. X is complete and totally bounded$/);
+});
+
+test("headings: real numbered sections still count, whatever stands before them", async () => {
+  const d = await open([
+    ["1 Introduction", "Theorem 1.1. Averaging smooths f.", "2 Preliminaries", "Lemma 2.1. Balls are open.", "3. Main Result", "Text.", "Chapter 2 Rings", "1. Introduction", "Text.", "2. Preliminaries"],
+    ["Theorem 7. We have the following:", { text: "1. Introduction", h: 14 }, "text", "text", "text", "text"],
+  ]);
+  assert.deepEqual(d.headings().map((h) => h.title), ["1 Introduction", "2 Preliminaries", "3. Main Result", "Chapter 2 Rings", "1. Introduction", "2. Preliminaries", "1. Introduction"]);
+});
+
 // ---- reading.js ----
 test("batchesOf: splits by characters and by pictures, and never splits a word", () => {
   const items = [1, 2, 3, 4, 5].map((page) => ({ page, text: "w".repeat(40), picture: true }));

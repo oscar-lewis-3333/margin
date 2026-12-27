@@ -309,6 +309,17 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {}, onCho
   // A box measures as nothing while the fold is closed.
   $("moreSettings").addEventListener("toggle", () => { if ($("moreSettings").open && !ownBox.hidden) fit(ownBox); });
 
+  // Another tab changed a setting. What is asked goes by what is stored, so the pickers must show it.
+  window.addEventListener("storage", (e) => {
+    const chosen = [MODE_NAME, SUMMARY_LENGTH_NAME, SUMMARY_TYPE_NAME, SUMMARY_OWN_NAME, CODE_LANGUAGE_NAME, ANSWER_LANGUAGE_NAME, CHOOSE_NAME, CHOOSE_LENGTH_NAME];
+    if (e.key !== null && !chosen.includes(e.key)) return;
+    showType();
+    showLength();
+    showLanguages();
+    onLanguage();
+    onChoices();
+  });
+
   $("settingsBtn").addEventListener("click", () => open());
   providerSelect.addEventListener("change", () => {
     keyTest?.abort();

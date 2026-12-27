@@ -1,12 +1,13 @@
 // Wires the page together: opening a PDF, the toolbar, and highlight -> explanation card.
 import { createViewer, pageInnerBox } from "./viewer.js";
 import { createSidebar, mac, openOnKeys } from "./sidebar.js";
+import { saveTyped } from "./ownnote.js";
 import { createBoxSelect } from "./boxselect.js";
 import { createThumbs } from "./thumbs.js";
 import { readPages, waitingForLimit, labelled, CannotRead } from "./reading.js";
 import { createDocText } from "./doctext.js";
 import { buildContext } from "./context.js";
-import { buildRequest, styleUsed, SUMMARY_LENGTHS, DEFAULT_SUMMARY_LENGTH, SUMMARY_TYPES, DEFAULT_SUMMARY_TYPE, summaryFit, summaryStep, summaryLengthsFor, SUMMARY_OWN_CHARS, ownLimitNote, tidyOwn, stripRung, asksForHint, asksForSolution, hintBody, HINT_RUNGS, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel } from "./prompt.js";
+import { buildRequest, styleUsed, SUMMARY_LENGTHS, DEFAULT_SUMMARY_LENGTH, SUMMARY_TYPES, DEFAULT_SUMMARY_TYPE, summaryFit, summaryStep, summaryLengthsFor, SUMMARY_OWN_CHARS, ownLimitNote, tidyOwn, stripRung, asksForHint, asksForSolution, hintBody, HINT_RUNGS, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel, countWords } from "./prompt.js";
 import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
 import { runCompare, copyText } from "./compare.js";
@@ -16,7 +17,7 @@ import { APP_NAME } from "./name.js";
 import { initWelcome } from "./welcome.js";
 import { jobs, takeTurn, stopJob, dropJobs } from "./jobs.js";
 import { migrate, orderOf, kindFrom, contentOf, kindOf, sameSummary } from "./notemodel.js";
-import { parseCards, studied, studyWith } from "./cards.js";
+import { parseCards, finishedCards, remadeCards, cardId, studied, studyWith, marksOf, withMarks } from "./cards.js";
 import { createReview } from "./review.js";
 import { createBulkCards } from "./bulkcards.js";
 import { shortDate, seconds, picturesSent, keepPartial, statusOf, hasBareMaths, CHAT_CUT_OFF } from "./replyutil.js";
@@ -46,6 +47,7 @@ const SUMMARY_CONTEXT_CHARS = 3000; // a summary needs earlier text only for who
 const NAME_FROM_CHARS = 3000; // a box can hold a whole document; a name needs only its start
 const SPARSE_PAGE_CHARS = 400; // a page with less selectable text than this is treated as a scan or handwriting
 const STOP_AFTER_MS = 10000;   // an ordinary answer takes about 6 s: past this it may be stuck, so Stop is offered
+const KEEP_MS = 2000; // the longest a PDF waits to open while words typed on the one before it are saved
 const NAME_TIMEOUT_MS = 30000; // a note's name is asked unseen, and must not hold up the requests behind it
 
 const settings = initSettings({ onLanguage: () => refreshLabels(), onTiming: () => refreshActions(), onChoices: () => showTools() });
@@ -104,6 +106,7 @@ const viewer = createViewer(container, {
 
 let doc = { id: null, name: "" }; // the open document
 const entries = new Map();          // note id -> the card's entry
+const typedInto = new Set();        // entries given the reader's own words since this PDF opened
 let era = 0;                        // counts "Delete all": what began in an earlier era saves and sends nothing
 // Its work began before "Delete all", or another PDF has been opened since: it shows nothing
 // (and sends nothing). A save already asked for still completes (writeNote).
@@ -131,9 +134,11 @@ function deleteNow(entry) {
 // with the switch in the question or in Settings. Every deletion can be undone.
 const deleteTip = $("deleteTip");
 let deleteTarget = null; // what to run on "Delete"
+let deleteFrom = null; // the button that asked, which has the focus again if nothing is deleted
 function confirmThen(button, question, yesLabel, run) {
   if (!confirmDelete()) { run(); return; }
   deleteTarget = run;
+  deleteFrom = button;
   $("deleteTipName").textContent = question;
   $("deleteTipYes").textContent = yesLabel;
   $("deleteTipAsk").checked = true;
@@ -145,7 +150,13 @@ function hideDeleteTip() {
   deleteTip.hidden = true;
   deleteTarget = null;
 }
-$("deleteTipNo").addEventListener("click", hideDeleteTip);
+function cancelDelete() {
+  hideDeleteTip();
+  // A marker's red button is there only while its marker is pointed at or has the focus.
+  const marker = deleteFrom?.closest?.(".note-mark")?.querySelector("button");
+  (marker || deleteFrom)?.focus({ preventScroll: true });
+}
+$("deleteTipNo").addEventListener("click", cancelDelete);
 // The switch takes effect at once, whichever button is pressed.
 $("deleteTipAsk").addEventListener("change", (e) => setConfirmDelete(e.target.checked));
 $("deleteTipYes").addEventListener("click", () => {
@@ -159,7 +170,11 @@ $("sidebar").addEventListener("scroll", () => { if (!deleteTip.hidden) hideDelet
 document.addEventListener("pointerdown", (e) => {
   if (!deleteTip.hidden && !deleteTip.contains(e.target)) hideDeleteTip();
 }, true);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !deleteTip.hidden) hideDeleteTip(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || deleteTip.hidden) return;
+  e.preventDefault(); // one thing per press: a waiting highlight stays
+  cancelDelete();
+});
 
 // A pop-up (.tip) just below something on screen (above it when there is no
 // room below, as at the foot of a chat), its arrow pointing at it.
@@ -172,7 +187,11 @@ function placeTip(tip, anchor) {
   const above = anchor.top - 10 - height;
   const flip = below + height > window.innerHeight && above >= 8;
   tip.classList.toggle("above", flip);
-  tip.style.top = (flip ? above : below) + "px";
+  // Always on the screen, though what it is about may have been scrolled off it (Ctrl+X on a long note).
+  const wanted = flip ? above : below;
+  const top = Math.max(8, Math.min(window.innerHeight - height - 8, wanted));
+  tip.classList.toggle("adrift", top !== wanted);
+  tip.style.top = top + "px";
   tip.style.left = left + "px";
   tip.style.setProperty("--arrow-x", centre - left + "px");
 }
@@ -199,8 +218,18 @@ function refreshExport() {
 // Whether a note is listed in Notes: what has been made into cards is in Review or Saved instead.
 function placeNote(entry) {
   const k = entry.kinds.cards;
-  const made = !!k?.answer && !k.busy && parseCards(k.answer).some((c) => c.a);
+  const made = !!k?.answer && !k.busy && finishedCards(k).length > 0;
+  // Not from under the reader's hands: once they leave its box.
+  if (made && typingIn(entry.card.el)) {
+    entry.card.el.addEventListener("focusout", () => setTimeout(() => placeNote(entry)), { once: true });
+    return;
+  }
   entry.card.place({ made, deckOnly: !!entry.selection.section });
+}
+// Whether the reader is typing in this part of the page: the panel must not change tab under them.
+function typingIn(part) {
+  const at = document.activeElement;
+  return !!at && part.contains(at) && (at.isContentEditable || at.matches("input, textarea"));
 }
 // To a note's cards, from its marker on the page or from just having made them.
 function showInDeck(entry) {
@@ -210,6 +239,40 @@ function showInDeck(entry) {
     sidebar.open();
     return;
   }
+  // None of them is in a round: the tab where they can be brought back, and how.
+  const got = deckCards(true).cards.some((c) => c.entry === entry);
+  const k = entry.kinds.cards;
+  if (!got && !k?.out?.length) {
+    if (k?.cutOff && !k.busy) sidebar.notice("The reply was cut off before its first card was finished.", { label: "Try again", run: () => remakeCards(entry) });
+    return;
+  }
+  sidebar.showTab(got ? "saved" : "review");
+  sidebar.open();
+  sidebar.notice(got ? "You got every card made from here. Press Restart to go through them again."
+    : "The cards made from here were removed. Press Bring them back to have them again.");
+}
+// Cards just made: shown at once, unless the reader is typing in the panel.
+function cardsArrived(entry) {
+  if (!typingIn($("sidebar"))) { showInDeck(entry); return; }
+  sidebar.notice("Your new cards are in Review.", { label: "Show them", run: () => showInDeck(entry) });
+}
+// Cards whose reply was cut off, asked for again: the ones the reader has saved or changed stay (remadeCards).
+async function remakeCards(entry) {
+  const asked = ask(entry, "cards");
+  refreshExport(); // the deck says it is on its way
+  await asked;
+  refreshExport();
+}
+// What the deck says under a card whose reply was cut off.
+function cutNote(k) {
+  if (!k.cutOff) return null;
+  if (k.busy) return { text: "Making these cards again…", label: "Stop" };
+  return { text: k.failure || "The reply these cards came from was cut off, so some are missing.", label: "Try again" };
+}
+function onCut({ entry }) {
+  const job = [...jobs].find((j) => j.entry === entry && j.mode === "cards");
+  if (job) { stopJob(job); refreshExport(); }
+  else remakeCards(entry);
 }
 
 // The cards of every note, in page order: the saved ones, or the new ones waiting in Review.
@@ -222,14 +285,13 @@ function deckCards(saved) {
     const k = entry.kinds.cards;
     if (!k?.answer || entry.removed) continue;
     let used = 0;
-    for (const written of parseCards(k.answer)) {
-      if (!written.a) continue; // cut off before its answer
+    for (const written of finishedCards(k)) {
       const card = studied(written, k.study); // as the reader has left it
       if (k.out?.includes(card.id)) { if (!saved) removed++; continue; }
       if (!!k.fresh?.includes(card.id) === saved) continue;
       const { firstPage, lastPage, section } = entry.selection;
       const page = section && lastPage > firstPage ? `${firstPage}–${lastPage}` : firstPage;
-      cards.push({ ...card, key: `${entry.note.id}\n${card.id}`, page, entry });
+      cards.push({ ...card, key: `${entry.note.id}\n${card.id}`, page, entry, cut: cutNote(k) });
       used++;
     }
     if (used) notes++;
@@ -264,6 +326,7 @@ const review = createReview({
   read: () => deckCards(false),
   onShow: showCard,
   onEdit: editCard,
+  onCut,
   onMove: (card) => {
     markNew(card.entry, card.id, false);
     undoNotice("Card saved.", "review", card, () => markNew(card.entry, card.id, true));
@@ -271,9 +334,9 @@ const review = createReview({
   onSaveAll: () => {
     const { cards } = deckCards(false);
     const before = [...new Set(cards.map((c) => c.entry))].map((entry) => [entry, freshOf(entry)]);
+    // Only the ones shown: one removed, or left unfinished by a cut-off reply, is not saved with them.
     for (const [entry, fresh] of before) {
-      const out = kindOf(entry, "cards").out || [];
-      setMarks(entry, { fresh: fresh.filter((q) => out.includes(q)) });
+      setMarks(entry, { fresh: fresh.filter((q) => !cards.some((c) => c.entry === entry && c.id === q)) });
     }
     sidebar.notice(`${cards.length} card${cards.length === 1 ? "" : "s"} saved.`, { label: "Undo", run: () => {
       for (const [entry, fresh] of before) if (stillThere(entry)) setMarks(entry, { fresh });
@@ -296,16 +359,19 @@ const savedDeck = createReview({
   read: () => deckCards(true),
   onShow: showCard,
   onEdit: editCard,
+  onCut,
   onMark: (card, mark) => change(card, { mark }),
   onRestart: () => {
-    const before = [...new Set(deckCards(true).cards.map((c) => c.entry))].map((entry) => [entry, kindOf(entry, "cards").study || {}]);
-    for (const [entry, study] of before) {
-      let next = study;
-      for (const id of Object.keys(study)) next = studyWith(next, id, { mark: "" });
+    const studyOf = (entry) => kindOf(entry, "cards").study || {};
+    const before = [...new Set(deckCards(true).cards.map((c) => c.entry))].map((entry) => [entry, marksOf(studyOf(entry))]);
+    for (const [entry, marks] of before) {
+      let next = studyOf(entry);
+      for (const id of Object.keys(marks)) next = studyWith(next, id, { mark: "" });
       setMarks(entry, { study: next });
     }
     sidebar.notice("Got it and Again cleared.", { label: "Undo", run: () => {
-      for (const [entry, study] of before) if (stillThere(entry)) setMarks(entry, { study });
+      // The marks only: a note or wording written since stays.
+      for (const [entry, marks] of before) if (stillThere(entry)) setMarks(entry, { study: withMarks(studyOf(entry), marks) });
       if (deckCards(true).cards.length) sidebar.showTab("saved");
     } });
   },
@@ -473,9 +539,15 @@ async function restoreNotes() {
   try { list = await notesFor(doc.id); } catch { storageProblem(); return 0; }
   if (doc !== mine || began !== era) return 0;
   list.sort((a, b) => b.createdAt - a.createdAt); // newest at the top, as in a session
-  for (const note of list) if (!entries.has(note.id)) restoreCard(note); // another tab's save may have brought it already
+  for (const note of list) {
+    if (entries.has(note.id)) continue; // another tab's save may have brought it already
+    // Its words were taken out while an answer was awaited that never came: there is nothing in it.
+    if (!note.title && !note.own && !Object.keys(migrate(note).answers).length) deleteNote(note.id).catch(() => {});
+    else restoreCard(note);
+  }
   markers.set([...entries.values()].map((e) => markerOf(e.note)));
   refreshExport();
+  takeUpWords(list);
   return list.length;
 }
 
@@ -491,6 +563,7 @@ $("exportNotes").addEventListener("click", () => {
 function forget() {
   era++; // first: taking a card away can make its name box try to save
   clearTimeout(settleTimer);
+  try { localStorage.removeItem(WORDS_NAME); } catch { /* none kept */ }
   dropJobs();
   hideDeleteTip();
   if (pictureDialog.open) pictureDialog.close();
@@ -642,16 +715,89 @@ pictureDialog.addEventListener("click", (e) => { if (e.target === pictureDialog)
 
 // ---- opening a PDF -------------------------------------------------------
 
+let opening = 0; // counts the files chosen: a slow one must not replace one chosen after it
+// Words typed and not saved yet belong to the PDF still open.
+function keepTyped() {
+  sidebar.keepPending();
+  saveTyped();
+}
+// A page that is going may not wait for the note store, so what is not saved yet is also put where it can be
+// written at once, and taken up when the PDF is opened again (takeUpWords).
+const WORDS_NAME = "margin.unsavedWords";
+window.addEventListener("pagehide", () => {
+  keepTyped();
+  review.keep();
+  savedDeck.keep();
+  const at = Date.now();
+  const words = doc.id ? [...new Set([...typedInto, ...entries.values()])].filter((entry) => !entry.removed && !forgotten(entry)).map((entry) => {
+    const own = (entry.base?.own || "") !== (entry.own || "");
+    const cards = studyChanges(entry);
+    return (own || cards) && { docId: doc.id, id: entry.note?.id, selection: entry.selection, at, ...(own && { own: entry.own }), ...(cards && { cards }) };
+  }).filter(Boolean) : [];
+  if (words.length) keepWords([...unsavedWords(), ...words].slice(-20));
+});
+// What was written on a note's flashcards and is not saved yet: { [card id]: its study, or null for none }.
+function studyChanges(entry) {
+  const now = entry.kinds.cards?.study || {};
+  const was = entry.base?.answers.cards?.study || {};
+  const ids = [...new Set([...Object.keys(now), ...Object.keys(was)])].filter((id) => !same(now[id], was[id]));
+  return ids.length ? Object.fromEntries(ids.map((id) => [id, now[id] || null])) : null;
+}
+// Brought back whole by Back or Forward: it saves them itself, and an old copy could bring back a note deleted since.
+window.addEventListener("pageshow", (e) => { if (e.persisted) keepWords(unsavedWords().filter((w) => w.docId !== doc.id)); });
+function keepWords(list) {
+  try { list.length ? localStorage.setItem(WORDS_NAME, JSON.stringify(list)) : localStorage.removeItem(WORDS_NAME); } catch { /* not kept */ }
+}
+function unsavedWords() {
+  try { return JSON.parse(localStorage.getItem(WORDS_NAME)) || []; } catch { return []; }
+}
+// saved: the document's notes, as read from storage.
+function takeUpWords(saved) {
+  const all = unsavedWords();
+  const mine = all.filter((w) => w.docId === doc.id);
+  if (!mine.length) return;
+  keepWords(all.filter((w) => w.docId !== doc.id));
+  for (const { id, selection, own, cards, at } of mine) {
+    if (id && !saved.some((note) => note.id === id)) continue; // deleted since, in another tab
+    // A note not saved yet had no id. Another of the same lines, or of the same page, is that note only if
+    // the words in it are where these began: otherwise it is a different one, and keeps its own.
+    const entry = id ? entries.get(id)
+      : [...entries.values()].find((e) => same(e.selection, selection) && (own || "").startsWith(e.own || ""));
+    if ((entry?.note.updatedAt || 0) > at) continue; // changed since: the note is the newer
+    if (entry && cards && entry.kinds.cards) {
+      const study = { ...entry.kinds.cards.study, ...cards };
+      for (const card of Object.keys(study)) if (!study[card]) delete study[card];
+      setMarks(entry, { study });
+    }
+    if (own === undefined || own === entry?.own) continue;
+    if (entry) {
+      entry.card.setOwn(own);
+      writeOwn(entry, own);
+    } else if (own) startOwnNote(selection, own).card.setOpen(false);
+  }
+}
 async function openFile(file) {
   const errorEl = viewer.hasDocument() ? $("toolbarError") : $("openError");
   $("toolbarError").hidden = true;
   $("openError").hidden = true;
+  let mine = null;
   const looksLikePdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
   try {
     if (!looksLikePdf) throw new Error("That file isn't a PDF. Choose a file ending in .pdf.");
+    mine = ++opening;
     const bytes = await file.arrayBuffer();
     const id = await fileDigest(bytes).catch(() => null); // before PDF.js takes the bytes
-    await viewer.open(bytes);
+    const shown = await viewer.open(bytes, async () => {
+      if (mine !== opening) return false;
+      keepTyped();
+      // A box's small picture is drawn from this PDF, so its note is saved before the PDF goes.
+      await Promise.race([Promise.all([...typedInto].map((entry) => entry.saving)), new Promise((resolve) => { setTimeout(resolve, KEEP_MS); })]);
+      typedInto.clear();
+      return mine === opening;
+    });
+    if (!shown) return;
+    review.flush();
+    savedDeck.flush();
     thumbs.reset();
     dropJobs(); // answers for the old document are not wanted
     sidebar.clearPending();
@@ -673,6 +819,7 @@ async function openFile(file) {
     document.title = file.name + " – " + APP_NAME;
     container.focus();
   } catch (err) {
+    if (mine !== null && mine !== opening) return; // another file has been chosen since
     errorEl.textContent = err.message;
     errorEl.hidden = false;
   }
@@ -682,11 +829,13 @@ async function openFile(file) {
 const SECTION_PAGES = 4;
 const SHORT_SECTION_PAGES = 2; // for a model with short replies
 const WHOLE_PAGE = { x: 0, y: 0, w: 1, h: 1 };
-let sectionEntry = null; // the section being asked, for Stop
+let stopSection = () => {}; // stops the section being asked
 const SILENT_MS = 150000; // a section that hears nothing for this long is given up
 
-// One section, asked like a box drawn over the whole of its pages, into a note of its own.
-async function cardsForSection({ pages, first, last, title }, say) {
+const unsaved = (tab) => "Stopped, as this browser would not save the cards just made, so any more would be lost too. " +
+  `They are in ${tab}, but will be gone once this PDF is closed. The browser may be out of space, or in private browsing.`;
+// A section's note, not yet asked for.
+function sectionNote({ pages, first, last, title }) {
   const parts = pages.map((page) => ({
     page, region: WHOLE_PAGE, text: docText.slice(docText.pageStart(page), docText.pageEnd(page)).replace(/\s+/g, " ").trim(),
   }));
@@ -696,19 +845,30 @@ async function cardsForSection({ pages, first, last, title }, say) {
     ...(parts.length > 1 && { parts }),
   };
   // Several pages are pictured one by one when sent, so there is no picture of them together.
-  const entry = (sectionEntry = { selection, note: null, title, kinds: {}, card: null, image: parts.length > 1 ? Promise.resolve(null) : takePicture(selection) });
+  const entry = { selection, note: null, title, kinds: {}, card: null, image: parts.length > 1 ? Promise.resolve(null) : takePicture(selection) };
   makeCard(entry);
+  return entry;
+}
+// One section, asked like a box drawn over the whole of its pages, into a note of its own.
+// section.entry: the note it already has, whose cards were cut off.
+async function cardsForSection(section, say) {
+  const redo = section.entry;
+  if (redo && (redo.removed || redo.kinds.cards?.busy || !redo.kinds.cards?.cutOff)) return { cards: 0 }; // seen to since
+  const entry = redo || sectionNote(section);
+  const take = redo?.kinds.cards.take || 0;
   let heard = 0;
   let silent = false;
   const stopIt = () => { for (const job of [...jobs]) if (job.entry === entry) stopJob(job); };
   const watch = setInterval(() => {
     if (!heard || Date.now() - heard < SILENT_MS) return;
     silent = true;
-    stopIt();
+    stopSection();
   }, 5000);
   const alive = () => { heard = Date.now(); };
+  // Stopped while other requests are ahead of it, it would be waited for until its turn came.
+  const stopped = new Promise((resolve) => { stopSection = () => { stopIt(); resolve(); }; });
   try {
-    await ask(entry, "cards", false, { bulk: { alive, note: (text) => { alive(); say(text); } } });
+    await Promise.race([stopped, ask(entry, "cards", false, { bulk: { alive, note: (text) => { alive(); say(text); } } })]);
   } catch (err) {
     stopIt();
     kindOf(entry, "cards").failure = friendlyMessage(err);
@@ -717,9 +877,19 @@ async function cardsForSection({ pages, first, last, title }, say) {
   }
   if (forgotten(entry)) return { gone: true };
   const k = entry.kinds.cards;
-  if (k?.answer) return { cards: parseCards(k.answer).filter((c) => c.a).length };
   if (k?.empty) return { cards: 0 };
-  if (!entry.removed) discardNote(entry);
+  if ((k?.take || 0) > take) {
+    await entry.saving;
+    if (forgotten(entry)) return { gone: true };
+    if (!entry.removed && entry.base?.answers.cards?.answer !== k.answer) {
+      if (!redo) entry.card.place({ made: false, deckOnly: false }); // paid for, so shown, although it is not a note that is kept
+      return { unsaved: unsaved(redo ? "Review" : "Notes") };
+    }
+    // Those waiting in Review: made again, a section keeps the ones already saved.
+    return { cards: finishedCards(k).filter((c) => k.fresh.includes(cardId(c)) && !k.out.includes(cardId(c))).length, cut: k.cutOff };
+  }
+  if (redo && k.failure === KEPT) return { cards: 0, cut: true }; // cut off again, and no further on
+  if (!redo && !entry.removed) discardNote(entry);
   const why = silent ? `${getProvider().name} did not reply in time.` : k?.failure;
   return { failed: why || "It did not work." };
 }
@@ -741,13 +911,15 @@ const bulk = createBulkCards({
   covered: () => new Set([...entries.values()]
     .filter((e) => e.selection.section && e.kinds.cards?.answer)
     .flatMap((e) => e.selection.parts?.map((p) => p.page) || [e.selection.firstPage])),
+  cut: () => [...entries.values()].filter((e) => e.selection.section && e.kinds.cards?.cutOff && !e.kinds.cards.busy)
+    .map((e) => ({ pages: e.selection.parts?.map((p) => p.page) || [e.selection.firstPage], first: e.selection.firstPage, last: e.selection.lastPage, entry: e })),
   make: cardsForSection,
-  finished: () => {
-    if (!deckCards(false).cards.length) return;
+  finished: () => { // the run's own line says where they are, to someone who is typing
+    if (!deckCards(false).cards.length || typingIn($("sidebar"))) return;
     sidebar.showTab("review");
     sidebar.open();
   },
-  stop: () => { for (const job of [...jobs]) if (job.entry === sectionEntry) stopJob(job); },
+  stop: () => stopSection(),
 });
 
 // Read the new document's text in the background and index it.
@@ -985,25 +1157,40 @@ let pointerDown = false;
 let downOnPdf = false; // the press began on the PDF, so it may have made or changed a highlight
 let settleTimer = null;
 let lastKey = null; // the selection already handled, so it is not asked twice
+let lastAt = [0, 0]; // and where on its page it starts: the same word can be elsewhere too
+let downAt = null; // where a press on a page began, until it becomes a drag
+let pressedPdf = false; // the PDF was pressed since the panel's offer appeared
+const DRAG_PX = 4;
 
 document.addEventListener("pointerdown", (e) => {
   pointerDown = true;
   downOnPdf = container.contains(e.target);
+  downAt = null;
+  if (downOnPdf && e.target !== container) pressedPdf = true; // not its scroll bar
   // A new drag on the PDF is a new highlight, even of the same lines (for
   // example after changing "Explain as"). Clicks elsewhere are not.
   // Not a right-click (or Control-click on a Mac), which opens the menu for this highlight.
   if (e.button !== 0 || (mac && e.ctrlKey)) return;
-  if (viewerEl.contains(e.target) && !e.target.closest(".note-mark")) lastKey = null;
+  // Nor a click on blank paper, which can leave the highlight as it was.
+  if (viewerEl.contains(e.target) && !e.target.closest(".note-mark")) downAt = [e.clientX, e.clientY];
+}, true);
+document.addEventListener("pointermove", (e) => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < DRAG_PX) return;
+  downAt = null;
+  lastKey = null;
 }, true);
 for (const type of ["pointerup", "pointercancel"]) {
   // A press elsewhere (a button in the panel) leaves a highlight still selected
   // in the PDF alone: it was handled already. A change to it fires selectionchange.
   document.addEventListener(type, () => {
     pointerDown = false;
+    downAt = null;
     if (downOnPdf) scheduleSettle();
     downOnPdf = false;
   }, true);
 }
+// A word chosen by a double-click is a new highlight too, although nothing was dragged.
+viewerEl.addEventListener("dblclick", (e) => { if (e.target.closest(".textLayer span")) lastKey = null; }, true);
 document.addEventListener("selectionchange", scheduleSettle);
 
 function scheduleSettle() {
@@ -1016,13 +1203,21 @@ function onSelectionSettled() {
   if (boxSelect.isActive()) return;
   const selection = readSelection();
   if (!selection) {
-    if (!pendingStays) sidebar.clearPending();
+    // Zooming, resizing, the panel opening, or typing in the offer also empties the selection: only a
+    // press on the PDF means that the reader has let the highlight go.
+    if (pressedPdf) {
+      if (!pendingStays) sidebar.clearPending();
+      if (!justMade?.selection.box) justMade = null;
+    }
     lastKey = null;
     return;
   }
   const key = selection.firstPage + ":" + selection.text;
-  if (key === lastKey) return;
+  const { x = 0, y = 0 } = selection.anchor?.marks?.[0] || {};
+  // Not compared exactly: drawn at another size, the same lines are a hair away from where they were.
+  if (key === lastKey && Math.abs(x - lastAt[0]) < 0.01 && Math.abs(y - lastAt[1]) < 0.005) return;
   lastKey = key;
+  lastAt = [x, y];
   handle(selection);
 }
 
@@ -1032,7 +1227,9 @@ function onSelectionSettled() {
 let pendingStays = false;
 function handle(selection) {
   pendingStays = !!selection.box;
-  const words = selection.text ? selection.text.split(" ").length : 0;
+  pressedPdf = false;
+  justMade = null; // the pickers are for this one now, not the one before (startNote sets it)
+  const words = countWords(selection.text);
   if (chooseModeAfter()) {
     sidebar.open();
     // No choice stands out: the one under the pointer does (see .pending-choices).
@@ -1147,6 +1344,7 @@ function openNote(selection, own = "") {
   if (own) {
     entry.own = own;
     entry.card.setOwn(own);
+    typedInto.add(entry);
     persistNote(entry); // at once: it must not wait for, or be lost with, an answer
   }
   return entry;
@@ -1159,8 +1357,12 @@ function startNote(selection, mode = firstMode(), summary = {}, own = "") {
 
 // The note of the highlight or box just made: until the reader clicks elsewhere in the PDF, the pickers at
 // the top of the panel change its explanation, and not only the next one's.
+// A highlight is let go when its selection is (onSelectionSettled); a box, or either for another note, at a press.
 let justMade = null;
-container.addEventListener("pointerdown", (e) => { if (e.target !== container) justMade = null; }, true); // not its scroll bar
+container.addEventListener("pointerdown", (e) => {
+  if (e.target === container) return; // its scroll bar
+  if (justMade?.selection.box || boxSelect.isActive() || e.target.closest(".note-mark")) justMade = null;
+}, true);
 const changeable = () => (justMade && !justMade.removed && !forgotten(justMade) && justMade.card.isOpen() ? justMade : null);
 // Requests wait for a click on "Explain" when they are not automatic, here as for a new highlight.
 function whenAsked(entry, run) {
@@ -1229,6 +1431,7 @@ function writeOwn(entry, text, leaving = false) {
   }
   if (text === (entry.own || "")) return;
   entry.own = text;
+  typedInto.add(entry);
   persistNote(entry);
 }
 
@@ -1317,6 +1520,7 @@ async function nameNote(entry) {
   if (forgotten(entry) || entry.title || entry.naming || !hasAnswer(entry)) return;
   const provider = getProvider();
   const key = loadKey();
+  const variant = modelChoice().id;
   if (provider.needsKey && !key) return;
   entry.naming = true;
   const answer = Object.values(entry.kinds).find((k) => k.answer).answer;
@@ -1329,7 +1533,7 @@ async function nameNote(entry) {
   try {
     if (ctrl.signal.aborted || entry.title) return;
     timer = setTimeout(() => ctrl.abort(), NAME_TIMEOUT_MS); // quietly, like any failure here
-    const result = await provider.explain({ system, user, key, variant: modelChoice().id, signal: ctrl.signal, onText: () => {} });
+    const result = await provider.explain({ system, user, key, variant, signal: ctrl.signal, onText: () => {} });
     if (result?.cutOff) return; // a name that broke off is not a name
     const title = cleanName(result?.text);
     if (!title || entry.title || ctrl.signal.aborted) return;
@@ -1453,14 +1657,15 @@ const shortReply = (option) => !!option.output && option.output < SHORT_REPLY_TO
 // How much earlier text, and whether a picture goes, depend on the model in use.
 // title: also ask for a name for the note.
 // chat: the questions of a chat about that kind's answer, the new one included.
-async function prepare(entry, mode, { title = false, unhelpful = "", chat = null, deep = false, solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, hintOwn = false, checking = 0, typed = "", forking = "", summaryLength: length = "", summaryType: sumType = "", summaryOwn: ownText = "", signal, onProgress = () => {} } = {}) {
+async function prepare(entry, mode, { title = false, unhelpful = "", chat = null, deep = false, solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, hintOwn = false, checking = 0, typed = "", forking = "", summaryLength: length = "", summaryType: sumType = "", summaryOwn: ownText = "", signal, onProgress = () => {},
+  // The ones the request goes to, fixed when it was asked: Settings may change while it waits its turn.
+  provider = getProvider(), key = loadKey(), option = modelChoice(), deepOption = deepChoice() } = {}) {
   const code = kindLang(mode);
   const language = answerLanguage();
   // A chat goes on in the style its answer was given in, whatever Settings says now.
   const style = chat ? kindOf(entry, mode).styleChoice || { id: "default", note: "" } : teachingStyle();
   const styled = styleUsed(mode, style); // "" when no style applies to this kind
   const { selection } = entry;
-  const option = modelChoice();
   if (!entry.image) entry.image = takePicture(selection); // a restored note takes it only when asked again
   const summarising = wholeLines(mode) && !chat;
   // Several pages: a box, or a highlight being summarised or made into cards, has a picture of each.
@@ -1468,10 +1673,10 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
   // Those never go by a picture of only the first of their pages.
   const firstOnly = wholeLines(mode) && !selection.box && selection.lastPage > selection.firstPage && selection.parts?.length !== 1;
   // The model that answers must see the picture, or the request must not say there is one.
-  const blind = option.image === false || (deep && getProvider().deepImage === false);
+  const blind = option.image === false || (deep && provider.deepImage === false);
   const image = blind || spread || firstOnly ? null : await entry.image;
   const converting = mode === "latex" && !chat; // a transcription needs no surrounding text
-  const read = spread ? await readSpread(entry, { option, deep, oneGo: converting, signal, onProgress }) : { images: [] };
+  const read = spread ? await readSpread(entry, { provider, key, option, deep, oneGo: converting, signal, onProgress }) : { images: [] };
   const budgets = [testing.budget(), option.contextChars, summarising && SUMMARY_CONTEXT_CHARS].filter(Boolean);
   const context = await buildContext(docText, {
     page: selection.firstPage,
@@ -1498,7 +1703,7 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     pageImage = await entry.pageImage;
   }
   // Only some providers cap a reply short, and say so with `output`.
-  const room = ((deep && deepChoice()) || option).output;
+  const room = ((deep && deepOption) || option).output;
   const { system, untitled, user, parts, stable, firstHint } = buildRequest({
     mode,
     ...(shortReply({ output: room }) && { cardRoom: 6 }),
@@ -1556,14 +1761,13 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
 }
 
 // The pages of a long box or summary, ready to send, or notes on them.
-function readSpread(entry, { option, deep, oneGo, signal, onProgress }) {
-  const provider = getProvider();
+function readSpread(entry, { provider, key, option, deep, oneGo, signal, onProgress }) {
   const { selection } = entry;
   const docId = doc.id;
   return readPages({
     parts: selection.parts,
     viewer, provider, option, oneGo, signal, onProgress,
-    apiKey: loadKey(),
+    apiKey: key, // the provider's own: Settings may show another by now
     canSee: option.image !== false && (selection.box || testing.sendPicture()),
     notesOnly: deep && provider.deepImage === false,
     pagesPerRequest: testing.pagesPerRequest(),
@@ -1591,6 +1795,7 @@ const boxPlace = (selection) => {
 async function compare(entry, mode) {
   const provider = getProvider();
   const key = loadKey();
+  const chosen = modelChoice();
   const { selection } = entry;
   const area = entry.card.section(mode).compareArea();
   if (provider.needsKey && !key) {
@@ -1606,7 +1811,7 @@ async function compare(entry, mode) {
     if (ctrl.signal.aborted) return;
     let prepared;
     try {
-      prepared = await prepare(entry, mode, { signal: ctrl.signal, onProgress: (text) => { area.hidden = false; area.textContent = text; } });
+      prepared = await prepare(entry, mode, { signal: ctrl.signal, provider, key, option: chosen, onProgress: (text) => { area.hidden = false; area.textContent = text; } });
     } catch (err) {
       if (ctrl.signal.aborted) return;
       area.hidden = false;
@@ -1825,7 +2030,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       }
     };
     const { system, untitled, user, parts, stable, image, pageImage, images, notes, context, sent, styled, style, firstHint } =
-      await prepare(entry, mode, { title: wantTitle, unhelpful: again ? previous : "", deep, summaryLength: level, summaryType: fit?.type || "", summaryOwn: own, signal: ctrl.signal, onProgress });
+      await prepare(entry, mode, { title: wantTitle, unhelpful: again ? previous : "", deep, summaryLength: level, summaryType: fit?.type || "", summaryOwn: own, signal: ctrl.signal, onProgress, provider, key, option, deepOption: deepModel });
     if (ctrl.signal.aborted) return;
     if (reading) {
       reading = "";
@@ -1993,6 +2198,9 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     const body = tidyReply(mode === "hints" ? stripRung(hintBody(split.body)) : split.body);
     if (!body.trim()) throw new Error("the provider returned no text");
     if (result.cutOff && previous && (!k.cutOff || body.length < previous.length)) throw new CutShort();
+    if (mode === "cards") { review.keep(); savedDeck.keep(); } // a card being written on is one to keep
+    const made = mode === "cards" ? remadeCards(k, body, !!result.cutOff) : null;
+    if (made?.problem) throw new CannotRead(made.problem);
     if (split.title && !entry.title) {
       entry.title = split.title;
       card.setTitle(entry.title);
@@ -2003,7 +2211,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       section.chat.show(k.chat);
     }
     Object.assign(k, {
-      answer: body, deep, deepNote: deep ? deepNote : "", busy: false, out: [], study: {}, fresh: mode === "cards" ? parseCards(body).map((c) => c.q) : [], cutOff: !!result.cutOff, style: styled, styleChoice: styled ? style : null, summaryLength: level, summaryType: fit?.type || "", summaryOwn: own, summaryRaised: !!fit?.raised,
+      answer: body, deep, deepNote: deep ? deepNote : "", busy: false, out: [], study: {}, fresh: [], ...made, cutOff: !!result.cutOff, style: styled, styleChoice: styled ? style : null, summaryLength: level, summaryType: fit?.type || "", summaryOwn: own, summaryRaised: !!fit?.raised,
       // Hints: a new first hint starts the ladder again, with its own solution.
       ...(mode === "hints" && { solution, rung: 1, branch: null }),
       take: (k.take || 0) + 1, // a replacement is a new take, even with the same words
@@ -2012,7 +2220,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       requestKey: previous ? k.requestKey || requestKey : requestKey,
     });
     section.setLabel(labelOf(entry, mode));
-    section.setText(body);
+    section.setText(k.answer);
     section.setStatus(statusOf(k));
     section.setState("done");
     if (testing.showTiming()) {
@@ -2040,13 +2248,13 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     }
     // A section with nothing to ask about (a contents page) leaves no note. Its reply is saved
     // above, so running again does not pay for it twice.
-    if (bulk && !parseCards(body).length) {
+    if (bulk && !entry.note && !parseCards(body).length) {
       k.empty = true;
       discardNote(entry);
       return;
     }
     await persistNote(entry);
-    if (mode === "cards" && !bulk) showInDeck(entry); // they have left Notes
+    if (mode === "cards" && !bulk) cardsArrived(entry); // they have left Notes
     section.setActions(kindActions(entry, mode));
     inviteAnswer(entry, mode);
     if (!entry.title) nameNote(entry); // the model left out the title line
@@ -2147,7 +2355,7 @@ async function askFollowUp(entry, mode, question, { next = false, started = fals
     const nextRung = !!k.solution && !solutionShown(k) && rung < HINT_RUNGS &&
       (next || asksForHint(question));
     const { system, user, parts, stable, image, pageImage, images, sent } =
-      await prepare(entry, mode, { chat: questions, solution: k.solution, hintShown: solutionShown(k), hintUnlocked: unlocked(k), hintOwn: !!k.branch, hintRung: rung, hintNext: nextRung && (next ? "button" : "typed"), signal: ctrl.signal, onProgress: (text) => { if (!gone()) view.loading(text); } });
+      await prepare(entry, mode, { chat: questions, solution: k.solution, hintShown: solutionShown(k), hintUnlocked: unlocked(k), hintOwn: !!k.branch, hintRung: rung, hintNext: nextRung && (next ? "button" : "typed"), signal: ctrl.signal, provider, key, option, onProgress: (text) => { if (!gone()) view.loading(text); } });
     if (gone()) return;
     const { turns, trimmed } = chatTurns({ explanation: k.answer, chat: k.chat.map(asTalk), question, budget: chatBudget(option.contextChars) });
     lastSent = {

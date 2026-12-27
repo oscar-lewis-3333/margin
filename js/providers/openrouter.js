@@ -43,7 +43,8 @@ const headersFor = (key) => ({ Authorization: `Bearer ${key}`, "X-Title": APP_NA
 
 async function keyReport(key, signal) {
   const res = await send(KEY_URL, { method: "GET", headers: headersFor(key), signal });
-  if (!res.ok) throw await classify(res.status, (await errorBody(res)).error || {}, res, key, signal);
+  // kindOf, not classify: a 429 here must not look the key up again, without end.
+  if (!res.ok) throw kindOf(res.status, (await errorBody(res)).error || {});
   return (await res.json().catch(() => ({})))?.data || {};
 }
 // Can this key pay for anything? Not if it is capped at nothing left, or the
@@ -51,22 +52,31 @@ async function keyReport(key, signal) {
 const canPay = (report) => report.is_free_tier !== true && !(typeof report.limit === "number" && !(report.limit_remaining > 0));
 
 export async function classify(status, error, res, key, signal) {
-  const detail = detailOf(status, error);
-  const message = error?.message || "";
-  if (status === 401) return new ProviderError("key", detail);
-  // Before the credit check: a daily-limit message can mention buying credits.
   if (status === 429) {
     // The key report says whether the day's free requests are gone.
     try {
       const left = (await keyReport(key, signal)).free_model_daily_requests?.remaining;
-      if (left === 0) return new ProviderError("cap", detail + " (free requests left today: 0)");
+      if (left === 0) return new ProviderError("cap", detailOf(status, error) + " (free requests left today: 0)");
     } catch { /* fall through to the per-minute message */ }
-    return new ProviderError(/per day|daily/i.test(message) ? "cap" : "rate", detail);
   }
+  return kindOf(status, error);
+}
+// A 403 for money, by its metadata.limit_source (errors page, checked 2026-12-27).
+const SPENT = ["openrouter_key_limit", "openrouter_workspace_budget", "openrouter_guardrail_budget"];
+
+// The kind of failure, from the refusal alone.
+function kindOf(status, error) {
+  const detail = detailOf(status, error);
+  const message = error?.message || "";
+  if (status === 401) return new ProviderError("key", detail);
+  // Before the credit check: a daily-limit message can mention buying credits.
+  if (status === 429) return new ProviderError(/per day|daily/i.test(message) ? "cap" : "rate", detail);
   // No credit, or a key whose own spending limit is used up. This is about
   // money, not about the text that was sent. The words are only trusted on a 400:
-  // a 5xx or a 403 can mention a "budget" or "payment" for other reasons.
+  // a 5xx or a 403 can mention a "budget" or "payment" for other reasons, so a
+  // 403 needs the key limit's own words or its source.
   if (status === 402 || ((status === 400) && /key limit|credit|budget|spend|payment|\$\d/i.test(message))) return new ProviderError("credit", detail);
+  if (status === 403 && (/\bkey limit exceeded/i.test(message) || SPENT.includes(error?.metadata?.limit_source))) return new ProviderError("credit", detail);
   if (status === 403) {
     const moderated = /moderat|flagged/i.test(message) || Array.isArray(error?.metadata?.reasons);
     return new ProviderError(moderated ? "blocked" : "access", detail);

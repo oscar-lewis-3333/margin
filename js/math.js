@@ -117,6 +117,7 @@ function latexPreview(source) {
 // Each part: { prose } or { code, lang, raw }, where raw is the original text.
 // A fence may be indented, as models do inside a numbered or bulleted list;
 // its code loses that indentation. Backticks part-way along a line are not a fence.
+// Code fenced on one line (```pip install numpy```) ends there, and has no language.
 export function splitCode(text) {
   const parts = [];
   let rest = text;
@@ -129,6 +130,12 @@ export function splitCode(text) {
     parts.push({ prose: rest.slice(0, lineAt) });
     const after = rest.slice(fenceEnd);
     const nl = after.indexOf("\n");
+    const shut = after.slice(0, nl < 0 ? after.length : nl).indexOf("```");
+    if (shut > 0 && after.slice(0, shut).trim()) {
+      parts.push({ code: after.slice(0, shut).trim(), lang: "", raw: rest.slice(lineAt, fenceEnd + shut + 3) });
+      rest = after.slice(shut + 3);
+      continue;
+    }
     if (nl < 0) { parts.push({ code: "", lang: after.trim(), raw: rest.slice(lineAt) }); return parts; }
     const body = after.slice(nl + 1);
     const close = body.match(/(^|\n)[ \t]*```[^\S\n]*(?=\n|$)/);
@@ -143,6 +150,11 @@ function outdent(code, indent) {
   if (!indent) return code;
   return code.split("\n").map((line) => line.slice(Math.min(indent.length, line.length - line.trimStart().length))).join("\n");
 }
+
+// LaTeX without its \label{...}, which KaTeX does not know and shows in red. For
+// drawing only: the source shown and copied keeps it. Read command by command, so
+// the end of a line break (\\) is not taken for the start of a label.
+const unlabelled = (tex) => tex.replace(/\\(?:label\s*\{[^{}]*\}|[\s\S])/g, (m) => (m.startsWith("\\label") ? "" : m));
 
 // Maths and bold or italic marks written into an element, from one block of text.
 function inline(p, block) {
@@ -174,7 +186,7 @@ function inline(p, block) {
     const holder = document.createElement("span");
     try {
       // Maths KaTeX cannot read is shown as written, in the error colour of the current mode.
-      katex.render(tex, holder, { displayMode: display, throwOnError: false, errorColor: "var(--danger)" });
+      katex.render(unlabelled(tex), holder, { displayMode: display, throwOnError: false, errorColor: "var(--danger)" });
     } catch {
       holder.textContent = e.maths;
     }

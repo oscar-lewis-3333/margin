@@ -52,9 +52,10 @@ function source(parent) {
   return s;
 }
 
-// makeButton: the side panel's own. Returns { root, peek, bar, pad }: the box, the strip above it
+// makeButton: the side panel's own. takesPictures: the code around it handles a pasted picture (Hints);
+// any other box refuses it. Returns { root, peek, bar, pad }: the box, the strip above it
 // showing the formula being edited, the strip of buttons, and the keypad.
-export function createComposer({ makeButton }) {
+export function createComposer({ makeButton, takesPictures = false }) {
   const root = document.createElement("div");
   root.className = "chat-box composer-box";
   root.contentEditable = "true";
@@ -383,13 +384,30 @@ export function createComposer({ makeButton }) {
     e.clipboardData.setData("text/plain", t);
     insertText("");
   });
-  // Pasted text goes in as plain text. A pasted picture is left for the chat to take.
+  // A picture cannot be kept in the box's text, so it would be lost without a word.
+  const refusal = document.createElement("p");
+  refusal.className = "limit-note full";
+  refusal.setAttribute("role", "alert");
+  function refuse() {
+    refusal.textContent = "This box takes text only, so the picture was not added.";
+    root.after(refusal);
+  }
+  root.addEventListener("input", () => refusal.remove());
+  const hasPicture = (data) => [...(data?.files || [])].some((f) => f.type.startsWith("image/"));
+  // Pasted text goes in as plain text. In the chat, a pasted picture is left for the chat to take.
   root.addEventListener("paste", (e) => {
     const data = e.clipboardData;
-    if (!data || [...(data.files || [])].some((f) => f.type.startsWith("image/"))) return;
+    if (!data || (takesPictures && hasPicture(data))) return;
     e.preventDefault();
     const text = data.getData("text/plain").replace(/\r\n?/g, "\n");
-    if (text) insertText(text);
+    if (text) insertText(text); // a copy from a spreadsheet is text with a picture of it
+    else if (hasPicture(data)) refuse();
+  });
+  // Marked as handled, so the app does not try to open the picture as a PDF.
+  if (!takesPictures) root.addEventListener("drop", (e) => {
+    if (!hasPicture(e.dataTransfer)) return;
+    e.preventDefault();
+    refuse();
   });
 
   // The box acts like a text box to the code around it.
@@ -401,6 +419,19 @@ export function createComposer({ makeButton }) {
         past = [{ text: valueOf(), caret: 0 }];
         now = 0;
         typing = false;
+        refusal.remove();
+      },
+    },
+    // Changes part of the text from outside while the reader may be typing: the caret stays with the
+    // words it was among. A word being composed (Chinese, Japanese) is finished first.
+    splice: {
+      value(start, end, text) {
+        if (composing) { root.addEventListener("compositionend", () => root.splice(start, end, text), { once: true }); return; }
+        const at = document.activeElement === root ? range()?.[1] ?? -1 : -1;
+        const was = valueOf();
+        remember(false);
+        draw(was.slice(0, start) + text + was.slice(end), at < 0 ? -1 : at < start ? at : at < end ? start + text.length : at + text.length - (end - start));
+        remember(false);
       },
     },
     placeholder: {

@@ -3,7 +3,7 @@ import { renderReply } from "./math.js";
 import { readPicture, CannotUsePicture } from "./pictures.js";
 import { earned } from "./notes.js";
 import { createComposer } from "./composer.js";
-import { workingLines, workingText, tooLong, tidyMaths, MAX_WORKING_CHARS } from "./working.js";
+import { workingLines, workingText, sentLength, tooLong, tidyMaths, MAX_WORKING_CHARS } from "./working.js";
 
 // Bring part of the panel into view and mark it briefly ("Look at Hint 2 again").
 export function pointTo(el) {
@@ -44,7 +44,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
   problem.setAttribute("role", "status");
   // Under Hints the box takes text with maths in it, between dollar signs (see composer.js), for typing
   // working or a question; elsewhere it is a plain box. Enter starts a new line in the first, and sends in the second.
-  const composer = attach ? createComposer({ makeButton }) : null;
+  const composer = attach ? createComposer({ makeButton, takesPictures: true }) : null;
   const box = composer ? composer.root : document.createElement("textarea");
   if (!composer) {
     box.className = "chat-box";
@@ -150,10 +150,12 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     const typed = typedWorking();
     checkButton.hidden = !!current;
     addButton.hidden = !!current || !available;
-    checkButton.disabled = !pictures.length && !typed;
-    checkButton.classList.toggle("primary", pictures.length > 0 || !!typed);
-    tray.hidden = !pictures.length || !available;
-    attachNote.replaceChildren(note, ...(available ? [] : [" ", settingsButton]));
+    const ready = available && pictures.length > 0; // pictures added under another provider wait out of sight
+    checkButton.disabled = !ready && !typed;
+    checkButton.classList.toggle("primary", ready || !!typed);
+    tray.hidden = !ready;
+    const waiting = !available && pictures.length ? ` The picture${pictures.length > 1 ? "s" : ""} you added will not be sent.` : "";
+    attachNote.replaceChildren(note + waiting, ...(available ? [] : [" ", settingsButton]));
     attachNote.hidden = !!current;
   }
 
@@ -194,8 +196,9 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
   }
   function check() {
     const typed = typedWorking();
-    if ((!pictures.length && !typed) || current) return;
-    attach.onCheck(pictures.slice(), typed);
+    const seen = attach.state().available ? pictures.slice() : [];
+    if ((!seen.length && !typed) || current) return;
+    attach.onCheck(seen, typed);
   }
   // A line under the box: a problem (bad) or a plain note; "" clears it.
   function say(text, bad = false) {
@@ -241,9 +244,10 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     // A question typed under Hints is tidied the same way as working (see tidyMaths).
     const text = (composer ? box.value.split("\n").map(tidyMaths).join("\n") : box.value).trim();
     if (!text || current) return;
-    // The plain box is limited by maxLength; this one holds more, for working, so a question is limited here.
-    if (composer && text.length > MAX_QUESTION) {
-      say(`Questions are limited to ${MAX_QUESTION.toLocaleString("en")} characters. Shorten it, or press Check my working for longer working.`, true);
+    // This box holds more, for working. The plain one is limited by maxLength, but a question that came
+    // back to it ahead of what was typed since can be longer.
+    if (text.length > MAX_QUESTION) {
+      say(`Questions are limited to ${MAX_QUESTION.toLocaleString("en")} characters. Shorten it${composer ? ", or press Check my working for longer working" : ""}.`, true);
       return;
     }
     box.focus({ preventScroll: true }); // the Send button is about to be hidden
@@ -374,6 +378,18 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     if (by > 0) panel.scrollTop += by;
     followFrom = panel.scrollTop;
   }
+  // Pressed from the keyboard, a button that then goes away would take the focus with it, to the top of
+  // the page. The chat holds it instead, and hands it to what comes next once the reply is in.
+  el.tabIndex = -1;
+  let holding = false;
+  const keyboardOn = (part) => {
+    const at = document.activeElement;
+    return !!at && at !== box && part.contains(at) && at.matches(":focus-visible");
+  };
+  function handOver() {
+    if (holding && document.activeElement === el) (next.hidden ? box : next.querySelector("button") || box).focus({ preventScroll: true });
+    holding = false;
+  }
   function stopDrawing() {
     cancelAnimationFrame(frame);
     frame = 0;
@@ -432,6 +448,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     // typed: it came from the box, not from a button, which leaves any draft there.
     // thumbs: pictures sent with it, shown with the question. working: typed working, shown as maths.
     start(question, waiting, { typed = true, thumbs = [], working = "" } = {}) {
+      holding = keyboardOn(row) || keyboardOn(next);
       problem.textContent = "";
       timing.hidden = true;
       sent.hidden = true;
@@ -443,6 +460,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       current.reply.setAttribute("aria-busy", "true");
       this.loading(waiting ? "Waiting for the request before it to finish" : "Thinking");
       refresh();
+      if (holding) el.focus({ preventScroll: true });
       followFrom = panel.scrollTop;
       follow();
     },
@@ -481,14 +499,23 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       follow();
       current = null;
       refresh();
+      handOver();
     },
     // No reply: the question goes back in the box, ahead of anything typed since.
     giveUp(text, { detail = "", bad = false } = {}) {
       if (!current) return;
       stopDrawing();
-      if (current.typed) { // the plain box is limited; the other holds what was sent, which was within its limit
-        const back = [current.question, box.value.trim()].filter(Boolean).join("\n");
-        box.value = composer ? back : back.slice(0, MAX_QUESTION);
+      if (current.typed) {
+        // The caret keeps its place in what has been typed since, as the reader may still be typing.
+        const since = box.value.trim() ? "\n" : "";
+        const end = since ? 0 : box.value.length;
+        const back = current.question + since;
+        if (composer) box.splice(0, end, back);
+        else {
+          const [from, to] = [box.selectionStart, box.selectionEnd].map((n) => Math.max(n - end, 0) + back.length);
+          box.value = back + box.value.slice(end);
+          if (document.activeElement === box) box.setSelectionRange(from, to);
+        }
       }
       current.exchange.remove();
       items.splice(items.indexOf(current.item), 1);
@@ -504,6 +531,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       }
       fit();
       refresh();
+      handOver();
     },
     setActions(items = []) {
       extra.replaceChildren(...items.map((a) => makeButton(a.label, a.run)));
@@ -513,8 +541,10 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       const line = document.createElement("p");
       line.className = "chat-next-note";
       line.textContent = note;
+      const held = !current && keyboardOn(next);
       next.replaceChildren(...(note ? [line] : []), ...items.map((a) => makeButton(a.label, a.run, !!a.primary)));
       refresh();
+      if (held) (next.querySelector("button") || box).focus({ preventScroll: true });
     },
     // The exchange at this place in the chat was where the hints turned to the reader's method.
     markFork(index) {
@@ -537,15 +567,23 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     sentArea: () => sent,
     // A line under the box, outside any exchange (bad: a problem).
     say(text, bad = false) { say(text, bad); },
-    // The pictures and typed lines waiting to be checked have gone with a check.
-    // sent: the typed working that went with it. Anything typed since, while it was marked, stays.
-    clearWorking(sent = "") {
-      pictures.length = 0;
+    // The pictures and typed lines waiting to be checked have gone with a check: seen and sent are the ones
+    // that went. Anything added while it was marked stays, and so do lines past the limit, which were not sent.
+    clearWorking(sent = "", seen = []) {
+      const shown = attach.state().available;
+      for (const picture of seen) if (pictures.includes(picture)) pictures.splice(pictures.indexOf(picture), 1);
       drawTray();
-      if (composer) {
-        if (typedWorking() === sent) box.value = "";
-        else say("Marked. What you typed since is still in the box.");
-      }
+      let left = "";
+      if (typedWorking() === sent) {
+        const text = box.value;
+        const end = sentLength(text);
+        if (text.slice(end).trim()) {
+          left = "Only the first part of your working was marked. The rest is still in the box: press Check my working to have it marked too.";
+          box.splice(0, end, "");
+        } else box.value = "";
+      } else left = "Marked. What you typed since is still in the box.";
+      if (shown && pictures.length) left = [left, `The picture${pictures.length > 1 ? "s" : ""} you added since ${pictures.length > 1 ? "are" : "is"} still here to be checked.`].filter(Boolean).join(" ");
+      if (left) say([problem.textContent, left].filter(Boolean).join(" ")); // after what the check itself had to say
       refresh();
     },
   };

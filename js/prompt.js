@@ -352,9 +352,32 @@ export function summaryFit(type, length) {
 }
 // The lengths a type can be written at: the ones a list of lengths leaves enabled once the type is chosen.
 export const summaryLengthsFor = (type) => SUMMARY_LENGTHS.map((l) => l.id).filter((id) => !summaryFit(type, id).raised);
+// The words in a text. Chinese, Japanese, Thai and their like put no spaces
+// between words, so a piece in one of those is split by the browser, or by a
+// usual word's length where it cannot (500 characters at a time: splitting one
+// very long run is slow). Anything else is counted by its spaces.
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]{1,500}/gu;
+export function countWords(text) {
+  let splitter = null;
+  let count = 0;
+  for (const piece of String(text || "").split(/\s+/)) {
+    if (!piece) continue;
+    const runs = piece.match(UNSPACED);
+    if (!runs) { count++; continue; }
+    // Words in other letters or digits, joined on without a space.
+    count += piece.split(UNSPACED).filter((rest) => /[\p{L}\p{N}]/u.test(rest)).length;
+    for (const run of runs) {
+      if (Intl.Segmenter) {
+        splitter ||= new Intl.Segmenter("en", { granularity: "word" });
+        for (const part of splitter.segment(run)) if (part.isWordLike) count++;
+      } else count += Math.ceil(run.length / (/\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}/u.test(run) ? 2 : 4));
+    }
+  }
+  return count;
+}
 // The size of the lines in words. Pages read in parts arrive as notes, not as the text.
 function summarySize(lines, pages) {
-  const words = String(lines || "").split(/\s+/).filter(Boolean).length;
+  const words = countWords(lines);
   return pages > 1 ? Math.max(words, pages * 600) : words;
 }
 // What a length asks of lines this long, so that two asking the same can be told. Size 0: nothing to
@@ -382,7 +405,7 @@ export function summaryWords(size, frac, lo, hi) {
   return n >= 25 ? Math.round(n / 10) * 10 : 0;
 }
 function summaryTask(lines, { boxed = false, pages = 1, length = DEFAULT_SUMMARY_LENGTH, type = DEFAULT_SUMMARY_TYPE, own = "" } = {}) {
-  const words = lines.split(/\s+/).filter(Boolean).length;
+  const words = countWords(lines);
   const size = summarySize(lines, pages);
   const { length: at, type: kind } = summaryFit(type, length);
   const mine = kind === "other" ? tidyOwn(own) : "";

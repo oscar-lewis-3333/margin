@@ -107,6 +107,11 @@ export function createSidebar() {
   }
   const saved = Number(recall(WIDTH_KEY));
   if (saved) setWidth(saved, false);
+  // A smaller window takes its share back for the PDF; a larger one gives the panel its own width again.
+  window.addEventListener("resize", () => {
+    const wanted = Number(recall(WIDTH_KEY));
+    if (wanted) setWidth(wanted, false);
+  });
   handle.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
@@ -172,6 +177,7 @@ export function createSidebar() {
   // menu: lists and boxes under it, with a button that goes on with what is chosen (see the fields below):
   // { fields: [{ label, options: [{ label, value }], value, allowed, visible } or { label, text: true, placeholder,
   // maxLength, visible, note(values) (a line under it) }], fix, ready, action (the button), run(values) }.
+  let keepPending = () => {}; // saves what is typed under a waiting highlight, as leaving its box does
   function setPending(quote, choices, onDismiss, { choices: picking = false, more: others = [], heading = "", menu = null, own = null } = {}) {
     pending.textContent = "";
     // own: { save(text), focus() }: a box under the choices for the reader's own note. A choice is
@@ -273,12 +279,14 @@ export function createSidebar() {
         if (area.isConnected) clearPending();
       });
     }
+    keepPending = () => { if (own && !taken && box.value()) own.save(take()); };
     pending.append(area);
     showTab("notes"); // something new waits there
     pending.hidden = false;
     refreshEmpty();
   }
   function clearPending() {
+    keepPending = () => {};
     pending.hidden = true;
     pending.textContent = "";
     refreshEmpty();
@@ -692,5 +700,5 @@ export function createSidebar() {
     refreshEmpty();
   }
 
-  return { open: () => showPanel(true, false), isOpen, documentOpened, setTabs, showTab, addNote, collapseAll, setPending, clearPending, notice, clearCards };
+  return { open: () => showPanel(true, false), isOpen, documentOpened, setTabs, showTab, addNote, collapseAll, setPending, clearPending, keepPending: () => keepPending(), notice, clearCards };
 }

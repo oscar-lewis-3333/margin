@@ -5,13 +5,16 @@ import { createDeck } from "./deck.js";
 import { makeFace, element, button } from "./flashcards.js";
 import { createComposer } from "./composer.js";
 
+const SAVE_AFTER_MS = 800; // a pause in typing
+
 // root: the tab's element. saved: the Saved tab, else Review.
-// read() -> { cards: [{ key, topic, q, a, page }], notes, removed }.
+// read() -> { cards: [{ key, topic, q, a, page, cut }], notes, removed }. cut: null, or { text, label } about
+// the reply the card came from (it was cut off), with a button that calls onCut(card).
 // onShow(card): go to its lines. onMove(card): save it (Review) or send it back (Saved).
 // onEdit(card, { q, a, hint }): keep the reader's wording and note.
 // Review only: onSaveAll(), onRemove(card), onRestore(): bring back those removed.
 // Saved only: onMark(card, "got" | "again"), onRestart(): forget the marks.
-export function createReview({ root, saved = false, read, onShow, onMove, onEdit, onSaveAll, onRemove, onRestore, onMark, onRestart }) {
+export function createReview({ root, saved = false, read, onShow, onMove, onEdit, onSaveAll, onRemove, onRestore, onMark, onRestart, onCut }) {
   let deck = createDeck();
   let data = { cards: [], notes: 0, removed: 0 };
   let turned = false;
@@ -50,7 +53,11 @@ export function createReview({ root, saved = false, read, onShow, onMove, onEdit
   const card = element("div", "flash");
   card.tabIndex = 0;
   card.setAttribute("aria-label", "Flashcards. Left and right arrows move between cards, Space turns one over.");
-  card.append(head, face.el, moves, saved ? marks : move, extras);
+  const cutText = element("span", "");
+  const cutButton = button("Try again", () => act(() => onCut(inView)));
+  const cut = element("p", "review-left-out");
+  cut.append(cutText, " ", cutButton);
+  card.append(head, face.el, moves, saved ? marks : move, extras, cut);
 
   const restoreText = element("span", "");
   const restore = element("p", "review-left-out");
@@ -82,7 +89,8 @@ export function createReview({ root, saved = false, read, onShow, onMove, onEdit
 
   function startEdit() {
     if (!inView || editing) return;
-    editing = { card: inView, side: turned ? "a" : "q" };
+    const { q, a, hint } = inView;
+    editing = { card: inView, side: turned ? "a" : "q", before: { q, a, hint } };
     words.input.value = inView[editing.side];
     draw();
     words.input.focus();
@@ -90,14 +98,20 @@ export function createReview({ root, saved = false, read, onShow, onMove, onEdit
   }
   function finish(save) {
     if (!editing) return;
-    const { card: was, side } = editing;
+    if (save) keepEdit();
+    const { card: was, side, before } = editing;
     editing = null;
-    if (save) {
-      const next = { q: was.q, a: was.a, hint: was.hint };
-      next[side] = words.input.value.trim() || was.orig[side]; // emptied: as first written
-      if (next[side] !== was[side]) onEdit(was, next);
-    }
+    const now = data.cards.find((c) => c.key === was.key);
+    if (!save && now && now[side] !== before[side]) onEdit(now, { ...before, hint: now.hint }); // kept part-way (keepEdit)
     draw();
+  }
+  // Saves the words as they are now; the box stays open.
+  function keepEdit() {
+    const { card: was, side } = editing;
+    const now = data.cards.find((c) => c.key === was.key) || was;
+    const next = { q: now.q, a: now.a, hint: now.hint };
+    next[side] = words.input.value.trim() || now.orig[side]; // emptied: as first written
+    if (next[side] !== now[side]) onEdit(now, next);
   }
   face.words.addEventListener("click", () => { if (!String(window.getSelection())) startEdit(); }); // not when copying
   face.words.addEventListener("keydown", (e) => {
@@ -107,12 +121,23 @@ export function createReview({ root, saved = false, read, onShow, onMove, onEdit
   });
 
   let noteKey = ""; // the card whose note is in the box
+  let noteTimer = null;
+  let noteWas = ""; // as it was when the reader began, for Esc
   const writingNote = () => note.wrap.contains(document.activeElement);
   function saveNote() {
+    clearTimeout(noteTimer);
     const now = data.cards.find((c) => c.key === noteKey);
     const hint = note.input.value.trim();
     if (now && hint !== now.hint) onEdit(now, { q: now.q, a: now.a, hint });
   }
+  // Kept as it is typed, like a note of the reader's own: a page closed or reloaded loses nothing.
+  note.wrap.addEventListener("input", () => {
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(saveNote, SAVE_AFTER_MS);
+  });
+  note.wrap.addEventListener("focusin", (e) => {
+    if (!note.wrap.contains(e.relatedTarget)) noteWas = data.cards.find((c) => c.key === noteKey)?.hint || "";
+  });
   note.wrap.addEventListener("focusout", (e) => {
     if (!note.wrap.contains(e.relatedTarget) && document.hasFocus()) saveNote();
   });
@@ -120,8 +145,8 @@ export function createReview({ root, saved = false, read, onShow, onMove, onEdit
     e.stopPropagation(); // the arrows and Space are for typing here
     if (e.key !== "Escape") return;
     e.preventDefault();
-    note.input.value = data.cards.find((c) => c.key === noteKey)?.hint || "";
-    card.focus();
+    note.input.value = noteWas;
+    card.focus(); // which saves it
   });
   // A button on the card pressed while writing: it must not move as the box loses focus, so
   // the focus is held until the press lands, and the note is saved first.
@@ -167,6 +192,9 @@ export function createReview({ root, saved = false, read, onShow, onMove, onEdit
     // While editing there is only the card and its boxes: no button to move under the pointer.
     editor.hidden = !editing;
     for (const part of [moves, saved ? marks : move, extras]) part.hidden = !!editing;
+    cut.hidden = !!editing || !current?.cut;
+    cutText.textContent = current?.cut?.text || "";
+    cutButton.textContent = current?.cut?.label || "";
     if (editing) {
       face.words.hidden = true;
       top.hidden = restore.hidden = true;
@@ -193,6 +221,9 @@ export function createReview({ root, saved = false, read, onShow, onMove, onEdit
     const focused = root.contains(document.activeElement);
     change();
     draw();
+    keepFocus(focused);
+  }
+  function keepFocus(focused) {
     if (focused && (!document.activeElement || document.activeElement.closest("[hidden]") || document.activeElement.disabled || !root.contains(document.activeElement))) card.focus();
   }
   card.addEventListener("keydown", (e) => {
@@ -207,24 +238,36 @@ export function createReview({ root, saved = false, read, onShow, onMove, onEdit
 
   // Returns whether the tab has anything to show.
   function refresh() {
+    const focused = root.contains(document.activeElement);
     data = read();
     deck.set(data.cards);
     draw();
+    keepFocus(focused);
     return data.cards.length > 0 || data.removed > 0;
+  }
+  // Another PDF is about to take this one's place: what is being written is saved while its note is still here.
+  function flush() {
+    finish(true);
+    saveNote();
+  }
+  // The cards are about to be made again, or the page to go: what is being written is saved, and goes on being written.
+  function keep() {
+    if (editing) keepEdit();
+    saveNote();
   }
   // Another PDF: a new round.
   function reset() {
+    clearTimeout(noteTimer);
     deck = createDeck();
     inView = editing = null;
     noteKey = "";
   }
-  // A note's card with this id (else its first), brought into view. False if it is not here.
+  // A note's card with this id (else its first still in the round), brought into view. False if there is none.
   function show_(entry, id) {
-    const first = data.cards.find((c) => c.entry === entry && (id === undefined || c.id === id));
-    if (!first || !deck.show(first.key)) return false;
+    if (!data.cards.some((c) => c.entry === entry && (id === undefined || c.id === id) && deck.show(c.key))) return false;
     draw();
     return true;
   }
   draw();
-  return { refresh, reset, show: show_ };
+  return { refresh, flush, keep, reset, show: show_ };
 }
