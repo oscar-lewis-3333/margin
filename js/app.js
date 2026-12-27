@@ -25,6 +25,7 @@ import { solutionShown, unlocked, asTalk, inTags, HIDDEN_SOLUTION } from "./hint
 import { askStrong } from "./strong.js";
 import { createHints } from "./hints.js";
 import { createPersistence } from "./persistence.js";
+import { createSampleGuide } from "./sampleguide.js";
 import { same, earned, createMarkers, notesToMarkdown, download } from "./notes.js";
 import { notesFor, tallyFor, deleteNote, countNotes, savedAnswer, saveAnswer, deleteEverything, watchDeletions, whenFull, fileDigest, textDigest } from "./store.js";
 import * as recent from "./recent.js";
@@ -474,7 +475,7 @@ function showAnswer(entry, mode, { text = true, chat = true } = {}) {
   const section = entry.card.section(mode);
   if (!section) return;
   section.setLabel(labelOf(entry, mode));
-  if (text) section.setText(k.answer);
+  if (text) section.setText(k.answer, sampleGuide.label(k));
   section.setStatus(statusOf(k));
   if (text) section.setTiming("");
   section.setState("done");
@@ -840,7 +841,9 @@ async function openFile(file, wanted = null) {
     bulk.reset();
     $("panelMore").hidden = false;
     refreshExport();
-    startReading(restoreNotes());
+    const restored = restoreNotes();
+    startReading(restored);
+    sampleGuide.opened(restored);
     $("emptyState").hidden = true;
     $("docControls").hidden = false;
     sidebar.documentOpened();
@@ -871,7 +874,8 @@ async function notTheSame(wanted, from) {
 
 // ---- recent PDFs (recent.js) ----
 whenFull(recent.dropCopies);
-const recentView = createRecentView({ openDoc: () => (viewer.hasDocument() ? doc.id : null), onOpen: openRecent });
+const welcome = initWelcome({ openFile, pickFile, openSettings: (focus) => settings.open(focus), onKey: keySaved });
+const recentView = createRecentView({ openDoc: () => (viewer.hasDocument() ? doc.id : null), onOpen: openRecent, onRows: () => welcome.refresh() });
 function openRecent(item) {
   if (item.sample) { welcome.openSample(); return; }
   if (!item.kept) { pickFile(item); return; }
@@ -1034,8 +1038,6 @@ $("fileInput").addEventListener("change", (e) => {
   e.target.value = ""; // so choosing the same file again still works
 });
 $("fileInput").addEventListener("cancel", () => { askedFor = null; recentView.asking(null); });
-
-const welcome = initWelcome({ openFile, pickFile, openSettings: (focus) => settings.open(focus) });
 
 // A file chosen while the app was still loading is opened now.
 if ($("fileInput").files[0]) openFile($("fileInput").files[0]);
@@ -1406,6 +1408,7 @@ const quoteOf = (selection) =>
 // shows the new one and a list of names. own: the reader's words for it.
 function openNote(selection, own = "") {
   sidebar.clearPending();
+  sampleGuide.makeWay();
   sidebar.open();
   // Notes still being answered, or waiting their turn, stay open.
   sidebar.collapseAll(new Set([...jobs].map((job) => job.entry?.card?.el).filter(Boolean)));
@@ -1537,7 +1540,7 @@ function noteActions(entry) {
   return [
     {
       label: "Add an explanation…",
-      choices: kindsNow().filter((m) => !entry.card?.hasSection(m.id)),
+      choices: sampleGuide.offered(entry, kindsNow().filter((m) => !entry.card?.hasSection(m.id))),
       onChoose: (mode) => addKind(entry, mode),
     },
   ];
@@ -1635,6 +1638,9 @@ function kindActions(entry, mode, without = new Set()) {
   // A chat follows from this exact answer, so the answer is replaced only when there is no chat.
   // A revealed solution (or working marked correct) does not count: it is replaced with the hints it followed.
   const replaceable = k.answer && k.chat.every(earned) && !k.chatJob;
+  const remove = { label: "Delete explanation", run: (button) => deleteKind(entry, mode, button) };
+  if (k.recorded && sampleGuide.noKey()) return tuckAway([...welcome.keyActions(), remove]); // the rest need a key
+  if (k.recorded && replaceable) list.push({ label: "Get a live answer", run: () => ask(entry, mode) }); // in place of Try again
   // Not for Hints: its chat box is always shown, so the button would only point at it.
   if (replaceable && !k.solution && mode !== "cards") list.push({ label: "Ask a follow-up", run: () => entry.card.section(mode).chat.open() });
   // Summary: the same lines again, one step shorter or longer (an answer already seen is not paid for twice),
@@ -1660,10 +1666,10 @@ function kindActions(entry, mode, without = new Set()) {
   }
   // After a cut-off answer, the same request again (it was not saved), not "do better than this".
   // A reply with bare maths is not offered back as the one that was not good enough: it asks afresh.
-  if (replaceable) list.push({ label: "Try again", run: () => ask(entry, mode, !!(k.cutOff && k.deep), { again: !k.cutOff && !hasBareMaths(k.answer) }) });
+  if (replaceable && !k.recorded) list.push({ label: "Try again", run: () => ask(entry, mode, !!(k.cutOff && k.deep), { again: !k.cutOff && !hasBareMaths(k.answer) }) });
   if (!k.deep && replaceable && canThinkHarder(entry)) list.push({ label: "Think harder (slower)", run: () => ask(entry, mode, true) });
   // Hints: the hidden solution, only once every rung has been given.
-  if (k.answer) list.push({ label: "Delete explanation", run: (button) => deleteKind(entry, mode, button) });
+  if (k.answer) list.push(remove);
   // The same check in another language, as a fold of its own beside this one.
   const others = kindLang(mode) && k.answer
     ? CODE_LANGUAGES.map((l) => ({ id: codeKind(l.id), label: codeLabel(l.id) })).filter((o) => !entry.card?.hasSection(o.id))
@@ -1982,7 +1988,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     section.setActions(kindActions(entry, mode));
     section.setState(previous ? "done" : "empty");
     if (previous) {
-      section.setText(previous);
+      section.setText(previous, sampleGuide.label(k));
       inviteAnswer(entry, mode); // its chat was hidden while it was being replaced
     }
   };
@@ -1996,12 +2002,12 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
   const failed = (message, detail, actions) => {
     k.failure = message;
     if (previous) {
-      section.setText(previous);
+      section.setText(previous, sampleGuide.label(k));
       section.setStatus(message);
       section.setState("done");
       inviteAnswer(entry, mode); // as in restore
       // The answer is still there, and so are its buttons. This retry replaces their "Try again".
-      const have = new Set([...actions.map((a) => a.label), ...(deep ? ["Think harder (slower)"] : [])]);
+      const have = new Set([...actions.map((a) => a.label), ...(deep ? ["Think harder (slower)"] : ["Get a live answer"])]);
       actions = [...actions, ...kindActions(entry, mode, have)];
     } else {
       section.setMessage(message, detail);
@@ -2019,8 +2025,11 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     return;
   }
   if (provider.needsKey && !key) {
-    failed(`To get explanations, add your ${provider.free ? "free " : ""}${provider.name} key in Settings.`, "",
-      [{ ...openSettings, primary: true }, { ...retry, primary: false }]);
+    // In the sample there are recorded explanations: only for a kind not answered yet, so none ever takes a live one's place.
+    if (!previous && !deep && !bulk && await sampleGuide.answer(entry, mode)) return;
+    const [first, ...others] = welcome.keyActions();
+    failed(`To get explanations, add your ${provider.free ? "free " : ""}${provider.name} key.`, "",
+      [{ ...first, primary: true }, ...others, { ...retry, primary: false }]);
     return;
   }
   const option = modelChoice();
@@ -2294,13 +2303,13 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       section.chat.show(k.chat);
     }
     Object.assign(k, {
-      answer: body, deep, deepNote: deep ? deepNote : "", busy: false, out: [], study: {}, fresh: [], ...made, cutOff: !!result.cutOff, wordsOnly, style: styled, styleChoice: styled ? style : null, summaryLength: level, summaryType: fit?.type || "", summaryOwn: own, summaryRaised: !!fit?.raised,
+      answer: body, recorded: null, deep, deepNote: deep ? deepNote : "", busy: false, out: [], study: {}, fresh: [], ...made, cutOff: !!result.cutOff, wordsOnly, style: styled, styleChoice: styled ? style : null, summaryLength: level, summaryType: fit?.type || "", summaryOwn: own, summaryRaised: !!fit?.raised,
       // Hints: a new first hint starts the ladder again, with its own solution.
       ...(mode === "hints" && { solution, rung: 1, branch: null }),
       take: (k.take || 0) + 1, // a replacement is a new take, even with the same words
       provider: provider.name, model: result.model,
       // A replaced answer keeps the first key (a new highlight of the same lines asks that), so it is still a twin.
-      requestKey: previous ? k.requestKey || requestKey : requestKey,
+      requestKey: previous && !k.recorded ? k.requestKey || requestKey : requestKey,
     });
     section.setLabel(labelOf(entry, mode));
     section.setText(k.answer);
@@ -2568,6 +2577,19 @@ const hints = createHints({
   askFollowUp, kindActions, inviteAnswer, persistNote, prepare, boxPlace, showRequest, settings,
   get doc() { return doc; },
 });
+
+// The sample PDF read without a key.
+const sampleGuide = createSampleGuide({
+  entries, sidebar, viewer, forgotten, hasAnswer, noteActions, kindActions, ask, addKind, removeKind, startNote, discardNote, showAnswer, persistNote,
+  keyActions: () => welcome.keyActions(),
+  get doc() { return doc; },
+});
+$("settingsDialog").addEventListener("close", () => sampleGuide.refresh());
+// A key was saved with the steps on the start screen, or in the window over a PDF.
+function keySaved(provider) {
+  sampleGuide.refresh();
+  if (viewer.hasDocument()) sidebar.notice(`Your ${provider.name} key works. Highlight anything, here or in a PDF of your own, for a live answer.`);
+}
 
 // Everything is wired up (tests wait for this).
 document.documentElement.dataset.ready = "1";

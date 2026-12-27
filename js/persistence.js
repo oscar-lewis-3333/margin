@@ -6,7 +6,7 @@
 import { newId, saveNote, noteById, deleteNote, notesFor, watchNotes, askToKeep } from "./store.js";
 import { settleTwins } from "./twins.js";
 import { mergeNote, same } from "./notes.js";
-import { migrate, recordOf, kindOf, kindFrom, contentOf, contentIn } from "./notemodel.js";
+import { migrate, recordOf, kindOf, kindFrom, contentOf, contentIn, liveOrOwn } from "./notemodel.js";
 import { shortDate } from "./replyutil.js";
 import { jobs, dropJobs } from "./jobs.js";
 
@@ -70,7 +70,8 @@ export function createPersistence(ctx) {
     entry.base = mine;
     // Saved. Shown only if its document is still open and it was not deleted meanwhile.
     if (forgotten(entry) || entry.removed) return;
-    if (!askedToKeep) { askedToKeep = true; askToKeep(); }
+    // Some browsers put the question to the reader: not on a first look at the sample.
+    if (!askedToKeep && liveOrOwn(mine)) { askedToKeep = true; askToKeep(); }
     entries.set(note.id, entry);
     adopt(entry, written); // what another tab had added
     if (first && ![...jobs].some((job) => job.entry === entry)) await settleTwin(entry, written);

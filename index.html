@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.27-19";
-    window.MARGIN_FINGERPRINT = "4388bd0b94323cb2";
+    window.MARGIN_VERSION = "2026.12.27-22";
+    window.MARGIN_FINGERPRINT = "c324445ce4a49027";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -72,6 +72,8 @@
       "replyutil.js",
       "review.js",
       "sample.js",
+      "sampleanswers.js",
+      "sampleguide.js",
       "scale.js",
       "sections.js",
       "settings.js",
@@ -167,6 +169,11 @@
         <button class="btn small" id="scanTipClose" type="button">Got it</button>
       </div>
     </div>
+    <div id="sampleTip" class="tip at-foot" role="status" hidden>
+      <p><strong>Highlight any sentence to have it explained.</strong> This sample needs no key. Or start here:</p>
+      <div class="starts"></div>
+      <button class="btn icon plain tip-close" id="sampleTipClose" type="button" aria-label="Close">×</button>
+    </div>
     <span class="spacer"></span>
     <span id="mockBadge" class="badge" hidden>Practice mode: sample answers, no key needed</span>
     <button class="btn" id="sidebarToggle" type="button" aria-controls="sidebar" aria-expanded="false" hidden>Show panel</button>
@@ -199,8 +206,14 @@
             <button class="btn small" id="recentMore" type="button" hidden></button>
           </section>
 
+          <section id="tryNow" aria-labelledby="tryTitle" hidden>
+            <h2 id="tryTitle">Try it now, with no key</h2>
+            <div class="row center" id="tryRow"></div>
+            <p class="hint">Three pages of maths with their explanations ready. Nothing you highlight in it is sent anywhere.</p>
+          </section>
+
           <div id="setup" class="setup" hidden>
-            <h2>Get a free key (1 minute)</h2>
+            <h2 id="setupTitle">Get a free key (1 minute)</h2>
             <p class="hint">Explanations come from Google Gemini, which is free to use with your own key.</p>
             <ol>
               <li>Open <a id="setupLink" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio's key page</a>
@@ -225,7 +238,8 @@
           <p id="openError" class="error" role="alert" hidden></p>
 
           <h2 id="startTitle">Open something to read</h2>
-          <div class="row center">
+          <p id="ownNote" class="hint" hidden>You can read any PDF without a key. Explanations of it need one.</p>
+          <div class="row center" id="startRow">
             <button class="btn primary" id="sampleBtn" type="button">Try the sample PDF</button>
             <button class="btn" id="chooseBtn" type="button">Choose a PDF</button>
           </div>
@@ -233,7 +247,7 @@
             For an equation or a figure, press <b>Draw a box</b> and drag round it.</p>
 
           <p class="privacy-short">
-            What you highlight, a picture of it, earlier text from the document, and any follow-up questions you ask
+            <span id="privacyStart">What</span> you highlight, a picture of it, earlier text from the document, and any follow-up questions you ask
             are sent to the provider you choose, and to no one else. Free services may use what you send to improve their models.
             Your notes stay in this browser, and so do copies of recent PDFs unless you turn that off in Settings.
             <button class="linklike" id="privacyOpen" type="button">Privacy details</button>
@@ -301,10 +315,15 @@
         <button class="btn small" id="bulkStop" type="button">Stop</button>
       </div>
       <div id="pending" class="pending" hidden></div>
-      <p id="sidebarEmpty" class="hint sidebar-empty">
-        Highlight a passage in the PDF and its explanation appears here.
-        For an equation, a figure or a scanned page, press Draw a box and drag around it.
-      </p>
+      <div id="sidebarEmpty" class="hint sidebar-empty">
+        <p id="emptyHint">Highlight a passage in the PDF and its explanation appears here.
+          For an equation, a figure or a scanned page, press Draw a box and drag around it.</p>
+        <div id="sampleStarts" hidden>
+          <p>Highlight any sentence and its explanation appears here. This sample needs no key.</p>
+          <p>Or start with one of these:</p>
+          <div class="starts"></div>
+        </div>
+      </div>
       <div id="cards"></div>
       <div id="review"></div>
       <div id="saved" aria-label="Saved flashcards"></div>
@@ -415,6 +434,11 @@
     </form>
   </dialog>
 
+  <dialog id="keyDialog" aria-labelledby="setupTitle">
+    <div id="keySteps"></div>
+    <form method="dialog" class="row"><span class="spacer"></span><button class="btn" type="submit">Not now</button></form>
+  </dialog>
+
   <dialog id="bulkDialog" aria-labelledby="bulkTitle">
     <h2 id="bulkTitle">Make flashcards for this PDF</h2>
     <div class="settings-pair">
@@ -455,7 +479,8 @@
       <p>When you ask for an explanation, <span data-app-name></span> sends the lines you highlighted or boxed, a picture of them (of each page, for a box or Summary over several),
         text from earlier in the same document (so the answer can use its definitions and results), and your
         "Explain it for" description, with your teaching style when you have chosen one. The PDF file itself is not uploaded, and nothing is sent until you
-        highlight something (or press Explain, if you have turned automatic explanations off).
+        highlight something (or press Explain, if you have turned automatic explanations off). Without a key nothing is
+        sent at all: the explanations of the sample PDF come with <span data-app-name></span>.
         Make flashcards is the exception to the highlighting: it sends the text and a picture of every page you choose, once you press Make cards.</p>
       <p>When you ask a follow-up question, the same things are sent again with your question, the explanation
         it is about and that chat so far. They go to the provider chosen at that moment.</p>

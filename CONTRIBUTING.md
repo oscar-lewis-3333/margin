@@ -90,10 +90,11 @@ opening a pull request, please:
 | `js/sidebar.js`, `js/chatview.js`, `js/welcome.js`, `js/settings.js` | The side panel, the chat under an explanation, the start screen, Settings |
 | `js/store.js`, `js/notes.js` | Saved notes and answers (in the browser), markers, export |
 | `js/recent.js`, `js/recentview.js` | Recent PDFs: the list, each one's place and copy; the rows that show them |
+| `js/sample.js`, `js/sampleguide.js`, `js/sampleanswers.js` | The sample without a key: which recorded explanation a highlight gets; showing it; the recordings, word for word |
 | `js/menu.js` | What the menus behind an arrow share: how they close |
 | `js/providers/` | One file per provider, plus shared helpers |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installing the app and opening it offline |
-| `sample/` | The sample PDF, written for the project |
+| `sample/` | The sample PDF, written for the project. If it changes, its explanations must be recorded again (`tests/sample.test.mjs` says so) |
 | `tools/` | The version stamp and the git hook |
 | `vendor/` | PDF.js and KaTeX, unmodified, with their licences |
 

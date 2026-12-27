@@ -139,6 +139,9 @@ body { display: flex; flex-direction: column; }
   transform: rotate(45deg);
 }
 .tip.above::before { top: auto; bottom: -7px; transform: rotate(225deg); }
+.tip.at-foot { inset: auto 8px 16px; width: auto; max-width: 420px; margin: 0 auto; padding-right: 40px; }
+.tip.at-foot::before { display: none; }
+.tip-close { position: absolute; top: 6px; right: 6px; }
 .tip.adrift::before { display: none; } /* what it is about is off the screen */
 .toolbar-group[hidden] { display: none; }
 .brand { font-weight: 650; letter-spacing: 0.01em; margin-right: 6px; }
@@ -342,6 +345,7 @@ main {
   border-radius: 10px;
 }
 .setup[hidden] { display: none; }
+#keySteps .setup { margin: 0; padding: 0; border: 0; } /* in its window, which has an edge of its own */
 .setup ol { margin: 8px 0; padding-left: 22px; }
 .setup li { margin: 8px 0; }
 .setup-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
@@ -467,6 +471,8 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .btn.small { height: 28px; padding: 0 10px; font-size: 13.5px; }
 .sidebar-empty { margin: 16px 4px; }
 .sidebar-empty[hidden] { display: none; }
+.sidebar-empty p { margin: 0 0 10px; }
+.starts { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .pending, .card {
   background: var(--panel);
@@ -531,6 +537,7 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .card-body .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; }
 .card-body details { margin-bottom: 8px; color: var(--muted); font-size: 13px; }
 .card-message { color: var(--danger); }
+.card-message.calm { color: var(--ink); }
 /* Flashcards (flashcards.js) */
 .flash { margin-bottom: 8px; }
 .flash-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; font-size: 12.5px; color: var(--muted); }
@@ -587,6 +594,7 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .card-status[hidden], .card-timing[hidden] { display: none; }
 .card-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 10px; }
 .card-actions:empty { display: none; }
+.kind-empty .card-actions .btn { height: auto; min-height: 28px; padding-block: 4px; text-align: left; } /* the names of ideas to choose from can be long */
 
 /* A note: its name as a head that opens and closes it, then a fold per kind */
 .card.note { cursor: default; }
@@ -825,6 +833,7 @@ input, textarea, select { accent-color: var(--accent); }
 .pending .card-thumb { margin-bottom: 8px; }
 dialog label { margin-top: 10px; }
 dialog h2 + label { margin-top: 0; }
+#keySteps label { margin: 0; font-weight: 400; }
 
 /* draw-a-box mode */
 .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }

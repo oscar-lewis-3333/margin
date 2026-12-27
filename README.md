@@ -13,6 +13,9 @@ _(A short screen recording will go here.)_
 
 ## What sets it apart
 
+- **Try it before you sign up for anything.** The sample PDF needs no key:
+  highlight a sentence in it and an explanation, recorded from a real answer,
+  appears at once.
 - **Nothing to install.** It runs in your web browser, from a web page. No
   account with us, no download, no server of ours in between.
 - **A free key in about a minute.** It works with Google Gemini's free tier:
@@ -71,19 +74,21 @@ _(A short screen recording will go here.)_
 It also keeps your explanations as notes beside the passages, brings them back
 when you open the same PDF again, works in light and dark mode, on tablets and
 narrow screens, largely by keyboard, and offline once opened (explanations
-themselves need the internet).
+themselves need the internet, except those recorded for the sample PDF).
 
 ## Using it
 
 **On the web:** open `https://<your-username>.github.io/<repository>/` _(the
 address will be added here once the site is published)_.
 
-1. The start screen offers **Get a free key (1 minute)**. Follow the three
-   steps to get a free Google Gemini key and paste it in. Or press **Use my
-   own key** to choose another provider.
-2. Press **Try the sample PDF**, or open your own PDF (or drop it onto the page).
-3. Highlight a sentence. Its explanation appears in the panel on the right.
-   For an equation or a figure, press **Draw a box** and drag round it.
+1. Press **Try the sample PDF** and highlight a sentence. Its explanation
+   appears in the panel on the right. For an equation or a figure, press
+   **Draw a box** and drag round it. No key is needed: these explanations were
+   recorded from Claude Haiku 5.5, and each one says so.
+2. For your own PDFs you need a key. The start screen, or **Get a free key**
+   under any explanation, takes you through three steps to a free Google
+   Gemini key. Or press **Use my own key** to choose another provider.
+3. Open your own PDF (or drop it onto the page) and highlight away.
 
 Settings lets you choose the provider, describe who the explanations are for,
 and turn off automatic explanations (a highlight then waits for you to press

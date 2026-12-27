@@ -1,5 +1,5 @@
-// The start screen: a one-minute route to a free key, the sample PDF, and the
-// short privacy note. Shown whenever no document is open.
+// The start screen: the sample PDF, a one-minute route to a free key, and the
+// short privacy note. Shown whenever no document is open. The key steps also open in a window over a PDF.
 import { PROVIDERS, chooseProvider, chosenProvider, getProvider, isMock } from "./providers/index.js";
 import { friendlyMessage } from "./providers/errors.js";
 import { loadKey, storeKey } from "./settings.js";
@@ -8,15 +8,25 @@ import { SAMPLE } from "./sample.js";
 const $ = (id) => document.getElementById(id);
 
 // openFile(file): open a PDF. pickFile(): ask the reader for one. openSettings(focus): open the Settings panel.
-export function initWelcome({ openFile, pickFile, openSettings }) {
+// onKey(provider): a key was saved here.
+export function initWelcome({ openFile, pickFile, openSettings, onKey }) {
   const free = PROVIDERS.find((p) => p.recommended) || PROVIDERS[0]; // the free route: Gemini
   $("setupLink").href = free.keyUrl;
 
-  // Show the key steps only while the provider in use has no key.
+  // The key steps show only while the provider in use has no key. Then the sample, which needs none, comes before them,
+  // and the reader's own PDFs, which do, after.
   function refresh() {
     const provider = chosenProvider();
     const needsKey = !isMock && !loadKey();
+    const back = !$("recent").hidden; // they have opened PDFs here before
     $("setup").hidden = !needsKey;
+    $("tryNow").hidden = !needsKey;
+    $(needsKey ? "tryRow" : "startRow").prepend($("sampleBtn"));
+    $("startTitle").textContent = needsKey ? "Open your own PDF" : back ? "Open something else" : "Open something to read";
+    $("ownNote").hidden = !needsKey;
+    $("chooseBtn").classList.toggle("primary", back); // who has been here before wants their own
+    $("sampleBtn").classList.toggle("primary", !back);
+    $("privacyStart").textContent = needsKey ? "Once you add a key, what" : "What";
     $("setupDone").hidden = needsKey || isMock;
     $("setupDone").textContent = `Ready: explanations will come from ${provider.name}. You can change this in Settings.`;
   }
@@ -46,8 +56,10 @@ export function initWelcome({ openFile, pickFile, openSettings }) {
       chooseProvider(free.id);
       $("setupKey").value = "";
       say("");
+      keyDialog.close(); // it may be closed already: the key was still being tested
       refresh();
-      $("sampleBtn").focus();
+      if (!$("emptyState").hidden) $("sampleBtn").focus();
+      onKey(free);
     } catch (err) {
       say(friendlyMessage(err, free.name), "bad");
     } finally {
@@ -57,7 +69,23 @@ export function initWelcome({ openFile, pickFile, openSettings }) {
   }
   $("setupSave").addEventListener("click", saveAndTest);
   $("setupKey").addEventListener("keydown", (e) => { if (e.key === "Enter") saveAndTest(); });
-  $("setupOwn").addEventListener("click", () => openSettings("provider"));
+  $("setupOwn").addEventListener("click", () => { keyDialog.close(); openSettings("provider"); });
+
+  // The same steps in a window over the PDF, so that nothing on the page is lost. There is one set of them: it is moved.
+  const keyDialog = $("keyDialog");
+  const home = document.createComment("the key steps");
+  $("setup").before(home);
+  function openSetup() {
+    $("keySteps").append($("setup"));
+    $("setup").hidden = false;
+    keyDialog.showModal();
+  }
+  keyDialog.addEventListener("close", () => { home.after($("setup")); refresh(); });
+  // What to offer a reader who has no key. One who has chosen another provider is not moved off it unasked.
+  function keyActions() {
+    if (chosenProvider() === free) return [{ label: "Get a free key", run: openSetup }];
+    return [{ label: "Open Settings", run: () => openSettings() }, { label: `Use ${free.name} free instead`, run: openSetup }];
+  }
 
   $("chooseBtn").addEventListener("click", () => pickFile());
   $("openBtn").addEventListener("click", () => pickFile());
@@ -88,5 +116,5 @@ export function initWelcome({ openFile, pickFile, openSettings }) {
   }
   $("privacyOpen").addEventListener("click", () => $("privacyDialog").showModal());
 
-  return { refresh, openSample };
+  return { refresh, openSample, keyActions };
 }

@@ -31,8 +31,9 @@ export function removedWords(item, tally, copyGone = true) {
 export const askAgainWords = (item) =>
   "Choose the same file again to " + (item.page > 1 ? `go back to page ${item.page}.` : "open it.");
 
-// onOpen(item): a row was pressed. openDoc(): the open PDF's id, or null when none is open.
-export function createRecentView({ onOpen, openDoc }) {
+// onOpen(item): a row was pressed. openDoc(): the open PDF's id, or null when none is open. onRows(): the list on the
+// start screen came or went.
+export function createRecentView({ onOpen, openDoc, onRows }) {
   const $ = (id) => document.getElementById(id);
   const menu = $("recentMenu");
   const tallies = new Map(); // id -> how many notes it has
@@ -88,10 +89,10 @@ export function createRecentView({ onOpen, openDoc }) {
     for (const [id, { removal }] of gone) if (!removal.valid() || listed.some((r) => r.id === id)) gone.delete(id);
     const rows = [...listed, ...[...gone.values()].map((g) => g.item)].sort((a, b) => b.openedAt - a.openedAt);
     const doc = openDoc();
-    $("recent").hidden = !rows.length;
-    $("startTitle").textContent = rows.length ? "Open something else" : "Open something to read";
-    $("chooseBtn").classList.toggle("primary", !!rows.length); // who has been here before wants their own
-    $("sampleBtn").classList.toggle("primary", !rows.length);
+    if ($("recent").hidden !== !rows.length) {
+      $("recent").hidden = !rows.length;
+      onRows();
+    }
     if (!doc) {
       draw($("recentList"), all ? rows : rows.slice(0, SHOWN), focus);
       $("recentMore").hidden = all || rows.length <= SHOWN;

@@ -9,7 +9,7 @@ import { createChatView, pointTo } from "./chatview.js";
 const WIDTH_KEY = "margin.sidebarWidth";
 const OPEN_KEY = "margin.sidebarOpen";
 const MIN_WIDTH = 260;
-const narrow = () => window.matchMedia("(max-width: 760px)").matches;
+export const narrow = () => window.matchMedia("(max-width: 760px)").matches;
 
 function remember(name, value) {
   try { localStorage.setItem(name, value); } catch { /* preference not kept */ }
@@ -346,6 +346,10 @@ export function createSidebar() {
     noteActions.className = "card-actions note-actions";
     const ownNote = createOwnNote({ makeButton, ...own });
     inner.append(picture, jump, ownNote.el, list, noteActions);
+    // Leaving that box folds its tools away, and what is under it moves up: a button there stays put until the press lands.
+    inner.addEventListener("pointerdown", (e) => {
+      if (ownNote.el.contains(document.activeElement) && e.target.closest("button") && !ownNote.el.contains(e.target)) e.preventDefault();
+    });
     el.append(head, inner);
 
     const label = () => [lastPage > page ? `Pages ${page}–${lastPage}` : "Page " + page, when].filter(Boolean).join(" · ");
@@ -498,6 +502,10 @@ export function createSidebar() {
     const body = document.createElement("div");
     body.className = "card-body";
     body.setAttribute("aria-live", "polite");
+    // Under an answer that was recorded: says so (see setText).
+    const origin = document.createElement("p");
+    origin.className = "card-status card-origin";
+    origin.hidden = true;
     const status = document.createElement("p");
     status.className = "card-status";
     status.hidden = true;
@@ -527,7 +535,7 @@ export function createSidebar() {
         openSettings: () => chat.openSettings(),
       } : null,
     });
-    el.append(summary, body, status, timing, actions, sent, compare, talk.el);
+    el.append(summary, body, origin, status, timing, actions, sent, compare, talk.el);
 
     // Opening the fold asks the app for the answer, unless the app opened it itself.
     let quiet = false;
@@ -538,6 +546,10 @@ export function createSidebar() {
 
     let latest = null;
     let frame = 0;
+    const setOrigin = (text) => {
+      origin.textContent = text;
+      origin.hidden = !text;
+    };
     const HINTS = { empty: "", busy: "thinking…", done: "", failed: "did not work" };
     return {
       el,
@@ -556,6 +568,7 @@ export function createSidebar() {
       },
       loading(text = "Thinking") {
         latest = null;
+        setOrigin("");
         body.textContent = "";
         const p = document.createElement("p");
         p.className = "loading";
@@ -564,11 +577,14 @@ export function createSidebar() {
       },
       clear() {
         latest = null;
+        setOrigin("");
         body.textContent = "";
       },
       // Called many times while a reply streams in; draws at most once per frame.
-      setText(text) {
+      // from: for a recorded answer, the line that says so. It goes with the text, so neither is ever shown for the other's.
+      setText(text, from = "") {
         latest = text;
+        setOrigin(from);
         if (frame) return;
         frame = requestAnimationFrame(() => {
           frame = 0;
@@ -577,12 +593,13 @@ export function createSidebar() {
           else { renderReply(body, latest); addCopyButtons(body); }
         });
       },
-      // A plain-English message in place of an answer, with technical text tucked away.
-      setMessage(message, detail = "") {
+      // A plain-English message in place of an answer, with technical text tucked away. calm: nothing went wrong.
+      setMessage(message, detail = "", { calm = false } = {}) {
         latest = null;
+        setOrigin("");
         body.textContent = "";
         const m = document.createElement("p");
-        m.className = "card-message";
+        m.className = "card-message" + (calm ? " calm" : "");
         m.textContent = message;
         body.append(m);
         if (detail) {

@@ -63,6 +63,7 @@ export function installPage({ search = "?mock=1" } = {}) {
     createElement: (tag) => element(tag),
     createElementNS: (ns, tag) => element(tag),
     createTextNode: () => element(),
+    createComment: () => element(),
     createRange: () => element(),
     createDocumentFragment: () => element(),
     querySelector: () => element(),

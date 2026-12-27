@@ -754,6 +754,18 @@ Part 7 (2026-12-16)
      "Delete all" (97) takes the list and the copies too, whether or not the
      notes could be deleted, and 98's wording covers them. The open question
      is Safari: whether a copy kept one day still opens the next.
+118. **The sample needs no key** (2026-12-27; changes 74, 75 and the end of
+     79). Claude Haiku 5.5 was asked the exact requests Margin makes for 20
+     places in the sample, at the default level and style, and its 33 replies
+     are kept word for word in `js/sampleanswers.js` (the owner's choice, over
+     writing them by hand). Without a key, a highlight is answered by where it
+     lies on the page; several ideas at once, blank paper and the kinds not
+     recorded each get a plain sentence and something to press. Every such
+     answer is labelled, on the card and in the export, and never takes the
+     place of a live one. The start screen puts the sample first, then the key
+     steps, then the reader's own PDFs. The key steps also open over a PDF
+     ("Get a free key"). If the sample PDF changes, a test fails until its
+     answers have been recorded again.
 
 ## Known gaps and risks
 

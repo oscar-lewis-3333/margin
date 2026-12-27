@@ -22,13 +22,15 @@ export function orderOf(selection) {
   return selection.firstPage + (tops.length ? Math.min(...tops) : 0) * 0.999;
 }
 
-export const kindFrom = (a) => ({ answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", cutOff: !!a.cutOff, wordsOnly: a.wordsOnly || "", style: a.style || "", styleChoice: a.styleChoice || null, summaryLength: a.summaryLength || "", summaryType: a.summaryType || "", summaryOwn: a.summaryOwn || "", summaryRaised: !!a.summaryRaised, solution: a.solution || "", rung: a.rung || 0, branch: a.branch || null, provider: a.provider, model: a.model, requestKey: a.requestKey, chat: a.chat || [], out: a.out || [], fresh: a.fresh || [], study: a.study || {} });
+export const kindFrom = (a) => ({ answer: a.answer, deep: !!a.deep, deepNote: a.deepNote || "", cutOff: !!a.cutOff, wordsOnly: a.wordsOnly || "", recorded: a.recorded || null, style: a.style || "", styleChoice: a.styleChoice || null, summaryLength: a.summaryLength || "", summaryType: a.summaryType || "", summaryOwn: a.summaryOwn || "", summaryRaised: !!a.summaryRaised, solution: a.solution || "", rung: a.rung || 0, branch: a.branch || null, provider: a.provider, model: a.model, requestKey: a.requestKey, chat: a.chat || [], out: a.out || [], fresh: a.fresh || [], study: a.study || {} });
 
 export const recordOf = (k) => ({
   answer: k.answer, deep: k.deep, deepNote: k.deepNote, provider: k.provider, model: k.model, requestKey: k.requestKey,
-  ...(k.cutOff && { cutOff: true }), ...(k.wordsOnly && { wordsOnly: k.wordsOnly }), ...(k.style && { style: k.style, styleChoice: k.styleChoice }), ...(k.summaryLength && { summaryLength: k.summaryLength }), ...(k.summaryType && k.summaryType !== "paragraph" && { summaryType: k.summaryType }), ...(k.summaryRaised && { summaryRaised: true }), ...(k.summaryType === "other" && k.summaryOwn && { summaryOwn: k.summaryOwn }),
+  ...(k.cutOff && { cutOff: true }), ...(k.wordsOnly && { wordsOnly: k.wordsOnly }), ...(k.recorded && { recorded: k.recorded }), ...(k.style && { style: k.style, styleChoice: k.styleChoice }), ...(k.summaryLength && { summaryLength: k.summaryLength }), ...(k.summaryType && k.summaryType !== "paragraph" && { summaryType: k.summaryType }), ...(k.summaryRaised && { summaryRaised: true }), ...(k.summaryType === "other" && k.summaryOwn && { summaryOwn: k.summaryOwn }),
   ...(k.solution && { solution: k.solution, rung: k.rung }), ...(k.branch && { branch: k.branch }), ...(k.chat.length && { chat: k.chat }), ...(k.out?.length && { out: k.out }), ...(k.fresh?.length && { fresh: k.fresh }), ...(Object.keys(k.study || {}).length && { study: k.study }),
 });
+// Whether a note holds something that only the reader could bring back: not one that is all recorded answers (sample.js).
+export const liveOrOwn = ({ own, answers }) => !!own || Object.values(answers).some((a) => !a.recorded);
 export function contentOf(entry) {
   const answers = {};
   for (const [mode, k] of Object.entries(entry.kinds)) if (k.answer) answers[mode] = recordOf(k);
