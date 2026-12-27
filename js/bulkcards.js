@@ -130,7 +130,7 @@ export function createBulkCards(ctx) {
     say([
       `Made cards for ${done} of ${plural(sections.length, "section")} · ${plural(cards, "card")}.`,
       missed.length ? `Did not work: pages ${missed.map(pagesOf).join(", ")}. ${why}` : "",
-      "Press Make flashcards again to do the rest.",
+      "Press More › Make flashcards again to do the rest.",
     ].filter(Boolean).join(" "), false);
   }
 

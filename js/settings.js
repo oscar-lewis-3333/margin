@@ -120,7 +120,8 @@ export const pictureOverPdf = () => read(PICTURE_OVER_PDF_NAME) !== "0";
 
 // onLanguage(): the code language changed (menus show its name).
 // onTiming(): "Show timing on cards" changed (cards gain or lose its buttons).
-export function initSettings({ onLanguage = () => {}, onTiming = () => {} } = {}) {
+// onChoices(): what is chosen after each highlight changed (the panel's pickers come or go).
+export function initSettings({ onLanguage = () => {}, onTiming = () => {}, onChoices = () => {} } = {}) {
   const $ = (id) => document.getElementById(id);
   const dialog = $("settingsDialog");
   const input = $("keyInput");
@@ -297,12 +298,16 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {} } = {}
     $("testEarlier").checked = testing.saved.earlier();
     $("appVersion").textContent = APP_NAME + " version " + (window.MARGIN_VERSION || "unknown");
     $("testing").open = false;
+    $("moreSettings").open = focus === "switch"; // the model list is in there
     dialog.showModal();
     fitReader();
     if (!styleNote.hidden) fit(styleNote);
     if (!ownBox.hidden) fit(ownBox);
     (focus === "switch" ? modelSelect : focus === "provider" ? providerSelect : input).focus();
   }
+
+  // A box measures as nothing while the fold is closed.
+  $("moreSettings").addEventListener("toggle", () => { if ($("moreSettings").open && !ownBox.hidden) fit(ownBox); });
 
   $("settingsBtn").addEventListener("click", () => open());
   providerSelect.addEventListener("change", () => {
@@ -323,13 +328,12 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {} } = {}
     input.type = e.target.checked ? "text" : "password";
   });
   $("autoExplain").addEventListener("change", (e) => write(autoName(chosenProvider()), e.target.checked ? "1" : "0"));
-  $("chooseMode").addEventListener("change", (e) => write(CHOOSE_NAME, e.target.checked ? "1" : null));
-  $("chooseSummaryLength").addEventListener("change", (e) => write(CHOOSE_LENGTH_NAME, e.target.checked ? "1" : null));
+  $("chooseMode").addEventListener("change", (e) => { write(CHOOSE_NAME, e.target.checked ? "1" : null); onChoices(); });
+  $("chooseSummaryLength").addEventListener("change", (e) => { write(CHOOSE_LENGTH_NAME, e.target.checked ? "1" : null); onChoices(); });
   $("confirmDelete").addEventListener("change", (e) => setConfirmDelete(e.target.checked));
-  // Both languages can be changed in Settings and at the top of the panel;
-  // the two places are kept in step.
+  // The code language can be changed in Settings and at the top of the panel; the two are kept in step.
   const codeBoxes = [$("codeLanguage"), $("panelCode")];
-  const languageBoxes = [$("answerLanguage"), $("panelLanguage")];
+  const languageBoxes = [$("answerLanguage")];
   const showLanguages = () => {
     for (const box of codeBoxes) box.value = codeLanguageChoice();
     for (const box of languageBoxes) box.value = answerLanguage() || "English";

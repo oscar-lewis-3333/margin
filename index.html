@@ -27,12 +27,13 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.21-21";
-    window.MARGIN_FINGERPRINT = "251a59d0f69cf4e7";
+    window.MARGIN_VERSION = "2026.12.27-1";
+    window.MARGIN_FINGERPRINT = "514d2fdc544e1ed8";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
       "bulkcards.js",
+      "calm.js",
       "cards.js",
       "chatview.js",
       "compare.js",
@@ -123,7 +124,7 @@
     })();
   </script>
 </head>
-<body>
+<body class="side-closed">
   <header class="toolbar">
     <span class="brand" data-app-name></span>
     <button class="btn" id="openBtn" type="button">Open PDF</button>
@@ -131,13 +132,12 @@
 
     <div class="toolbar-group" id="docControls" hidden>
       <button class="btn icon" id="zoomOut" type="button" aria-label="Zoom out">−</button>
-      <span id="zoomLevel" class="readout" aria-live="polite">100%</span>
+      <button class="btn plain readout" id="zoomLevel" type="button" aria-live="polite" title="Fit width" aria-describedby="zoomHint">100%</button>
+      <span id="zoomHint" class="visually-hidden">Press to fit the page to the width</span>
       <button class="btn icon" id="zoomIn" type="button" aria-label="Zoom in">+</button>
-      <button class="btn" id="zoomFit" type="button">Fit width</button>
       <span id="pageInfo" class="readout"></span>
       <button class="btn" id="boxToggle" type="button" aria-pressed="false"
               title="Drag a box around an equation, a figure, or scanned pages. Drag on to the edge to take in more pages.">Draw a box</button>
-      <button class="btn" id="bulkBtn" type="button" title="Flashcards for the whole PDF, or some of its pages">Make flashcards</button>
     </div>
 
     <span id="toolbarError" class="error" role="alert" hidden></span>
@@ -158,7 +158,7 @@
     </div>
     <span class="spacer"></span>
     <span id="mockBadge" class="badge" hidden>Practice mode: sample answers, no key needed</span>
-    <button class="btn" id="sidebarToggle" type="button" aria-controls="sidebar" aria-expanded="true">Hide panel</button>
+    <button class="btn" id="sidebarToggle" type="button" aria-controls="sidebar" aria-expanded="false" hidden>Show panel</button>
     <button class="btn" id="settingsBtn" type="button">Settings</button>
   </header>
 
@@ -237,26 +237,30 @@
         <button class="side-tab" id="reviewTab" type="button" aria-pressed="false" hidden>Review</button>
         <button class="side-tab" id="savedTab" type="button" aria-pressed="false" hidden>Saved</button>
         <span class="spacer"></span>
-        <button class="btn small" id="exportNotes" type="button" hidden>Export notes</button>
+        <details id="panelMore" class="panel-more" hidden>
+          <summary class="btn small">More</summary>
+          <div class="panel-more-list">
+            <button class="btn" id="bulkBtn" type="button" title="Flashcards for the whole PDF, or some of its pages">Make flashcards</button>
+            <button class="btn" id="addPageNote" type="button" title="A note of your own on the page you are looking at">Note on this page</button>
+            <button class="btn" id="exportNotes" type="button" hidden>Export notes</button>
+          </div>
+        </details>
         <button class="btn icon plain" id="sidebarClose" type="button" aria-label="Hide the explanations panel">×</button>
       </div>
       <div class="sidebar-tools">
-        <div class="tools-row">
+        <div class="tools-row" id="toolKind">
           <label for="modeSelect">Explain as</label>
           <select id="modeSelect"></select>
         </div>
-        <div class="tools-row">
+        <div class="tools-row" id="toolLength">
           <label for="panelSummaryLength">Summary length</label>
           <select id="panelSummaryLength" title="How long a new Summary is. You can change it for each highlight; a summary can also be made shorter or longer afterwards."></select>
         </div>
-        <div class="tools-row">
+        <div class="tools-row" id="toolType">
           <label for="panelSummaryType">Summary type</label>
           <select id="panelSummaryType" title="How a new Summary is laid out: a paragraph, key points, a headline then detail, and so on. The lengths a type cannot be written at are greyed out."></select>
         </div>
-        <div class="tools-row">
-          <label for="panelLanguage">Write in</label>
-          <input id="panelLanguage" type="text" list="languageList" autocomplete="off" placeholder="English"
-                 title="The language explanations are written in. Type any language.">
+        <div class="tools-row" id="toolCode">
           <label for="panelCode">Code</label>
           <select id="panelCode" title="The language for “Test it in …”"></select>
         </div>
@@ -277,9 +281,6 @@
       <div id="bulkStatus" class="notice" role="status" hidden>
         <p id="bulkText"></p>
         <button class="btn small" id="bulkStop" type="button">Stop</button>
-      </div>
-      <div id="pageNoteRow" class="page-note-row" hidden>
-        <button class="btn small" id="addPageNote" type="button" title="A note of your own on the page you are looking at">+ Note on this page</button>
       </div>
       <div id="pending" class="pending" hidden></div>
       <p id="sidebarEmpty" class="hint sidebar-empty">
@@ -322,13 +323,6 @@
       </div>
       <p id="settingsStatus" class="status" role="status"></p>
 
-      <h3 class="settings-section">Models</h3>
-      <label for="modelChoice">For each highlight</label>
-      <select id="modelChoice"></select>
-      <label for="deepChoice">For “Think harder”</label>
-      <select id="deepChoice"></select>
-      <p class="hint">“Think harder” is slower and, on paid providers, costs more per answer.</p>
-
       <h3 class="settings-section">Explanations</h3>
       <label for="readerLevel">Explain it for</label>
       <textarea id="readerLevel" rows="2" autocomplete="off"></textarea>
@@ -337,6 +331,16 @@
       <select id="teachingStyle"></select>
       <textarea id="teachingStyleOther" rows="2" maxlength="200" autocomplete="off" aria-label="Describe how you like to be taught" placeholder="For example: short sentences, a friendly tone, an analogy and then the steps" hidden></textarea>
       <p class="hint">How Intuition, Define the terms and Why is this step true are taught, and follow-up questions about them.</p>
+      <details id="moreSettings" class="more-settings">
+        <summary>More settings</summary>
+      <h3 class="settings-section">Models</h3>
+      <label for="modelChoice">For each highlight</label>
+      <select id="modelChoice"></select>
+      <label for="deepChoice">For “Think harder”</label>
+      <select id="deepChoice"></select>
+      <p class="hint">“Think harder” is slower and, on paid providers, costs more per answer.</p>
+
+      <h3 class="settings-section">Summaries, language and code</h3>
       <label for="summaryLength">Summary length</label>
       <select id="summaryLength"></select>
       <p class="hint">How long a new Summary is. Each summary also has Shorter and Longer buttons.</p>
@@ -355,7 +359,7 @@
           <select id="codeLanguage"></select>
         </div>
       </div>
-      <p class="hint">Any language: type it in. Formulas, code and LaTeX conversions stay as they are. Both can also be changed at the top of the explanations panel.</p>
+      <p class="hint">Any language: type it in. Formulas, code and LaTeX conversions stay as they are.</p>
 
       <h3 class="settings-section">While reading</h3>
       <label class="check"><input id="autoExplain" type="checkbox" checked>
@@ -378,6 +382,7 @@
         <label class="check"><input id="testTiming" type="checkbox"> Show timing on cards (also adds What was sent until the page is reloaded, and Compare models except for Hints)</label>
         <label class="check"><input id="testPicture" type="checkbox"> Send picture</label>
         <label class="check"><input id="testEarlier" type="checkbox"> Send earlier text</label>
+      </details>
       </details>
 
       <div class="row dialog-foot">
@@ -454,7 +459,7 @@
         kept for a while, so that asking the identical question again costs nothing.</p>
       <p>Clearing this browser's data (its history, cookies and site data) deletes them. Some browsers, Safari
         among them, may also delete them on their own if <span data-app-name></span> is not opened for some weeks. Use
-        <b>Export notes</b> in the side panel to keep a copy (it includes the chats).</p>
+        <b>More › Export notes</b> in the side panel to keep a copy (it includes the chats).</p>
       <p class="row"><button class="btn" id="deleteSaved" type="button">Delete all saved notes and answers</button>
         <span id="deleteSavedStatus" class="hint" role="status"></span></p>
       <h3>Paid keys: set a spending limit</h3>

@@ -34,7 +34,7 @@ _(A short screen recording will go here.)_
   *Convert to LaTeX* gives copyable LaTeX source for printed or handwritten
   maths.
   A "Think harder" button asks a stronger model when you want more. Both
-  models can be chosen near the top of Settings.
+  models can be chosen in Settings, under More settings.
   Explanations can be written in any language you choose in Settings, while
   formulas and code stay as they are.
 - **Ask back.** Press "Ask a follow-up" under any explanation to talk it
@@ -118,8 +118,8 @@ Every provider is called directly from your browser.
   read them.
 - **Saved notes** are kept in your browser only and never sent anywhere.
   Clearing the browser's data deletes them, and some browsers (Safari among
-  them) may delete them after some weeks without a visit. Use **Export notes**
-  to keep a copy (it includes the chats).
+  them) may delete them after some weeks without a visit. Use **More › Export
+  notes** to keep a copy (it includes the chats).
 - **Paid keys:** set a monthly spending limit in the provider's account.
 
 ## Running it on your own computer

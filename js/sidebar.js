@@ -19,6 +19,18 @@ function recall(name) {
 
 export const mac = /Mac|iPhone|iPad/.test(navigator.userAgentData?.platform || navigator.platform || "");
 
+// Off a Mac, an arrow or a letter on a closed list picks something at once, and here a pick asks the
+// model or deletes. So those keys open the list instead.
+export function openOnKeys(menu) {
+  menu.addEventListener("keydown", (e) => {
+    if (mac || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!/^(Arrow\w+|Home|End|Page(Up|Down)|\S)$/.test(e.key)) return;
+    try { if (menu.matches(":open")) return; } catch { /* a browser without :open */ }
+    e.preventDefault();
+    try { menu.showPicker(); } catch { /* Space still opens it */ }
+  });
+}
+
 function makeButton(label, run, primary = false) {
   const b = document.createElement("button");
   b.type = "button";
@@ -74,8 +86,14 @@ export function createSidebar() {
     if (keep && !narrow()) remember(OPEN_KEY, open ? "1" : "0");
   }
   const isOpen = () => !document.body.classList.contains("side-closed");
-  // Wide screens: open unless the user closed it. Narrow screens: closed until needed.
-  showPanel(narrow() ? false : recall(OPEN_KEY) !== "0", false);
+  // Closed until there is a PDF to explain.
+  showPanel(false, false);
+  // Wide screens: then open unless the user closed it. Narrow screens: closed until needed.
+  function documentOpened() {
+    if (!toggleBtn.hidden) return; // another PDF: the panel stays as it is
+    toggleBtn.hidden = false;
+    if (!narrow() && recall(OPEN_KEY) !== "0") showPanel(true, false);
+  }
   toggleBtn.addEventListener("click", () => showPanel(!isOpen()));
   $("sidebarClose").addEventListener("click", () => showPanel(false));
 
@@ -110,6 +128,24 @@ export function createSidebar() {
     e.preventDefault();
   });
 
+  // ---- the panel's More menu ----
+  const more = $("panelMore");
+  const closeMore = () => {
+    if (more.contains(document.activeElement)) more.querySelector("summary").focus(); // not left on a hidden button
+    more.open = false;
+  };
+  // Before the button's own action, so that what it opens takes the focus.
+  more.addEventListener("click", (e) => { if (e.target.closest("button")) closeMore(); }, true);
+  document.addEventListener("pointerdown", (e) => { if (more.open && !more.contains(e.target)) more.open = false; }, true);
+  more.addEventListener("focusout", (e) => { if (e.relatedTarget && !more.contains(e.relatedTarget)) more.open = false; });
+  // Wherever the focus is: Safari does not move it to a menu that is clicked.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !more.open) return;
+    e.preventDefault(); // one thing per press: a waiting highlight stays
+    e.stopPropagation();
+    closeMore();
+  }, true);
+
   // ---- the three tabs ----
   const TABS = ["notes", "review", "saved"];
   function showTab(name) {
@@ -132,10 +168,11 @@ export function createSidebar() {
   // onDismiss: the reader closed it (×, or Escape in app.js), e.g. a box drawn by mistake.
   // choices: a list of kinds to choose from, none standing out until pointed at.
   // heading: a line above the choices that says what they choose.
+  // more: further choices, behind a "More…" button.
   // menu: lists and boxes under it, with a button that goes on with what is chosen (see the fields below):
   // { fields: [{ label, options: [{ label, value }], value, allowed, visible } or { label, text: true, placeholder,
   // maxLength, visible, note(values) (a line under it) }], fix, ready, action (the button), run(values) }.
-  function setPending(quote, choices, onDismiss, { choices: picking = false, heading = "", menu = null, own = null } = {}) {
+  function setPending(quote, choices, onDismiss, { choices: picking = false, more: others = [], heading = "", menu = null, own = null } = {}) {
     pending.textContent = "";
     // own: { save(text), focus() }: a box under the choices for the reader's own note. A choice is
     // handed what was typed; leaving the box without choosing saves it as a note.
@@ -206,7 +243,19 @@ export function createSidebar() {
       });
       row.append(...wraps, go);
       refresh();
-    } else for (const { label, run, primary } of list) row.append(makeButton(label, () => run(take()), primary));
+    } else {
+      const button = ({ label, run, primary }) => makeButton(label, () => run(take()), primary);
+      row.append(...list.map(button));
+      if (others.length) row.append(makeButton("More…", (b) => {
+        const shown = others.map(button);
+        b.before(...shown);
+        // Before the button goes: focus leaving this area saves what was typed. Someone still typing is left to it.
+        if (document.activeElement === b) shown[0].focus();
+        b.remove();
+      }));
+    }
+    // The second half of a double-click on "More…" lands on the choice that took its place.
+    if (others.length) row.addEventListener("click", (e) => { if (e.detail > 1) e.stopPropagation(); }, true);
     const title = heading && Object.assign(document.createElement("p"), { className: "pending-heading", textContent: heading });
     const area = document.createElement("div");
     area.append(close, q, ...(title ? [title] : []), row);
@@ -574,7 +623,7 @@ export function createSidebar() {
   }
 
   // Buttons { label, run, primary }, or a menu { label, choices: [{ id, label }],
-  // onChoose(id) } whose label is its first, unselectable line.
+  // onChoose(id, menu) } whose label is its first, unselectable line.
   function fillActions(target, items) {
     target.textContent = "";
     for (const item of items) {
@@ -583,16 +632,18 @@ export function createSidebar() {
       const menu = document.createElement("select");
       menu.className = "kind-menu";
       menu.setAttribute("aria-label", item.label);
+      menu.classList.toggle("more", item.label === "More…");
       const first = new Option(item.label, "");
       first.disabled = true;
       first.selected = true;
       menu.add(first);
       for (const c of item.choices) menu.add(new Option(c.label, c.id));
+      openOnKeys(menu);
       // Back to its label, so the same choice can be made again.
       menu.addEventListener("change", () => {
         const id = menu.value;
         menu.selectedIndex = 0;
-        item.onChoose(id);
+        item.onChoose(id, menu); // the menu, for a pop-up to point at
       });
       target.append(menu);
     }
@@ -641,5 +692,5 @@ export function createSidebar() {
     refreshEmpty();
   }
 
-  return { open: () => showPanel(true, false), isOpen, setTabs, showTab, addNote, collapseAll, setPending, clearPending, notice, clearCards };
+  return { open: () => showPanel(true, false), isOpen, documentOpened, setTabs, showTab, addNote, collapseAll, setPending, clearPending, notice, clearCards };
 }

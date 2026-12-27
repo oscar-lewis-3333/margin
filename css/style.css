@@ -409,7 +409,7 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .side-tab:first-child { padding-left: 0; }
 .side-tab[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); }
 /* One tab at a time (sidebar.js). A notice shows on either. */
-#review, #saved, #sidebar:is([data-tab="review"], [data-tab="saved"]) > :is(.sidebar-tools, #pageNoteRow, #pending, #sidebarEmpty, #cards) { display: none; }
+#review, #saved, #sidebar:is([data-tab="review"], [data-tab="saved"]) > :is(.sidebar-tools, #pending, #sidebarEmpty, #cards) { display: none; }
 #sidebar[data-tab="review"] > #review, #sidebar[data-tab="saved"] > #saved { display: block; }
 .review-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
 .review-summary { margin: 0; font-size: 13.5px; color: var(--muted); }
@@ -500,8 +500,6 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .flash-edit { margin-bottom: 8px; }
 .flash-note { margin: 8px 0 0; }
 .own-note { margin: 8px 0; }
-.page-note-row { margin-bottom: 10px; }
-.page-note-row[hidden] { display: none; }
 .flash-edit .composer-box { width: 100%; box-sizing: border-box; max-height: 260px; overflow-y: auto; }
 .flash-edit:not(:focus-within) > :is(.composer-bar, .composer-pad, .composer-peek) { display: none; }
 .flash-how { margin: 0; font-size: 12px; color: var(--muted); }
@@ -634,6 +632,7 @@ button.note-chevron { padding: 0; font: inherit; background: none; border: none;
   border: 1px solid var(--line);
   border-radius: 6px;
 }
+.kind-menu.more { width: 80px; } /* not as wide as its longest choice */
 @media (prefers-reduced-motion: no-preference) {
   .note-chevron::before, .kind > summary::before { transition: transform 0.15s; }
 }
@@ -721,22 +720,11 @@ input, textarea, select { accent-color: var(--accent); }
 
 /* panel tools, notes, card pictures */
 .sidebar-tools { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; font-size: 14px; }
+.sidebar-tools:not(:has(> .tools-row:not([hidden]))) { display: none; } /* nothing to pick: no gap either */
 .tools-row { display: flex; align-items: center; gap: 8px; }
+.tools-row[hidden] { display: none; }
 .tools-row label { flex: none; min-width: 5.2em; color: var(--muted); }
-.tools-row label + select, .tools-row label + input { flex: 1; }
-.tools-row label[for="panelCode"] { min-width: 0; }
-.sidebar-tools input {
-  min-width: 0;
-  width: 100%;
-  height: 30px;
-  box-sizing: border-box;
-  padding: 0 8px;
-  font: inherit;
-  color: var(--ink);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
+.tools-row label + select { flex: 1; }
 .sidebar-tools select {
   flex: 1;
   min-width: 0;
@@ -811,6 +799,9 @@ dialog { max-height: calc(100vh - 24px); overflow-y: auto; }
 .testing > summary { cursor: pointer; font-weight: 600; color: var(--muted); padding: 2px 0; }
 .testing { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); }
 .testing[open] > summary { margin-bottom: 6px; }
+.more-settings { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); }
+.more-settings > summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
+.more-settings > summary + .settings-section { margin-top: 10px; padding-top: 0; border-top: 0; }
 .dialog-foot { margin-top: 14px; }
 dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
 .card-compare { border-top: 1px solid var(--line); cursor: default; }
@@ -850,7 +841,8 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
   .btn { min-height: 40px; }
   .btn.icon { min-width: 40px; }
   .btn.small { min-height: 36px; }
-  .sidebar-tools select, .sidebar-tools input, dialog select { min-height: 40px; }
+  .sidebar-tools select, dialog select { min-height: 40px; }
+  .kind-menu { min-height: 36px; }
   input[type="checkbox"] { width: 20px; height: 20px; }
 }
 
@@ -896,7 +888,29 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
 .note-marker-delete:focus-visible { outline: 2px solid var(--marker-delete); outline-offset: 2px; }
 @media (pointer: coarse) { .note-marker-delete { width: 22px; height: 22px; margin-left: -11px; } }
 .sidebar-head .btn.small { margin-right: 4px; }
-#exportNotes[hidden], #noticeAction[hidden] { display: none; }
+#exportNotes[hidden], #noticeAction[hidden], #sidebarToggle[hidden] { display: none; }
+#zoomLevel { padding: 0 6px; border: 1px solid var(--line); }
+#zoomLevel:hover { background: var(--hover); }
+/* The panel's More menu, hung from the panel's heading: on a narrow panel its button may be at the left. */
+.panel-more > summary { list-style: none; }
+.panel-more > summary::-webkit-details-marker { display: none; }
+.panel-more > summary::after { content: "▾"; margin-left: 5px; }
+.panel-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.panel-more-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 6px;
+  display: flex;
+  flex-direction: column;
+  min-width: 170px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px var(--shadow);
+}
+.panel-more-list .btn { justify-content: flex-start; border: 0; background: transparent; }
+.panel-more-list .btn:hover:not(:disabled) { background: var(--hover); }
 .notice .btn.small { align-self: center; flex: none; }
 .note.note-selected { border-color: var(--accent); } /* what Ctrl+X deletes */
 .card.card-focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }

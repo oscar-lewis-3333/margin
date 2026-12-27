@@ -36,7 +36,7 @@ Open <http://localhost:8765/>. Useful address switches while developing:
 | `?mock=cutoff`, `?mock=long`, `?mock=refused` | Answers that break off half-way: a lost connection; the length limit; a refusal part-way |
 | `?timing=1` | Timing and what was sent, on each card |
 
-Settings › Testing has the same timing switch, plus model comparison.
+Settings › More settings › Testing has the same timing switch, plus model comparison.
 
 ## Before every commit: stamp the version
 
@@ -144,7 +144,7 @@ the top; `groq.js` and `openai.js` are short examples to copy.
 7. **Try it** with a made-up key (you should see "didn't accept your key"), with
    a real key, with "Think harder", and with a drawn box if its models read
    pictures. Ordinary explanations should finish within about six seconds; use
-   Settings › Testing › Compare models to time each model.
+   Settings › More settings › Testing › Compare models to time each model.
 
 ## Licence
 

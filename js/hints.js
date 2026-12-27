@@ -410,7 +410,7 @@ export function createHints(ctx) {
       view.giveUp(err instanceof CannotRead ? err.message : friendlyMessage(err, provider.name), { detail: err?.detail, bad: true });
       view.setActions([
         ...(err?.kind === "key" ? [openSettings] : []),
-        ...(suggestsSwitch(err) ? [switchProvider] : []),
+        ...(suggestsSwitch(err) || err instanceof CannotRead ? [switchProvider] : []),
         ...sentAction(),
       ]);
     } finally {

@@ -715,6 +715,24 @@ Part 7 (2026-12-16)
      and a forked check stays forked. Going back to the original hints, and
      forking from typed working, are later.
 
+115. **A control shows only when it does something** (2026-12-23, so a
+     first-time user meets fewer options; the rules are in `js/calm.js`). The
+     panel stays closed until a PDF opens. Its pickers: "Explain as" unless
+     the kind is chosen after each highlight; summary length and type only
+     for Summary, and not when they too are chosen afterwards; code only for
+     "Test it in …". The writing language is in Settings only. Choosing after
+     a highlight offers Intuition, Define the terms and Why is this step
+     true, with the rest under "More…". Make flashcards, Note on this page
+     and Export notes are in the panel's More menu. Try again and Delete
+     explanation are under "More…" on each answer, but Try again stays in
+     sight when the answer's message says to press it. Settings opens with
+     the key, the reader and the teaching style; the rest is under More
+     settings. The zoom percentage replaces Fit width.
+     (Added 2026-12-27.) The pickers also change the highlight or box just
+     made, until the reader clicks elsewhere in the PDF: another kind is added
+     to its note and shown, and a new summary length or type rewrites its
+     summary. With automatic explanations off, that waits for Explain.
+
 ## Known gaps and risks
 
 - Anthropic and OpenAI have not been run with a real key; OpenRouter's paid

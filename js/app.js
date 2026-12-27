@@ -1,6 +1,6 @@
 // Wires the page together: opening a PDF, the toolbar, and highlight -> explanation card.
 import { createViewer, pageInnerBox } from "./viewer.js";
-import { createSidebar, mac } from "./sidebar.js";
+import { createSidebar, mac, openOnKeys } from "./sidebar.js";
 import { createBoxSelect } from "./boxselect.js";
 import { createThumbs } from "./thumbs.js";
 import { readPages, waitingForLimit, labelled, CannotRead } from "./reading.js";
@@ -11,6 +11,7 @@ import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
 import { runCompare, copyText } from "./compare.js";
 import { tidyReply } from "./math.js";
+import { panelTools, splitKinds, tuckAway } from "./calm.js";
 import { APP_NAME } from "./name.js";
 import { initWelcome } from "./welcome.js";
 import { jobs, takeTurn, stopJob, dropJobs } from "./jobs.js";
@@ -47,7 +48,7 @@ const SPARSE_PAGE_CHARS = 400; // a page with less selectable text than this is 
 const STOP_AFTER_MS = 10000;   // an ordinary answer takes about 6 s: past this it may be stuck, so Stop is offered
 const NAME_TIMEOUT_MS = 30000; // a note's name is asked unseen, and must not hold up the requests behind it
 
-const settings = initSettings({ onLanguage: () => refreshLabels(), onTiming: () => refreshActions() });
+const settings = initSettings({ onLanguage: () => refreshLabels(), onTiming: () => refreshActions(), onChoices: () => showTools() });
 
 // The kinds offered, with "Test it in ..." in the code language now chosen.
 const kindsNow = () => MODES.map((m) => (m.id === "python"
@@ -65,6 +66,13 @@ function refreshLabels() {
   if (option) Object.assign(option, { value: codeKind(codeLanguageChoice()), textContent: codeLabel(codeLanguageChoice()) });
   $("modeSelect").value = firstMode();
   for (const entry of entries.values()) entry.card.setActions(noteActions(entry));
+}
+// The pickers at the top of the panel: only those that do something for the next highlight.
+function showTools() {
+  const show = panelTools({ chooseKind: chooseModeAfter(), chooseSummary: chooseLengthAfter(), kind: currentMode() });
+  $("toolKind").hidden = !show.kind;
+  $("toolLength").hidden = $("toolType").hidden = !show.summary;
+  $("toolCode").hidden = !show.code;
 }
 // The buttons under answers already on show.
 function refreshActions() {
@@ -656,11 +664,12 @@ async function openFile(file) {
     review.reset();
     savedDeck.reset();
     bulk.reset();
-    $("pageNoteRow").hidden = false;
+    $("panelMore").hidden = false;
     refreshExport();
     startReading(restoreNotes());
     $("emptyState").hidden = true;
     $("docControls").hidden = false;
+    sidebar.documentOpened();
     document.title = file.name + " – " + APP_NAME;
     container.focus();
   } catch (err) {
@@ -820,12 +829,20 @@ window.addEventListener("drop", (e) => {
 
 $("zoomIn").addEventListener("click", viewer.zoomIn);
 $("zoomOut").addEventListener("click", viewer.zoomOut);
-$("zoomFit").addEventListener("click", viewer.fitWidth);
+$("zoomLevel").addEventListener("click", viewer.fitWidth);
 
 const modeSelect = $("modeSelect");
 for (const m of kindsNow()) modeSelect.add(new Option(m.label, m.id));
 modeSelect.value = firstMode();
-modeSelect.addEventListener("change", () => setMode(kindLang(modeSelect.value) ? "python" : modeSelect.value)); // the kind asked first for new highlights
+modeSelect.addEventListener("change", () => { // the kind asked first for new highlights
+  setMode(kindLang(modeSelect.value) ? "python" : modeSelect.value);
+  showTools();
+  changeKind();
+});
+$("panelCode").addEventListener("change", () => changeKind()); // settings.js has already kept the choice
+for (const id of ["panelSummaryLength", "panelSummaryType"]) $(id).addEventListener("change", () => changeSummary());
+for (const id of ["modeSelect", "panelCode", "panelSummaryLength", "panelSummaryType"]) openOnKeys($(id));
+showTools();
 
 const boxSelect = createBoxSelect(container, {
   onChange: (on) => $("boxToggle").setAttribute("aria-pressed", String(on)),
@@ -1019,13 +1036,15 @@ function handle(selection) {
   if (chooseModeAfter()) {
     sidebar.open();
     // No choice stands out: the one under the pointer does (see .pending-choices).
-    sidebar.setPending(quoteOf(selection), kindsNow().map((m) => ({
+    const choice = (m) => ({
       label: m.label, run: (own) => {
         if (m.id !== "summary" || !summaryNeedsChoice()) startNote(selection, m.id, {}, own);
         else if (!own) chooseLength(selection);
         else chooseForNote(startOwnNote(selection, own), summaryType()); // what was typed is saved first
       },
-    })), dismissPending, { choices: true, own: ownBox(selection) });
+    });
+    const { first, more } = splitKinds(kindsNow());
+    sidebar.setPending(quoteOf(selection), first.map(choice), dismissPending, { choices: true, more: more.map(choice), own: ownBox(selection) });
   } else if (summaryNeedsChoice() && firstMode() === "summary") {
     chooseLength(selection); // the click on a length is the click that starts it
   } else if (isAutoExplain() && (selection.box || words >= MIN_WORDS)) {
@@ -1134,7 +1153,56 @@ function openNote(selection, own = "") {
 }
 // With the chosen kind being asked.
 function startNote(selection, mode = firstMode(), summary = {}, own = "") {
-  ask(openNote(selection, own), mode, false, summary);
+  justMade = openNote(selection, own);
+  ask(justMade, mode, false, summary);
+}
+
+// The note of the highlight or box just made: until the reader clicks elsewhere in the PDF, the pickers at
+// the top of the panel change its explanation, and not only the next one's.
+let justMade = null;
+container.addEventListener("pointerdown", (e) => { if (e.target !== container) justMade = null; }, true); // not its scroll bar
+const changeable = () => (justMade && !justMade.removed && !forgotten(justMade) && justMade.card.isOpen() ? justMade : null);
+// Requests wait for a click on "Explain" when they are not automatic, here as for a new highlight.
+function whenAsked(entry, run) {
+  sidebar.clearPending();
+  if (isAutoExplain()) { run(); return; }
+  pendingStays = true;
+  sidebar.setPending(quoteOf(entry.selection), () => {
+    sidebar.clearPending();
+    if (!entry.removed && !forgotten(entry)) run();
+  }, () => sidebar.clearPending());
+}
+// Another kind chosen: it is added to the note and shown. Answers already there are kept, closed.
+function changeKind() {
+  const entry = changeable();
+  if (!entry) return;
+  const mode = firstMode();
+  const show = () => {
+    for (const [other, k] of Object.entries(entry.kinds)) {
+      if (other === mode || !entry.card.hasSection(other)) continue;
+      if (k.answer) entry.card.section(other).close();
+      else removeKind(entry, other); // not here yet, and no longer wanted
+    }
+    addKind(entry, mode);
+  };
+  if (entry.kinds[mode]?.answer) { sidebar.clearPending(); show(); } // nothing to ask
+  else if (mode === "summary" && summaryNeedsChoice()) chooseForNote(entry, summaryType());
+  else whenAsked(entry, show);
+}
+// Another length or type chosen: its summary is written again, as with the buttons under it.
+function changeSummary() {
+  const entry = changeable();
+  const k = entry?.kinds.summary;
+  if (!k || (!k.answer && !k.busy)) return;
+  if (needsOwn()) { chooseForNote(entry); return; }
+  if (k.chatJob || k.chat.some((x) => !earned(x))) {
+    sidebar.notice("This summary has a chat about it, so it was left as it is. Your next summary will use the new choice.");
+    return;
+  }
+  whenAsked(entry, () => {
+    for (const job of [...jobs]) if (job.entry === entry && job.mode === "summary") stopJob(job);
+    ask(entry, "summary", false, { type: summaryType(), length: summaryLength() });
+  });
 }
 // With the reader's own words only: nothing is sent.
 const startOwnNote = openNote;
@@ -1284,8 +1352,8 @@ async function nameNote(entry) {
 const canThinkHarder = ({ selection }) =>
   getProvider().deepImage !== false || !!selection.text || selection.parts?.length > 1;
 
-// The buttons under one kind's answer.
-function kindActions(entry, mode) {
+// The buttons under one kind's answer. without: names of the ones not wanted.
+function kindActions(entry, mode, without = new Set()) {
   const k = kindOf(entry, mode);
   const list = [];
   // A chat follows from this exact answer, so the answer is replaced only when there is no chat.
@@ -1330,7 +1398,8 @@ function kindActions(entry, mode) {
     if (mode !== "hints") list.push({ label: "Compare models", run: () => compare(entry, mode) });
     if (k.lastSent) list.push({ label: "What was sent", run: () => showSent(entry, mode) });
   }
-  return list;
+  // The message on these answers says to press Try again.
+  return tuckAway(list.filter((a) => !without.has(a.label)), { keepRetry: !!k.cutOff || hasBareMaths(k.answer) });
 }
 
 // Development: the exact request behind an answer, as plain text.
@@ -1646,7 +1715,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       inviteAnswer(entry, mode); // as in restore
       // The answer is still there, and so are its buttons. This retry replaces their "Try again".
       const have = new Set([...actions.map((a) => a.label), ...(deep ? ["Think harder (slower)"] : [])]);
-      actions = [...actions, ...kindActions(entry, mode).filter((a) => !have.has(a.label))];
+      actions = [...actions, ...kindActions(entry, mode, have)];
     } else {
       section.setMessage(message, detail);
       section.setState("failed");
