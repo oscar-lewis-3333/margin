@@ -543,7 +543,7 @@ Part 5 (2026-12-13)
     weeks; Export notes keeps a copy. The start screen adds "Your notes stay
     in this browser."
 99. **Dark mode.** Cards for saved notes use the same colours as other cards.
-    Markers sit on white PDF paper, so they keep fixed colours (white on blue)
+    Markers sit on white PDF paper, so they keep fixed colours (white on petrol)
     in both modes; they are in the colour block like everything else.
 
 Owner's decisions after Part 5 (2026-12-14)
@@ -732,6 +732,16 @@ Part 7 (2026-12-16)
      made, until the reader clicks elsewhere in the PDF: another kind is added
      to its note and shown, and a new summary length or type rewrites its
      summary. With automatic explanations off, that waits for Explain.
+
+116. **Petrol and slate** (2026-12-27; the design is
+     `docs/superpowers/specs/2026-12-27-look-recent-pdfs-sample-design.md`,
+     and so is that of 117 and 118). One palette for both modes, with greys
+     far enough apart to tell the panels from each other. Extends 83: the
+     edges of buttons, lists and fields (`--line-strong`) are at least 3:1 on
+     every surface. The strip of page pictures has a solid background, so its
+     numbers never lie over the PDF. Whatever is drawn on PDF paper keeps one
+     colour in both modes, as in 99. `tests/style.test.mjs` measures the pairs
+     and refuses a colour named outside the top of `css/style.css`.
 
 ## Known gaps and risks
 

@@ -4,64 +4,65 @@
   --bar-h: 48px;
   color-scheme: light dark; /* native controls, scrollbars and dialogs follow the mode */
 
-  --bg: #ecebe6;          /* behind the PDF pages and the start screen */
+  --bg: #dee4e5;          /* behind the PDF pages and the start screen */
   --panel: #ffffff;       /* toolbar, cards, dialogs, fields */
-  --panel-2: #f7f7f5;     /* side panel */
-  --hover: #f0f1f3;       /* plain button under the pointer */
-  --ink: #1f2328;         /* main text */
-  --muted: #565e6a;       /* secondary text */
-  --line: #c9ced6;        /* borders */
-  --line-strong: #8f99a6; /* card border under the pointer */
-  --accent: #1f5fbf;      /* links, focus, primary buttons */
-  --accent-hover: #184e9e;
+  --panel-2: #eff3f3;     /* side panel */
+  --hover: #e1eaeb;       /* plain button under the pointer */
+  --ink: #182427;         /* main text */
+  --muted: #45565a;       /* secondary text */
+  --line: #bfcacb;        /* borders */
+  --line-strong: #718284; /* edges of buttons, lists and fields; needs 3:1 on every surface above */
+  --accent: #025b63;      /* links, focus, primary buttons */
+  --accent-hover: #00464d;
   --accent-ink: #ffffff;  /* text on --accent */
-  --accent-soft: rgba(31, 95, 191, 0.12);
-  --danger: #a4262c;
-  --ok: #1a6b34;
-  --partly: #8a5a00;      /* a check marked partly correct */
-  --note-bg: #fff4ce;     /* yellow notes and the practice badge */
-  --note-line: #d9b84a;
-  --note-ink: #3d3200;
-  --flash: rgba(255, 196, 0, 0.45); /* passage marker on a PDF page */
-  --overlay: rgba(255, 255, 255, 0.88); /* "drop the PDF" cover */
-  --backdrop: rgba(0, 0, 0, 0.35);
-  --shadow: rgba(0, 0, 0, 0.18);
-  --shadow-strong: rgba(0, 0, 0, 0.22);
+  --accent-soft: rgba(2, 91, 99, 0.12);
+  --danger: #9b1e25;
+  --ok: #2c6b27;
+  --partly: #7e4f04;      /* a check marked partly correct */
+  --note-bg: #f8efbd;     /* yellow notes and the practice badge */
+  --note-line: #c4ab49;
+  --note-ink: #3a3208;
+  --flash: rgba(255, 208, 20, 0.45); /* passage marker on a PDF page */
+  --overlay: rgba(255, 255, 255, 0.9); /* "drop the PDF" cover */
+  --backdrop: rgba(16, 24, 25, 0.42);
+  --shadow: rgba(16, 32, 35, 0.2);
+  --shadow-strong: rgba(16, 32, 35, 0.26);
   /* Markers sit on white PDF paper, so they keep these colours in both modes. */
-  --marker-bg: #1f5fbf;
+  --marker-bg: #025b63;
+  --marker-soft: rgba(2, 91, 99, 0.12); /* inside a box being drawn */
+  --marker-selection: rgba(2, 91, 99, 0.26); /* selected words of the PDF */
   --marker-ink: #ffffff;
   --marker-ring: #ffffff;
   --marker-shadow: rgba(0, 0, 0, 0.35);
   --marker-delete: #c62828;
-  --paper: #ffffff; /* thumbnails of PDF pages, white in both modes */
-  --paper-ink: #1f2328; /* writing that may lie over a page, dark in both modes */
+  --paper: #ffffff; /* PDF pages and pictures of them, white in both modes */
   /* The enlarged box picture: a dark cover in both modes, as for a photo viewer. */
   --picture-backdrop: rgba(0, 0, 0, 0.7);
   --picture-shadow: rgba(0, 0, 0, 0.5);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #17191c;
-    --panel: #24272c;
-    --panel-2: #1d2024;
-    --hover: #30343a;
-    --ink: #e8eaed;
-    --muted: #aab2bd;
-    --line: #444a52;
-    --line-strong: #6b7380;
-    --accent: #8ab4ff;
-    --accent-hover: #a9c7ff;
-    --accent-ink: #0b1a33;
-    --accent-soft: rgba(138, 180, 255, 0.16);
-    --danger: #ff9b95;
-    --ok: #7fd99a;
-    --partly: #f0c060;
-    --note-bg: #3a3214;
-    --note-line: #7d6a24;
-    --note-ink: #f3e7b8;
-    --flash: rgba(255, 196, 0, 0.45);
-    --overlay: rgba(23, 25, 28, 0.9);
-    --backdrop: rgba(0, 0, 0, 0.6);
+    --bg: #141c1d;
+    --panel: #222c2e;
+    --panel-2: #1b2425;
+    --hover: #2f3c3f;
+    --ink: #e2eae9;
+    --muted: #a6b4b6;
+    --line: #3f4d50;
+    --line-strong: #78898c;
+    --accent: #4a9fa9;
+    --accent-hover: #66b6c0;
+    --accent-ink: #021215;
+    --accent-soft: rgba(74, 159, 169, 0.2);
+    --danger: #f4928c;
+    --ok: #90d089;
+    --partly: #e6ba65;
+    --note-bg: #37331d;
+    --note-line: #786d38;
+    --note-ink: #eee5c0;
+    --flash: rgba(255, 208, 20, 0.45);
+    --overlay: rgba(20, 28, 29, 0.94);
+    --backdrop: rgba(4, 9, 10, 0.62);
     --shadow: rgba(0, 0, 0, 0.5);
     --shadow-strong: rgba(0, 0, 0, 0.6);
   }
@@ -84,6 +85,9 @@ html, body {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Not every link: those inside a PDF page keep PDF.js's own look. */
+:is(.welcome, dialog) a { color: var(--accent); }
 
 /* toolbar */
 body { display: flex; flex-direction: column; }
@@ -158,7 +162,7 @@ body { display: flex; flex-direction: column; }
   font: inherit;
   color: var(--ink);
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 6px;
   cursor: pointer;
 }
@@ -167,11 +171,13 @@ body { display: flex; flex-direction: column; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn:disabled { opacity: 0.55; cursor: default; }
-.btn:focus-visible, input:focus-visible, a:focus-visible,
+/* :where() counts for nothing, so any rule below can still change the ring. */
+:where(button, select, summary, textarea, input, a, [tabindex="0"]):focus-visible,
 #fileInput:focus-visible + *, label.btn:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+.card-quote:focus-visible, .side-tab:focus-visible { outline-offset: -2px; } /* they fill their box: outside, the ring is cut off */
 
 /* viewer: PDF.js needs an absolutely positioned scrolling container */
 main {
@@ -189,7 +195,11 @@ main {
 #viewerContainer:focus { outline: none; }
 /* PDF.js puts its border around the size it gives a page. Counted inside it (the rule for *, above),
    the print shrinks but the text over it does not, and highlights miss the lines they are on. */
-.pdfViewer .page { box-sizing: content-box; box-shadow: 0 1px 4px var(--shadow); }
+.pdfViewer .page { box-sizing: content-box; }
+/* On the paper's edge. The page's own edge is outside that border, 9px away. */
+.pdfViewer .page::before { content: ""; position: absolute; inset: 0; box-shadow: 0 1px 4px var(--shadow); pointer-events: none; }
+/* Line breaks are left out, as PDF.js does, or each line's end shows a stray block. */
+.textLayer :not(br)::selection, .pdfViewer .canvasWrapper .selection { background: var(--marker-selection); } /* the second is drawn by PDF.js itself, where it can */
 
 /* page thumbnails, over the left of the PDF */
 .thumbs-tab {
@@ -204,7 +214,7 @@ main {
   font: 18px/1 system-ui, sans-serif;
   color: var(--muted);
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-left: none;
   border-radius: 0 8px 8px 0;
   cursor: pointer;
@@ -221,7 +231,9 @@ main {
   flex-direction: column;
   width: min(188px, 70vw);
   color: var(--ink);
-  background: transparent;
+  background: var(--panel-2);
+  border-right: 1px solid var(--line);
+  box-shadow: 2px 0 10px var(--shadow);
 }
 .thumbs[hidden] { display: none; }
 .thumbs-head {
@@ -233,21 +245,6 @@ main {
   padding: 0 6px 0 14px;
   font-weight: 600;
 }
-/* No background: dark writing with a thin white edge reads on white paper,
-   over the words of a page, and on the dark surround. */
-.thumbs-head > span, .thumbs .thumbs-head .thumbs-close, .thumb-number {
-  color: var(--paper-ink);
-  background: transparent;
-  text-shadow:
-    -1px -2px 0 var(--paper), 0 -2px 0 var(--paper), 1px -2px 0 var(--paper), -2px -1px 0 var(--paper),
-    -1px -1px 0 var(--paper), 0 -1px 0 var(--paper), 1px -1px 0 var(--paper), 2px -1px 0 var(--paper),
-    -2px 0 0 var(--paper), -1px 0 0 var(--paper), 1px 0 0 var(--paper), 2px 0 0 var(--paper),
-    -2px 1px 0 var(--paper), -1px 1px 0 var(--paper), 0 1px 0 var(--paper), 1px 1px 0 var(--paper),
-    2px 1px 0 var(--paper), -1px 2px 0 var(--paper), 0 2px 0 var(--paper), 1px 2px 0 var(--paper),
-    0 0 3px var(--paper);
-}
-.thumbs-head > span { padding: 2px 10px; }
-.thumbs .thumbs-head .thumbs-close:hover { color: var(--marker-bg); }
 .thumbs-tab[aria-expanded="true"] { visibility: hidden; } /* the panel no longer covers it */
 .thumbs-list {
   position: relative; /* offsetTop of a page is measured from here */
@@ -271,13 +268,13 @@ main {
 }
 .thumb:hover { border-color: var(--line-strong); }
 .thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: -5px; }
-.thumb[aria-current] { color: var(--ink); border-color: var(--marker-bg); } /* seen on white paper in both modes */
+.thumb[aria-current] { color: var(--accent); border-color: var(--accent); }
 /* One size for every page shape, so the list never moves as pictures arrive. */
 .thumb-frame { display: flex; align-items: center; justify-content: center; width: 132px; height: 160px; }
 .thumb-frame canvas, .thumb-blank { background: var(--paper); box-shadow: 0 1px 4px var(--shadow); }
 .thumb-blank { width: 113px; height: 160px; }
 .thumb-number { display: block; width: fit-content; min-width: 26px; margin: 4px auto 0; padding: 0 7px; font-size: 14px; font-weight: 600; text-align: center; }
-.thumb[aria-current] .thumb-number { color: var(--marker-bg); font-weight: 700; }
+.thumb[aria-current] .thumb-number { font-weight: 700; }
 
 /* empty state */
 .empty {
@@ -311,7 +308,7 @@ main {
   font: 14px ui-monospace, Menlo, Consolas, monospace;
   color: var(--ink);
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 6px;
 }
 .setup-own { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
@@ -502,7 +499,8 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 #review .flash-words:hover, #saved .flash-words:hover { background: var(--hover); }
 .flash-edit { margin-bottom: 8px; }
 .flash-note { margin: 8px 0 0; }
-.own-note { margin: 8px 0; }
+.own-note { margin: 8px 12px; } /* in line with the rest of its card */
+.pending .own-note { margin: 8px 0 0; } /* that card is already inset */
 .flash-edit .composer-box { width: 100%; box-sizing: border-box; max-height: 260px; overflow-y: auto; }
 .flash-edit:not(:focus-within) > :is(.composer-bar, .composer-pad, .composer-peek) { display: none; }
 .flash-how { margin: 0; font-size: 12px; color: var(--muted); }
@@ -632,7 +630,7 @@ button.note-chevron { padding: 0; font: inherit; background: none; border: none;
   font-size: 13.5px;
   color: var(--ink);
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 6px;
 }
 .kind-menu.more { width: 80px; } /* not as wide as its longest choice */
@@ -645,7 +643,7 @@ button.note-chevron { padding: 0; font: inherit; background: none; border: none;
   font: inherit;
   color: var(--ink);
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 6px;
 }
 
@@ -695,7 +693,7 @@ dialog input[type="password"], dialog input[type="text"], dialog input[type="num
   font: 14px ui-monospace, Menlo, Consolas, monospace;
   color: var(--ink);
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 6px;
 }
 dialog textarea {
@@ -707,7 +705,7 @@ dialog textarea {
   line-height: 1.4;
   color: var(--ink);
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 6px;
   resize: vertical;
   overflow: hidden;
@@ -735,7 +733,7 @@ input, textarea, select { accent-color: var(--accent); }
   font: inherit;
   color: var(--ink);
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 6px;
 }
 .notice {
@@ -759,7 +757,7 @@ input, textarea, select { accent-color: var(--accent); }
 /* Sized to the picture (not the 460px of other dialogs), so it stays centred */
 .picture-dialog { width: fit-content; padding: 0; background: transparent; border: none; box-shadow: none; overflow: visible; max-width: 92vw; max-height: 92vh; }
 .picture-dialog::backdrop { background: var(--picture-backdrop); }
-.picture-dialog img { display: block; max-width: 92vw; max-height: calc(92vh - 44px); background: #ffffff; /* PDF paper */ border-radius: 6px; box-shadow: 0 8px 30px var(--picture-shadow); }
+.picture-dialog img { display: block; max-width: 92vw; max-height: calc(92vh - 44px); background: var(--paper); border-radius: 6px; box-shadow: 0 8px 30px var(--picture-shadow); }
 .picture-frame { overflow: hidden; border-radius: 6px; box-shadow: 0 8px 30px var(--picture-shadow); cursor: zoom-in; touch-action: none; }
 .picture-frame.zoomed { cursor: grab; }
 .picture-frame.zoomed:active { cursor: grabbing; }
@@ -776,7 +774,7 @@ input, textarea, select { accent-color: var(--accent); }
   margin-bottom: 6px;
   border: 1px solid var(--line);
   border-radius: 4px;
-  background: #ffffff; /* a picture of a PDF page: stays white in both modes */
+  background: var(--paper);
 }
 .card-thumb[hidden] { display: none; }
 .pending .card-thumb { margin-bottom: 8px; }
@@ -792,8 +790,8 @@ dialog h2 + label { margin-top: 0; }
   position: absolute;
   box-sizing: border-box;
   z-index: 4;
-  border: 2px solid var(--accent);
-  background: var(--accent-soft);
+  border: 2px solid var(--marker-bg); /* drawn on white paper, in dark mode too */
+  background: var(--marker-soft);
   pointer-events: none;
 }
 
@@ -806,7 +804,7 @@ dialog { max-height: calc(100vh - 24px); overflow-y: auto; }
 .more-settings > summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
 .more-settings > summary + .settings-section { margin-top: 10px; padding-top: 0; border-top: 0; }
 .dialog-foot { margin-top: 14px; }
-dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--ink); }
 .card-compare { border-top: 1px solid var(--line); cursor: default; }
 .card-compare[hidden] { display: none; }
 .compare-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
@@ -892,7 +890,7 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
 @media (pointer: coarse) { .note-marker-delete { width: 22px; height: 22px; margin-left: -11px; } }
 .sidebar-head .btn.small { margin-right: 4px; }
 #exportNotes[hidden], #noticeAction[hidden], #sidebarToggle[hidden] { display: none; }
-#zoomLevel { padding: 0 6px; border: 1px solid var(--line); }
+#zoomLevel { padding: 0 6px; border: 1px solid var(--line-strong); }
 #zoomLevel:hover { background: var(--hover); }
 /* The panel's More menu, hung from the panel's heading: on a narrow panel its button may be at the left. */
 .panel-more > summary { list-style: none; }
@@ -1037,8 +1035,8 @@ dialog select { width: 100%; height: 34px; font: inherit; border: 1px solid var(
 dialog h2 + .settings-section { margin-top: 4px; padding-top: 0; border-top: 0; }
 .settings-section + label { margin-top: 0; }
 .settings-section + label.check { margin-top: 0; }
-#teachingStyleOther { margin-top: 6px; }
-#teachingStyleOther[hidden] { display: none; }
+#teachingStyleOther, #summaryOwn { margin-top: 6px; }
+dialog textarea[hidden] { display: none; }
 .settings-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .settings-pair input { width: 100%; box-sizing: border-box; }
 dialog input:disabled { color: var(--muted); background: var(--panel-2); opacity: 0.6; cursor: not-allowed; }
@@ -1064,7 +1062,7 @@ dialog input:disabled { color: var(--muted); background: var(--panel-2); opacity
 .composer-box .cl { min-height: 20px; }
 .composer-box[data-empty]::before { content: attr(data-placeholder); position: absolute; left: 9px; top: 6px; right: 9px; color: var(--muted); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer-box .cm { cursor: pointer; border-radius: 3px; padding: 0 1px; }
-.composer-box .cm:hover { background: var(--hover, rgba(128, 128, 128, 0.15)); }
+.composer-box .cm:hover { background: var(--hover); }
 .composer-box .cm[data-close] { display: inline-block; width: 3px; height: 1.1em; margin: 0 1px; vertical-align: text-bottom; background: var(--accent); opacity: 0.55; border-radius: 2px; }
 .composer-box .katex { font-size: 1.05em; }
 .composer-peek { margin-bottom: 4px; padding: 4px 9px; font-size: 16px; color: var(--ink); border-left: 3px solid var(--accent); overflow-x: auto; }
@@ -1074,7 +1072,7 @@ dialog input:disabled { color: var(--muted); background: var(--panel-2); opacity
 .composer-modes { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; }
 .composer-modes .btn { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .composer-modes .btn + .btn { border-left: 1px solid var(--line-strong); }
-.composer-modes .btn.on, .composer-tabs .btn.on, .composer-bar > .btn.on { background: var(--accent); color: #fff; }
+.composer-modes .btn.on, .composer-tabs .btn.on, .composer-bar > .btn.on { background: var(--accent); color: var(--accent-ink); }
 .composer-pad { margin-top: 6px; padding: 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); }
 .composer-pad[hidden] { display: none; }
 .composer-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
@@ -1092,7 +1090,7 @@ dialog input:disabled { color: var(--muted); background: var(--panel-2); opacity
   border-radius: 5px;
   cursor: pointer;
 }
-.composer-key:hover { background: var(--hover, rgba(128, 128, 128, 0.15)); }
-.composer-key:active { background: var(--accent); color: #fff; }
+.composer-key:hover { background: var(--hover); }
+.composer-key:active { background: var(--accent); color: var(--accent-ink); }
 .chat-working { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; align-items: flex-end; text-align: left; }
 @media (pointer: coarse) { .composer-key { height: 42px; min-width: 38px; font-size: 16px; } }

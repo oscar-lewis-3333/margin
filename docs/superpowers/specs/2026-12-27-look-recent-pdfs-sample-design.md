@@ -1,6 +1,6 @@
 # New colours, recent PDFs, and a sample that needs no key
 
-Date: 2026-12-27. Status: waiting for the owner's approval. Nothing here is built yet.
+Date: 2026-12-27. Status: approved by the owner on 2026-12-27. Built in the order below.
 
 These are three separate pieces of work. They are built, checked and committed one at a time, in this order:
 colours, recent PDFs, sample. The bug fixes already in the working copy are committed first, on their own.
