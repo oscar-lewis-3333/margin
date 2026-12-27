@@ -24,7 +24,7 @@ function forkLine() {
   return line;
 }
 const MAX_QUESTION = 2000; // it is never shortened on sending, so it is limited here
-const EDGE = 8;            // space kept above and below what is scrolled to
+const EDGE = 8;            // space kept below what is scrolled to
 
 // panel: the scrolling side panel. makeButton and decorate (copy buttons) are
 // the side panel's own. onSend(text), onStop(), onClear(button): the reader's.
@@ -371,9 +371,9 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     if (!current || followFrom === null) return;
     if (Math.abs(panel.scrollTop - followFrom) > 4) { followFrom = null; return; }
     const view = panel.getBoundingClientRect();
-    const head = panel.querySelector(".sidebar-head")?.offsetHeight || 0;
+    const head = parseFloat(panel.style.scrollPaddingTop) || 0; // what stays at the top of the panel, and a space (sidebar.js)
     const below = row.getBoundingClientRect().bottom + EDGE - view.bottom;
-    const room = current.exchange.getBoundingClientRect().top - view.top - head - EDGE;
+    const room = current.exchange.getBoundingClientRect().top - view.top - head;
     const by = Math.min(below, room);
     if (by > 0) panel.scrollTop += by;
     followFrom = panel.scrollTop;

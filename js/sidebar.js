@@ -680,6 +680,17 @@ export function createSidebar() {
   // action: optional { label, run } shown as a button in the note (e.g. Undo).
   const noticeEl = $("notice");
   const noticeAction = $("noticeAction");
+  // It stays in sight just below the panel's head, whose tabs may take two lines. What the panel scrolls to stops
+  // below both (also in follow(), in chatview.js).
+  const headEl = panel.querySelector(".sidebar-head");
+  const stuck = new ResizeObserver(() => {
+    const head = headEl.offsetHeight;
+    if (!head) return; // the panel is closed: what was measured before still holds
+    noticeEl.style.top = head + 10 + "px";
+    panel.style.scrollPaddingTop = head + 8 + (noticeEl.hidden ? 0 : noticeEl.offsetHeight + 10) + "px";
+  });
+  stuck.observe(headEl);
+  stuck.observe(noticeEl);
   let undo = null; // the Undo on show, which Ctrl+Z (⌘Z on a Mac) also runs
   function notice(text, action = null) {
     noticeEl.querySelector("p").textContent = text;

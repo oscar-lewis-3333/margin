@@ -18,7 +18,7 @@ const { PLACES } = await import("../js/sampleanswers.js");
 const doc = { id: SAMPLE.digest, name: SAMPLE.name };
 const entries = new Map();
 const hasAnswer = (entry) => Object.values(entry.kinds).some((k) => k.answer);
-let started, menus;
+let started, menus, notice, keyButton;
 
 function makeCard() {
   const sections = new Map();
@@ -46,8 +46,8 @@ const { persistNote } = createPersistence({
   markers: { remove() {}, add() {} }, markerOf: () => ({}), restoreCard() {}, discardNote() {}, sidebar: { notice() {} }, era: 1, doc,
 });
 const guide = createSampleGuide({
-  entries, sidebar: { isOpen: () => true }, viewer: { showPassage() {} }, forgotten: () => false, hasAnswer,
-  keyActions: () => [{ label: "Get a free key" }], noteActions: () => [], kindActions: () => [], addKind() {},
+  entries, sidebar: { isOpen: () => true, notice(text, action) { notice = { text, action }; } }, viewer: { showPassage() {} }, forgotten: () => false, hasAnswer,
+  keyActions: () => [{ label: keyButton }], noteActions: () => [], kindActions: () => [], addKind() {},
   removeKind(entry, mode) { dropJobs(entry, mode); delete entry.kinds[mode]; entry.card.removeSection(mode); },
   discardNote(entry) { dropJobs(entry); entry.removed = true; entry.card.remove(); },
   startNote(selection, mode) { started.push(mode); return make(selection); },
@@ -61,7 +61,7 @@ async function asked(mode, { entry = make(), again = () => {} } = {}) {
   await settled();
   return entry;
 }
-beforeEach(async () => { guide.makeWay(); await settled(); entries.clear(); stores.notes.clear(); localStorage.clear(); started = []; menus = 0; });
+beforeEach(async () => { guide.makeWay(); await settled(); entries.clear(); stores.notes.clear(); localStorage.clear(); started = []; menus = 0; notice = null; keyButton = "Get a free key"; });
 
 test("words typed and not saved yet are kept, although the same lines have a recorded note already", async () => {
   await asked("intuition");
@@ -110,6 +110,17 @@ test("a name typed on a card goes to the earlier note that is shown in its place
   assert.ok(second.card.gone && first.card.revealed);
   assert.equal(first.card.title, "My name for it");
   assert.deepEqual([...stores.notes.values()].map((n) => n.title), ["My name for it"]);
+  assert.equal(notice, null, "only the recording's own title was replaced");
+
+  // Named again: the first name is not lost without a word.
+  const third = await asked("summary");
+  third.title = "Another name";
+  await asked("intuition", { entry: third });
+  assert.equal(notice.text, "Renamed “My name for it” to “Another name”.");
+  notice.action.run();
+  await settled();
+  assert.equal(first.card.title, "My name for it");
+  assert.deepEqual([...stores.notes.values()].map((n) => n.title), ["My name for it"]);
 });
 
 test("once there is a key, an offer says so and asks again just as it was first asked", async () => {
@@ -124,6 +135,20 @@ test("once there is a key, an offer says so and asks again just as it was first 
   assert.ok(menus > 0, "its menu lists every kind again");
   entry.card.section("summary").actions[0].run();
   assert.equal(again, 1);
+});
+
+test("with no key in use after all, an offer says again what it said, with the buttons for the provider now chosen", async () => {
+  const entry = await asked("summary");
+  const [text, before] = [entry.card.section("summary").text, labels(entry, "summary")];
+  addKey();
+  guide.refresh();
+  localStorage.clear();
+  guide.refresh();
+  assert.equal(entry.card.section("summary").text, text);
+  assert.deepEqual(labels(entry, "summary"), before);
+  keyButton = "Open Settings";
+  guide.refresh();
+  assert.deepEqual(labels(entry, "summary"), [...before.slice(0, -1), "Open Settings"]);
 });
 
 test("an offer taken out, answered or being asked is forgotten", async () => {

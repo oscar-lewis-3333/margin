@@ -1502,6 +1502,7 @@ const ownBox = (selection) => ({ focus: () => { pendingStays = true; }, save: (t
 function writeOwn(entry, text, leaving = false) {
   if (entry.removed || forgotten(entry)) return;
   if (!text && !hasAnswer(entry) && ![...jobs].some((job) => job.entry === entry)) {
+    if (entry.note && entry.title && !entry.own) return; // kept for its name, and nothing was taken out of it
     if (leaving && entry.note) removeNote(entry); // with its Undo, which brings the words back
     else if (leaving && entry.selection.page) discardNote(entry); // added and left empty
     return;

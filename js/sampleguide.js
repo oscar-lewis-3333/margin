@@ -23,7 +23,9 @@ export function createSampleGuide(ctx) {
   const { entries, sidebar, viewer, forgotten, hasAnswer, keyActions, noteActions, kindActions, addKind, removeKind, startNote, discardNote, showAnswer, persistNote } = ctx;
   const $ = (id) => document.getElementById(id);
   let recordings = null;    // sampleanswers.js, once it is here
-  const offers = new Map(); // note -> { mode, k, again }: the kind under which it offers a choice, or says that there is nothing
+  // note -> { mode, k, again, message, buttons, keyed }: the kind under which it offers a choice, or says that there is
+  // nothing. message() and buttons() draw that; keyed: it says instead that there is a key now.
+  const offers = new Map();
 
   const noKey = () => !!getProvider().needsKey && !loadKey();
   const byRecordings = () => isSample(ctx.doc.id) && noKey();
@@ -65,11 +67,13 @@ export function createSampleGuide(ctx) {
     const recording = recordingOf(place, mode);
     if (recording) { show(entry, mode, place, recording); return true; }
     const say = (text, choices) => {
-      offers.set(entry, { mode, k, again });
-      section.setMessage(text, "", { calm: true });
+      const message = () => section.setMessage(text, "", { calm: true });
+      const buttons = () => section.setActions([...choices, ...keyActions(() => { if (!gone(entry)) again(); })]);
+      offers.set(entry, { mode, k, again, message, buttons, keyed: false });
+      message();
       section.setStatus("");
       section.setState("empty");
-      section.setActions([...choices, ...keyActions(() => { if (!gone(entry)) again(); })]);
+      buttons();
     };
     if (place) {
       say(`“${kindLabel(mode)}” needs a live answer, and for that you need a key. These explanations are ready now:`,
@@ -94,9 +98,10 @@ export function createSampleGuide(ctx) {
       const twin = [...entries.values()].find((e) => e !== entry && e.kinds[mode]?.recorded && e.kinds[mode].requestKey === requestKey);
       if (twin) {
         if (entry.title) { // the name they typed here goes with them
-          twin.title = entry.title;
-          twin.card.setTitle(entry.title);
-          persistNote(twin);
+          const was = twin.title;
+          const name = (text) => { twin.title = text; twin.card.setTitle(text); persistNote(twin); };
+          name(entry.title);
+          if (was && was !== title) sidebar.notice(`Renamed “${was}” to “${entry.title}”.`, { label: "Undo", run: () => { if (!gone(twin)) name(was); } });
         }
         discardNote(entry);
         twin.card.reveal();
@@ -193,9 +198,16 @@ export function createSampleGuide(ctx) {
     for (const [entry, offer] of [...offers]) {
       if (!stands(entry, offer)) { offers.delete(entry); continue; }
       entry.card.setActions(noteActions(entry));
-      if (noKey()) continue;
+      // What is said is drawn only when it changes, or it is read out again.
+      if (noKey()) {
+        if (offer.keyed) offer.message(); // the key has gone since
+        offer.keyed = false;
+        offer.buttons(); // they go by the provider chosen
+        continue;
+      }
       const section = entry.card.section(offer.mode);
-      section.setMessage("You have a key now, so this can be explained live.", "", { calm: true });
+      if (!offer.keyed) section.setMessage("You have a key now, so this can be explained live.", "", { calm: true });
+      offer.keyed = true;
       section.setActions([{ label: "Get a live answer", primary: true, run: () => { offers.delete(entry); offer.again(); } }]);
     }
     if (!row || at.isConnected) return;

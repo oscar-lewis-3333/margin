@@ -59,9 +59,10 @@ export function createViewer(container, { onScale, onPage, onPageDrawn, onPlace 
     if (known) pdfViewer.scrollPageIntoView({ pageNumber, destArray: [null, { name: "XYZ" }, left, top, null], allowNegativeOffset: true });
   }
   eventBus.on("pagesinit", goToStart);
-  // PDF.js first takes every page to be the size of page 1. Once it knows better, the pages have shifted.
+  // PDF.js first takes every page to have the size and rotation of page 1. Once it knows better, the pages may have
+  // shifted, or the place be elsewhere on its page.
   eventBus.on("pagesloaded", () => {
-    if (start && !settled && !pdfViewer.hasEqualPageSizes) goToStart();
+    if (start && !settled) goToStart();
     settled = true;
   });
   // Anywhere on the page: a press on a note or in the toolbar moves the PDF too.
