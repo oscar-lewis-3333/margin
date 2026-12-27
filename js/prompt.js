@@ -224,21 +224,29 @@ const inLanguage = (language) =>
   "asked for, whatever language the lines are in. Keep formulas, LaTeX, code " +
   `and the names of numbered results as they are; comments in code may be in ${language}.`;
 
-// Added for a drawn box. Most boxes are drawn over ordinary printed text,
+// Added for a drawn box, unless the app could tell it holds only print (onlyPrint
+// in viewer.js). Most boxes are drawn over ordinary printed text,
 // because a box is easier than highlighting, so that case is answered exactly
-// like a highlight, with no remark about the picture. Only a diagram or
-// handwriting gets its own rule: the model says what it sees or reads before
-// explaining, so the reader can tell a misreading from a wrong explanation,
-// and it never explains handwriting it has guessed at.
+// like a highlight. Only a diagram or handwriting gets its own rule: the model
+// says what it sees or reads before explaining, so the reader can tell a
+// misreading from a wrong explanation, and it never explains handwriting it has
+// guessed at.
+// Small models announce which case they are in ("I can see only printed text, so
+// I'll explain it directly"), and most ways of telling them not to made it worse.
+// So they are given a mark to say it with, which dropBoxMark takes off. Changing
+// this wording needs measuring: small changes brought the remark back (Haiku,
+// 2026-12-27: about half of boxed proofs before the mark).
 const PICTURE =
   "The lines were marked by drawing a box on the page, and the attached " +
-  "image shows that region. A box is usually drawn round ordinary printed " +
-  "text or formulas because it is quicker than highlighting. Then reply " +
-  "exactly as you would for highlighted lines, and say nothing about the " +
-  "image, the box or how you read it.\n" +
-  "Only when the image holds a drawing or handwriting do these rules apply, " +
-  "and they come before the ones above, including where to begin:\n" +
-  "- A diagram, plot, graph, sketch, figure or path: first write a short " +
+  "image shows that region. Say what the box holds with one of the three " +
+  "marks below, exactly as written here whatever language you reply in, on a " +
+  "line of its own at the start of the reply. The app reads the mark and takes " +
+  "it out, so it is the only place to say what kind of box it is. Then reply " +
+  "as that mark says:\n" +
+  "[[box: text]] Printed text or formulas, as in most boxes. Go straight on " +
+  "to the explanation, exactly as for highlighted lines.\n" +
+  "[[box: drawing]] A diagram, plot, graph, sketch, figure or path anywhere " +
+  "in the box, however much text is round it. First write a short " +
   'paragraph that begins "I can see" and lists what is drawn, tersely: the ' +
   "axes and labels, curves, shapes, arrows, points and marked values. Say " +
   "plainly if any part is too faint, small or unclear to make out, and do " +
@@ -254,7 +262,7 @@ const PICTURE =
   "box and the picture of the whole page, whichever are given. If they do " +
   "not make it clear, say what it most likely represents and that this is " +
   "a guess. Never describe how it is drawn in the explanation.\n" +
-  '- Handwriting: first write "Reading:" followed by exactly what is ' +
+  '[[box: handwriting]] First write "Reading:" followed by exactly what is ' +
   "written, with formulas in LaTeX, in a paragraph of its own followed by a " +
   "blank line. It is folded away for the reader to check if they wish. Never guess. Write [unreadable] wherever you cannot read a " +
   "word or symbol with confidence, and where something could be read two " +
@@ -262,9 +270,6 @@ const PICTURE =
   "could read, as the rules above describe. If too little can be read to " +
   "explain it, say so in one sentence, suggest drawing a smaller box around " +
   "fewer lines for a sharper picture, and stop.\n" +
-  "- A mix: apply each rule to its own part.\n" +
-  "Never say which of these cases applies, or that you are choosing between " +
-  "them: give only the reply that case calls for.\n" +
   "The description or reading does not count towards the length limit.";
 
 // Not an explanation: a transcription to copy, so none of the teaching rules apply.
@@ -1006,6 +1011,20 @@ export function splitTitle(text, expected) {
   return { title: "", body: text, waiting: false };
 }
 
+// The mark that says what a drawn box holds (see PICTURE), taken off, with
+// anything a model says on its way to it ("The box holds printed text, so the
+// mark is:"). It comes first or straight after the title line, so only the
+// start of the reply is searched. arriving: the reply is still coming, so a
+// mark that is only part here is held back too.
+const BOX_MARK = /^[^[]{0,200}?[*_`]*\[{1,2} ?box ?:[^\]\n]{0,40}\]{1,2}[*_`]*\s*/i;
+const BOX_START = /^[*_`]*(?:\[{1,2} ?(?:b(?:o(?:x ?(?::[^\]\n]{0,40}\]?)?)?)?)?)?$/i;
+export function dropBoxMark(text, { arriving = false } = {}) {
+  const lead = text.match(/^(?:[*#\s]*title:[^\n]*\n)?\s*/i)[0];
+  const rest = text.slice(lead.length);
+  if (arriving && BOX_START.test(rest)) return lead;
+  return BOX_MARK.test(rest) ? lead + rest.replace(BOX_MARK, "") : text;
+}
+
 // A name on its own, for a note that has an answer but no name (saved before
 // notes had names, or the model left out the title line). Small and cheap:
 // the lines and the first answer, no picture, no document.
@@ -1068,8 +1087,9 @@ const noTag = (text, tag) => text.replace(new RegExp(`<(/?)${tag}>`, "gi"), `&lt
 // `user`; the first `stable` of them are whole earlier pages, which stay the
 // same from one highlight to the next, so they come first and a provider
 // that caches can reuse them.
-export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, hintOwn = false, checking = 0, typed = "", forking = "", summaryLength = DEFAULT_SUMMARY_LENGTH, summaryType = DEFAULT_SUMMARY_TYPE, summaryOwn = "", cardRoom = 0 }) {
+export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage, boxed = false, onlyPrint = false, after = "", hasPageImage = false, title = false, unhelpful = "", language = "", chat = false, pages = 1, pictured = [], notes = "", style = "default", styleNote = "", solution = "", hintRung = 1, hintNext = false, hintShown = false, hintUnlocked = false, hintOwn = false, checking = 0, typed = "", forking = "", summaryLength = DEFAULT_SUMMARY_LENGTH, summaryType = DEFAULT_SUMMARY_TYPE, summaryOwn = "", cardRoom = 0 }) {
   const picture = boxed && hasImage;
+  const drawn = picture && !onlyPrint; // may hold a drawing or handwriting
   const code = kindLang(mode); // "Test it in ..." kinds name their language
   const summary = mode === "summary";
   const hints = mode === "hints";
@@ -1083,9 +1103,9 @@ export function buildRequest({ mode, reader, lines, pieces = [], cited, hasImage
   // Everything after the task. Hints has neither the picture rules (they ask
   // for a description first) nor, on its hidden solve request, the title.
   const rest =
-    (picture && !chat && !hints ? "\n\n" + (summary ? SUMMARY_PICTURE : cards ? CARDS_PICTURE : PICTURE) : "") +
+    (picture && !chat && !hints && (summary || cards || drawn) ? "\n\n" + (summary ? SUMMARY_PICTURE : cards ? CARDS_PICTURE : PICTURE) : "") +
     (notes ? "\n\n" + FROM_NOTES : pictured.length ? "\n\n" + SEVERAL : "") +
-    (STYLED.has(mode) ? styleBlock(style, styleNote, chat, picture && !chat) : "") +
+    (STYLED.has(mode) ? styleBlock(style, styleNote, chat, drawn && !chat) : "") +
     `\n\nThe reader is ${(reader || DEFAULT_READER).trim()}. ` +
     (summary ? "Use words they will follow, without adding explanations." : cards ? "Pitch the questions and answers at that level." : "Pitch the explanation at that level.") +
     "\n\n" + (chat ? CHAT_FORMAT : summary ? SUMMARY_FORMAT : cards ? CARDS_FORMAT : code ? CODE_FORMAT : FORMAT) +

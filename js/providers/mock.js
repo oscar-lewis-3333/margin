@@ -104,7 +104,7 @@ export function createMock(mode) {
       const start = lines.length > 70 ? lines.slice(0, 70) + "…" : lines;
       const latex = /as LaTeX source/.test(system);
       const seeing = /begins? "I can see"/.test(system)
-        ? "I can see a sample description of the boxed picture: a real answer would name the axes, curves, labels and anything too faint to read, or give a Reading: of handwriting with [unreadable] where unsure.\n\n"
+        ? "[[box: drawing]]\n\nI can see a sample description of the boxed picture: a real answer would name the axes, curves, labels and anything too faint to read, or give a Reading: of handwriting with [unreadable] where unsure.\n\n"
         : "";
       let reply =
         seeing + (deep ? "Deeper sample answer" : "Sample answer") + " (no AI was used). " +

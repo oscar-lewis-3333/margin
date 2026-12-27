@@ -1,6 +1,7 @@
 // PDF viewer: wraps PDF.js so the rest of the app never touches it directly.
 import * as pdfjsLib from "pdfjs";
 import { regionScale } from "./scale.js";
+import { onlyText } from "./ink.js";
 
 // The PDF.js viewer component reads the core library from a global.
 globalThis.pdfjsLib = pdfjsLib;
@@ -15,6 +16,9 @@ const MAX_SCALE = 5;
 const ZOOM_STEP = 1.15;
 const STACKED = 4;            // pages shown in the picture of a box across pages
 const BLANK_CHECK_SIDE = 400; // pixels: enough to see a line of pencil
+const PRINT_CHECK_SIDE = 800; // and enough to tell a thin curve from the letters beside it
+const { OPS } = pdfjsLib;
+const PAINTS_IMAGE = new Set(Object.keys(OPS).filter((name) => /^paint.*image/i.test(name)).map((name) => OPS[name]));
 
 // The printed area of a page element on screen. PDF.js draws a border around
 // each page, so positions are measured from inside it.
@@ -349,6 +353,40 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
     return inked < 4;
   }
 
+  // Everything drawn there is the PDF's own printed text. False when that cannot be told:
+  // a page with an image may be a scan, and hidden text over it proves nothing about the ink.
+  async function onlyPrint(pageNumber, region) {
+    const page = await doc.getPage(pageNumber);
+    const { fnArray, argsArray } = await page.getOperatorList();
+    const hides = (fn, i) => fn === OPS.setTextRenderingMode && argsArray[i]?.[0] === 3;
+    if (fnArray.some((fn, i) => PAINTS_IMAGE.has(fn) || hides(fn, i))) return false;
+    const base = page.getViewport({ scale: 1 });
+    const scale = Math.min(3, PRINT_CHECK_SIDE / Math.max(base.width * region.w, base.height * region.h));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.floor(base.width * region.w * scale));
+    canvas.height = Math.max(1, Math.floor(base.height * region.h * scale));
+    const ctx = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
+    const viewport = page.getViewport({ scale, offsetX: -region.x * base.width * scale, offsetY: -region.y * base.height * scale });
+    await page.render({ canvasContext: ctx, viewport, intent: "print", background: "#ffffff" }).promise;
+    const boxes = [];
+    for (const item of (await page.getTextContent()).items) {
+      if (!item.transform || !item.str.trim()) continue;
+      const [a, b, c, d, e, f] = item.transform;
+      const wide = Math.hypot(a, b) || 1;
+      const tall = Math.hypot(c, d) || 1;
+      // One letter's height to spare on every side.
+      const corners = [-tall / wide, ((item.width || 0) + tall) / wide].flatMap((along) =>
+        [-1.3, 1.9].map((up) => viewport.convertToViewportPoint(e + a * along + c * up, f + b * along + d * up)));
+      const xs = corners.map(([x]) => x);
+      const ys = corners.map(([, y]) => y);
+      boxes.push({ x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) });
+    }
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const plain = onlyText(data, canvas.width, canvas.height, boxes);
+    canvas.width = canvas.height = 0;
+    return plain;
+  }
+
   function zoomBy(factor) {
     if (!doc) return;
     const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, pdfViewer.currentScale * factor));
@@ -392,6 +430,7 @@ export function createViewer(container, { onScale, onPage, onPageDrawn } = {}) {
     capturePage,
     captureStack,
     textIn,
+    onlyPrint,
     isBlank,
     drawPage,
     goToPage: (n) => { if (doc) pdfViewer.currentPageNumber = n; },

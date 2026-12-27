@@ -24,6 +24,8 @@ These follow from the fixes or were accepted with them.
 - The fix for 21 (replies without a proper ending) has been tested with simulated replies only.
 - Real Safari and touch input have not been tested. Dark mode has barely been tested.
 - Notes saved before the fix for 25 keep their old position, so a note across pages still has its marker at the top of its first page.
+- Highlights saved before the page-size fix of 2026-12-27 keep a position that is a little low (by up to 18 pixels as it was on screen, most at the foot of a page), so their marker, and the picture taken again for Try again, Think harder or a follow-up, are off by that much. Deleting the note and highlighting the lines again puts the position right; the saved answer then comes back, so press Try again for a new one. Drawn boxes were not affected.
+- A box over a figure or a scan still asks the model to say what it sees. In tests with Claude Haiku (2026-12-27), 2 of 46 replies about plain text sent that way still remarked that it was only text, so a scan may show this now and then. Boxes over a PDF's own text are no longer sent those rules (0 of 28). Other small models have not been tested. Remarks already saved in notes stay until Try again.
 - The fix for 26 needs each column's lines stored as separate lines. In a PDF whose text runs across both columns row by row, a box is placed as before.
 - The fix for 46 has been tested with a simulated reply only.
 - The 30 s limit on the naming request (29) and the fix for 44 have not been tested: practice names arrive at once and are never cut off.

@@ -49,4 +49,9 @@ export function hasBareMaths(text) {
   return (t.match(/\\([A-Za-z]+)/g) || []).filter((c) => LATEX_COMMANDS.has(c.slice(1))).length >= 2;
 }
 export const BARE_MATHS = "Some maths came without dollar signs, so it is shown as written. Try again may fix it";
-export const statusOf = (k) => [k.deepNote, k.cutOff ? CUT_OFF : "", hasBareMaths(k.answer) ? BARE_MATHS : "", summaryNote(k), hintProgress(k)].filter(Boolean).join(". ");
+// A drawn box whose picture did not go with it: which of the two reasons.
+const WORDS_ONLY = {
+  model: "This model cannot read pictures, so it had only the words in the box. For a figure, choose another model in Settings",
+  picture: "The picture of the box could not be taken, so the model had only the words in it",
+};
+export const statusOf = (k) => [k.deepNote, k.cutOff ? CUT_OFF : "", WORDS_ONLY[k.wordsOnly] || "", hasBareMaths(k.answer) ? BARE_MATHS : "", summaryNote(k), hintProgress(k)].filter(Boolean).join(". ");

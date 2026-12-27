@@ -187,7 +187,9 @@ main {
   overflow: auto;
 }
 #viewerContainer:focus { outline: none; }
-.pdfViewer .page { box-shadow: 0 1px 4px var(--shadow); }
+/* PDF.js puts its border around the size it gives a page. Counted inside it (the rule for *, above),
+   the print shrinks but the text over it does not, and highlights miss the lines they are on. */
+.pdfViewer .page { box-sizing: content-box; box-shadow: 0 1px 4px var(--shadow); }
 
 /* page thumbnails, over the left of the PDF */
 .thumbs-tab {

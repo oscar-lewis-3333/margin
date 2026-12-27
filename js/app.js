@@ -7,7 +7,7 @@ import { createThumbs } from "./thumbs.js";
 import { readPages, waitingForLimit, labelled, CannotRead } from "./reading.js";
 import { createDocText } from "./doctext.js";
 import { buildContext } from "./context.js";
-import { buildRequest, styleUsed, SUMMARY_LENGTHS, DEFAULT_SUMMARY_LENGTH, SUMMARY_TYPES, DEFAULT_SUMMARY_TYPE, summaryFit, summaryStep, summaryLengthsFor, SUMMARY_OWN_CHARS, ownLimitNote, tidyOwn, stripRung, asksForHint, asksForSolution, hintBody, HINT_RUNGS, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel, countWords } from "./prompt.js";
+import { buildRequest, dropBoxMark, styleUsed, SUMMARY_LENGTHS, DEFAULT_SUMMARY_LENGTH, SUMMARY_TYPES, DEFAULT_SUMMARY_TYPE, summaryFit, summaryStep, summaryLengthsFor, SUMMARY_OWN_CHARS, ownLimitNote, tidyOwn, stripRung, asksForHint, asksForSolution, hintBody, HINT_RUNGS, chatBudget, chatTurns, splitTitle, nameRequest, cleanName, MODES, ALL_KINDS, CODE_LANGUAGES, codeKind, codeLabel, kindLang, kindLabel, countWords } from "./prompt.js";
 import { getProvider, isMock } from "./providers/index.js";
 import { testing } from "./testing.js";
 import { runCompare, copyText } from "./compare.js";
@@ -1674,7 +1674,9 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
   const firstOnly = wholeLines(mode) && !selection.box && selection.lastPage > selection.firstPage && selection.parts?.length !== 1;
   // The model that answers must see the picture, or the request must not say there is one.
   const blind = option.image === false || (deep && provider.deepImage === false);
-  const image = blind || spread || firstOnly ? null : await entry.image;
+  const pictured = !blind && !spread && !firstOnly;
+  const image = pictured ? await entry.image : null;
+  if (pictured && !image) entry.image = null; // one that could not be taken is tried afresh next time
   const converting = mode === "latex" && !chat; // a transcription needs no surrounding text
   const read = spread ? await readSpread(entry, { provider, key, option, deep, oneGo: converting, signal, onProgress }) : { images: [] };
   const budgets = [testing.budget(), option.contextChars, summarising && SUMMARY_CONTEXT_CHARS].filter(Boolean);
@@ -1702,6 +1704,11 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     entry.pageImage ||= viewer.capturePage(page, selection.region).catch(() => null);
     pageImage = await entry.pageImage;
   }
+  // Rules for drawings sent with plain print only make a small model remark that there is none.
+  if (selection.box && (image || read.images.length)) {
+    const places = spread ? selection.parts : [{ page, region: selection.region }];
+    entry.onlyPrint ||= Promise.all(places.map((part) => viewer.onlyPrint(part.page, part.region))).then((all) => all.every(Boolean)).catch(() => false);
+  }
   // Only some providers cap a reply short, and say so with `output`.
   const room = ((deep && deepOption) || option).output;
   const { system, untitled, user, parts, stable, firstHint } = buildRequest({
@@ -1716,6 +1723,7 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     pictured: read.images.map((picture) => picture.page),
     notes: read.notes,
     boxed: !!selection.box,
+    onlyPrint: !!(await entry.onlyPrint),
     after: context.after,
     hasPageImage: !!pageImage,
     title,
@@ -1757,7 +1765,9 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     ...(styled ? [`style: ${styled}`] : []),
     ...(language && (chat || mode !== "latex") ? [`written in ${language}`] : []),
   ];
-  return { system, untitled, user, parts, stable, image, pageImage, images: read.images, notes: read.notes, context, sent, option, styled, style, firstHint };
+  // A box answered without its picture: the reader is told, as a figure is then only its labels.
+  const wordsOnly = !selection.box || image || read.images.length || read.notes ? "" : blind ? "model" : "picture";
+  return { system, untitled, user, parts, stable, image, pageImage, images: read.images, notes: read.notes, context, sent, option, styled, style, firstHint, wordsOnly };
 }
 
 // The pages of a long box or summary, ready to send, or notes on them.
@@ -2029,9 +2039,10 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
         section.setActions(stopButton);
       }
     };
-    const { system, untitled, user, parts, stable, image, pageImage, images, notes, context, sent, styled, style, firstHint } =
+    const { system, untitled, user, parts, stable, image, pageImage, images, notes, context, sent, styled, style, firstHint, wordsOnly } =
       await prepare(entry, mode, { title: wantTitle, unhelpful: again ? previous : "", deep, summaryLength: level, summaryType: fit?.type || "", summaryOwn: own, signal: ctrl.signal, onProgress, provider, key, option, deepOption: deepModel });
     if (ctrl.signal.aborted) return;
+    if (wordsOnly && !selection.text) throw new CannotRead("The picture of this box could not be taken, so there was nothing to send. Try again, or draw the box again.");
     if (reading) {
       reading = "";
       started = performance.now();
@@ -2055,7 +2066,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       if (ctrl.signal.aborted) return;
       streamed += delta;
       bulk?.alive();
-      const { body, title } = splitTitle(streamed, wantTitle);
+      const { body, title } = splitTitle(dropBoxMark(streamed, { arriving: true }), wantTitle);
       if (title && !entry.title) { entry.title = title; card.setTitle(title); } // as soon as it arrives
       const shown = mode === "hints" ? stripRung(hintBody(body, { arriving: true }), { arriving: true }) : body; // a stray [[hint 1]] is not shown
       if (!shown) return; // still on the title line: "Thinking" stays
@@ -2194,7 +2205,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     // The saved answer keeps the title line, so a later identical request gets the name too.
     // A saved one may have it even when no title is wanted now.
     const raw = result.text;
-    const split = splitTitle(raw, wantTitle || !!saved);
+    const split = splitTitle(dropBoxMark(raw), wantTitle || !!saved);
     const body = tidyReply(mode === "hints" ? stripRung(hintBody(split.body)) : split.body);
     if (!body.trim()) throw new Error("the provider returned no text");
     if (result.cutOff && previous && (!k.cutOff || body.length < previous.length)) throw new CutShort();
@@ -2211,7 +2222,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       section.chat.show(k.chat);
     }
     Object.assign(k, {
-      answer: body, deep, deepNote: deep ? deepNote : "", busy: false, out: [], study: {}, fresh: [], ...made, cutOff: !!result.cutOff, style: styled, styleChoice: styled ? style : null, summaryLength: level, summaryType: fit?.type || "", summaryOwn: own, summaryRaised: !!fit?.raised,
+      answer: body, deep, deepNote: deep ? deepNote : "", busy: false, out: [], study: {}, fresh: [], ...made, cutOff: !!result.cutOff, wordsOnly, style: styled, styleChoice: styled ? style : null, summaryLength: level, summaryType: fit?.type || "", summaryOwn: own, summaryRaised: !!fit?.raised,
       // Hints: a new first hint starts the ladder again, with its own solution.
       ...(mode === "hints" && { solution, rung: 1, branch: null }),
       take: (k.take || 0) + 1, // a replacement is a new take, even with the same words
