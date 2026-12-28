@@ -95,3 +95,9 @@ test("the icon, the installed app and the browser's bar use the same colours as 
   assert.ok(icon.includes(`<rect width="512" height="512" rx="96" fill="${light.accent}"/>`));
   assert.ok(!icon.includes("#1f5fbf"));
 });
+
+test("formulas and code scroll inside a card in Review and Saved too", () => {
+  for (const what of [".katex-display", "pre.code-block"]) {
+    assert.ok([...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].some((m) => m[1].includes(".flash-words") && m[1].includes(what) && /overflow-x:\s*auto/.test(m[2])), what);
+  }
+});

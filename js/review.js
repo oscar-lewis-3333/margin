@@ -43,7 +43,7 @@ export function createReview({ root, saved = false, read, onShow, onMove, onEdit
   const moves = element("div", "flash-buttons");
   moves.append(back, turn, next);
   const marks = element("div", "flash-buttons review-marks");
-  const mark = (name, move) => act(() => { const card = inView; move(); onMark(card, name); });
+  const mark = (name, move) => act(() => { const card = inView; turned = false; move(); onMark(card, name); });
   marks.append(button("Again", () => mark("again", () => deck.again())), button("Got it", () => mark("got", () => deck.gotIt())));
   const move = button(saved ? "Unsave" : "Save card", () => act(() => onMove(inView)));
   if (!saved) move.classList.add("primary", "review-save");

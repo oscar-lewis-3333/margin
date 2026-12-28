@@ -88,3 +88,8 @@ test("send: half a character left by a cut is replaced, as providers refuse it; 
     assert.equal(await post(text), JSON.stringify({ text }));
   }
 });
+
+test("Groq's models say how long their replies may be, which decides how many flashcards are asked for", () => {
+  assert.deepEqual(groq.models.map((m) => m.output), [900, 900, 700]);
+  assert.ok(groq.deepModels.every((m) => m.output >= 1500));
+});

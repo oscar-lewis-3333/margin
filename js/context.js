@@ -9,6 +9,9 @@ export const CONTEXT_BUDGET_CHARS = 80000;
 const NEARBY_CHARS = 12000; // least amount of nearby text sent from a long document
 const AFTER_CHARS = 2500;   // text after a drawn box: captions, and what a sketch illustrates
 
+// A highlight keeps the joined letters of the PDF's font ("fi" as one character), which PDF.js takes apart in the text it reads.
+const plain = (text) => (text || "").replace(/[\u00b5\u2126\ufb00-\ufb06]/g, (c) => c.normalize("NFKC"));
+
 // scope: "auto" (normal), "page" (only the page being read) or "off" (nothing).
 // yTop: how far down the page the lines (or the drawn box) start, 0 to 1.
 // boxed: a drawn box, which is placed by position only.
@@ -30,6 +33,8 @@ export async function buildContext(doc, { page, linesText, yTop, yBottom, xFrom,
   const nothing = { earlier: "", pieces: [], after: "", cited: [], kind: "none", long: false, found: "none" };
   if (scope === "off" || !doc) return nothing;
   await doc.ensureThrough(page);
+  linesText = plain(linesText);
+  mentions = plain(mentions);
   const xs = typeof xFrom === "number" && typeof xTo === "number" ? { from: xFrom, to: xTo } : null;
 
   let place = boxed

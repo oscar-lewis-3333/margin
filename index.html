@@ -27,8 +27,8 @@
        otherwise reuses cached scripts on reload without asking the server).
        MARGIN_FINGERPRINT is a digest of every file the app serves; the tests
        fail if a file changes and this block is not stamped again. */
-    window.MARGIN_VERSION = "2026.12.27-24";
-    window.MARGIN_FINGERPRINT = "8b8ce1a810078cd6";
+    window.MARGIN_VERSION = "2026.12.28-4";
+    window.MARGIN_FINGERPRINT = "91bcea073b7f9a0c";
     window.MARGIN_APP_FILES = [
       "app.js",
       "boxselect.js",
@@ -50,6 +50,7 @@
       "math.js",
       "menu.js",
       "name.js",
+      "nearest.js",
       "notemodel.js",
       "notes.js",
       "ownnote.js",
@@ -182,7 +183,7 @@
 
   <main>
     <div id="viewerPane">
-      <div id="viewerContainer" tabindex="0">
+      <div id="viewerContainer" tabindex="0" role="region" aria-label="The PDF">
         <div id="viewer" class="pdfViewer"></div>
       </div>
       <button id="thumbsTab" class="thumbs-tab" type="button" aria-controls="thumbs" aria-expanded="false"

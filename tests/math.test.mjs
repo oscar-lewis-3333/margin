@@ -98,10 +98,10 @@ function fakeElement(tag) {
   return el;
 }
 const shape = (el) => (typeof el === "string" ? el : { [el.tag]: el.children.map(shape) });
-function drawn(text) {
+function drawn(text, options) {
   const had = globalThis.document;
   globalThis.document = { createElement: fakeElement };
-  try { const target = fakeElement("div"); renderReply(target, text); return target.children.map(shape); } finally { globalThis.document = had; }
+  try { const target = fakeElement("div"); renderReply(target, text, options); return target.children.map(shape); } finally { globalThis.document = had; }
 }
 test("bullets, one to a paragraph, are one list", () => {
   assert.deepEqual(drawn("- one point\n\n- another point\n\n- a third"), [{ ul: [{ li: ["one point"] }, { li: ["another point"] }, { li: ["a third"] }] }]);
@@ -175,4 +175,29 @@ test("a \\label stays in the LaTeX source and in what is copied", () => {
     assert.deepEqual(block.div[1], { details: [{ summary: ["LaTeX source"] }, { pre: [{ code: [source] }] }] });
   } finally { katex.render = render; }
   assert.equal(tidyReply("$x \\label{a}$"), "$x \\label{a}$");
+});
+
+test("stars in code, products and powers are not emphasis", () => {
+  for (const s of ["The line `r = x**2 + y**2` squares both.", "so 2*3 = 6 and 4*5 = 20, x**2 + y**2 = 1", "`f(*args, **kw)` passes `**kw` on", "Compare `df$x` with `df$y` first"]) assert.deepEqual(drawn(s), [{ p: [s] }]);
+  assert.deepEqual(drawn("**P**rincipal and *it* and 这是**重点**内容"), [{ p: [{ strong: ["P"] }, "rincipal and ", { em: ["it"] }, " and 这是", { strong: ["重点"] }, "内容"] }]);
+  assert.deepEqual(drawn("Write `$x^2$` for it"), [{ p: ["Write `", { span: ["$x^2$"] }, "` for it"] }]);
+  assert.deepEqual(drawn("a *b* c", { stars: false }), [{ p: ["a *b* c"] }], "the reader's own words");
+});
+
+test("the reader's lines on a card stay lines; a reply's line break is a space", () => {
+  assert.equal(drawn("First\nSecond\nThird", { seen: false, lines: true }).length, 3);
+  assert.equal(drawn("$$\na\n$$\nthen", { seen: false, lines: true }).length, 2);
+  assert.equal(drawn("First\nSecond", { seen: false }).length, 1);
+});
+
+test("maths inside \\text inside a formula, and a blank line in \\[ \\]", () => {
+  const f = "$f(x) = \\begin{cases} 1 & \\text{if $x>0$} \\\\ 0 & \\text{else} \\end{cases}$";
+  assert.deepEqual(drawn(`The sign is ${f} here.`), [{ p: ["The sign is ", { span: [f] }, " here."] }]);
+  assert.equal(drawn("So \\begin{cases} 1 & \\text{if $x>0$} \\end{cases} here.")[0].p[0], "So ");
+  assert.equal(drawn("Then \\[ a = b\n\n+ c \\] done.").length, 1);
+  assert.equal(drawn("One.\n\nTwo \\\\[2pt] three.\n\nFour.").length, 3);
+  assert.equal(drawn("$$ \\left\\[ a \\right\\] $$\n\nThen.").length, 2);
+  const t = performance.now();
+  tidyReply("$" + "\\text{a} ".repeat(60));
+  assert.ok(performance.now() - t < 200, "an unclosed formula is not read over and over");
 });

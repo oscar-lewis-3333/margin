@@ -75,11 +75,11 @@ export const groq = {
   privacy: "Groq says it does not keep what you send, apart from temporary logs used to investigate errors or abuse.",
   summary: "Fast, but text only: it cannot see equations or boxed regions as pictures, and its free plan leaves room for only the text nearest your highlight.",
   keyHelp: "Free plan with daily limits. Groq says it does not keep what you send, except briefly to investigate errors or abuse.",
-  models: MODELS.map(({ id, label, image, contextChars }) => ({ id, label, image, contextChars })),
+  models: MODELS.map(({ id, label, image, contextChars, output }) => ({ id, label, image, contextChars, output })),
   reads: READS,
   deepImage: false,
   deepLabel: DEEP.model,
-  deepModels: DEEP_MODELS.map(({ id, label, model, fallback }) => ({ id, label, model, fallback: !!fallback })),
+  deepModels: DEEP_MODELS.map(({ id, label, model, fallback, output }) => ({ id, label, model, fallback: !!fallback, output })),
   explain,
   async testKey(key, signal) {
     await explain({ system: "", user: "Reply with the single word OK.", key, signal });

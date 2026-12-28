@@ -1,5 +1,6 @@
 // Small pure helpers for showing and saving the replies of the model.
 import { hintProgress } from "./hintstate.js";
+import { earned } from "./notes.js";
 import { summaryLengthLabel, summaryTypeLabel, SUMMARY_TYPES } from "./prompt.js";
 
 export const shortDate = (ms) => {
@@ -20,6 +21,7 @@ export const picturesSent = ({ image, pageImage, images }) =>
 // length limit) is shown as far as it got, marked as cut off, rather than lost.
 // It is never kept in saved answers, so asking again really asks again.
 export const CUT_OFF = "Answer cut off before it finished. Try again for a complete one";
+const CUT_OFF_TALKED = "Answer cut off before it finished. For a complete one, clear the chat and then try again";
 export const CHAT_CUT_OFF = "[Reply cut off before it finished.]";
 export const keepPartial = (signal) => (err) => {
   if (err?.partial?.trim() && !signal.aborted) return { text: err.partial, cutOff: true };
@@ -49,9 +51,20 @@ export function hasBareMaths(text) {
   return (t.match(/\\([A-Za-z]+)/g) || []).filter((c) => LATEX_COMMANDS.has(c.slice(1))).length >= 2;
 }
 export const BARE_MATHS = "Some maths came without dollar signs, so it is shown as written. Try again may fix it";
+const BARE_MATHS_TALKED = "Some maths came without dollar signs, so it is shown as written. Clearing the chat and then trying again may fix it";
 // A drawn box whose picture did not go with it: which of the two reasons.
 const WORDS_ONLY = {
   model: "This model cannot read pictures, so it had only the words in the box. For a figure, choose another model in Settings",
   picture: "The picture of the box could not be taken, so the model had only the words in it",
 };
-export const statusOf = (k) => [k.deepNote, k.cutOff ? CUT_OFF : "", WORDS_ONLY[k.wordsOnly] || "", hasBareMaths(k.answer) ? BARE_MATHS : "", summaryNote(k), hintProgress(k)].filter(Boolean).join(". ");
+// Try again is not offered under a chat (see kindActions in app.js), so it is not named there as it stands.
+export const statusOf = (k) => {
+  const talked = (k.chat || []).some((x) => !earned(x));
+  return [
+    k.deepNote,
+    k.cutOff ? (talked ? CUT_OFF_TALKED : CUT_OFF) : "",
+    WORDS_ONLY[k.wordsOnly] || "",
+    hasBareMaths(k.answer) ? (talked ? BARE_MATHS_TALKED : BARE_MATHS) : "",
+    summaryNote(k), hintProgress(k),
+  ].filter(Boolean).join(". ");
+};

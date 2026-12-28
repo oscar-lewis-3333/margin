@@ -14,6 +14,13 @@ export function takeTurn() {
   return ready.then(() => release);
 }
 
+// What a promise gives, or null once the request is stopped. PDF.js never answers about a PDF that has been closed,
+// and a request still waiting for it would keep its turn for good.
+export const orStopped = (promise, signal) => Promise.race([promise, new Promise((resolve) => {
+  if (signal.aborted) resolve(null);
+  else signal.addEventListener("abort", () => resolve(null), { once: true });
+})]);
+
 // Stop a job (the Stop button, Compare models): its fold goes back as it was.
 export function stopJob(job) {
   if (!job || job.stopped) return;

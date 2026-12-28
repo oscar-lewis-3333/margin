@@ -2,7 +2,7 @@ import "./setup.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { migrate, orderOf, kindFrom, recordOf, contentOf, contentIn } from "../js/notemodel.js";
-import { jobs, takeTurn, stopJob, dropJobs } from "../js/jobs.js";
+import { jobs, takeTurn, orStopped, stopJob, dropJobs } from "../js/jobs.js";
 import { same } from "../js/notes.js";
 
 // ---- notemodel ----
@@ -119,4 +119,16 @@ test("dropJobs aborts quietly (no undo), for a note, a kind, or everything", () 
   assert.ok(c.ctrl.signal.aborted);
   assert.ok(![a, b, c].some((j) => j.undone), "dropped, not undone");
   jobs.clear();
+});
+
+test("a stopped request lets go of what never answers, and the next one gets its turn", async () => {
+  const ctrl = new AbortController();
+  const first = (async () => { const release = await takeTurn(); try { return await orStopped(new Promise(() => {}), ctrl.signal); } finally { release(); } })();
+  const second = takeTurn();
+  ctrl.abort();
+  assert.equal(await first, null);
+  (await second)();
+  assert.equal(await orStopped(Promise.resolve(true), new AbortController().signal), true);
+  assert.equal(await orStopped(new Promise(() => {}), ctrl.signal), null);
+  await assert.rejects(orStopped(Promise.reject(new Error("no")), new AbortController().signal));
 });

@@ -2,8 +2,8 @@
 import { renderReply } from "./math.js";
 import { readPicture, CannotUsePicture } from "./pictures.js";
 import { earned } from "./notes.js";
-import { createComposer } from "./composer.js";
-import { workingLines, workingText, sentLength, tooLong, tidyMaths, MAX_WORKING_CHARS } from "./working.js";
+import { createComposer, FULL } from "./composer.js";
+import { workingLines, workingText, sentLength, tooLong, tidyMaths } from "./working.js";
 
 // Bring part of the panel into view and mark it briefly ("Look at Hint 2 again").
 export function pointTo(el) {
@@ -23,7 +23,7 @@ function forkLine() {
   line.textContent = FORKED;
   return line;
 }
-const MAX_QUESTION = 2000; // it is never shortened on sending, so it is limited here
+const MAX_QUESTION = 2000; // a longer one is refused with a sentence, never shortened
 const EDGE = 8;            // space kept below what is scrolled to
 
 // panel: the scrolling side panel. makeButton and decorate (copy buttons) are
@@ -49,7 +49,6 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
   if (!composer) {
     box.className = "chat-box";
     box.rows = 1;
-    box.maxLength = MAX_QUESTION;
     box.dir = "auto";
   }
   // The box's lines, cleaned for sending as working ("" without the composer).
@@ -166,11 +165,14 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     if (!available) { say(note, true); return; }
     const images = files.filter((f) => f.type.startsWith("image/"));
     if (!images.length) { say("Only pictures can be added: a photo or a screenshot of your working.", true); return; }
+    const tooMany = `Up to ${max} picture${max === 1 ? "" : "s"} can be checked at a time.`;
     let problemText = "";
     for (const file of images) {
-      if (pictures.length >= max) { problemText = `Up to ${max} picture${max === 1 ? "" : "s"} can be checked at a time.`; break; }
+      if (pictures.length >= max) { problemText = tooMany; break; }
       try {
-        pictures.push(await readPicture(file));
+        const picture = await readPicture(file);
+        if (pictures.length >= max) { problemText = tooMany; break; } // others were added meanwhile
+        pictures.push(picture);
       } catch (err) {
         problemText = err instanceof CannotUsePicture ? err.message : "This picture couldn't be read. Try another.";
       }
@@ -209,7 +211,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     // A screenshot pasted into the box is added as a picture; pasted text is left to the box.
     box.addEventListener("paste", (e) => {
       const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
-      if (!files.length) return;
+      if (!files.length || e.defaultPrevented) return; // words with a picture of them: the box took the words
       e.preventDefault();
       addPictures(files);
     });
@@ -240,16 +242,12 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     box.style.height = "";
     if (box.value && box.scrollHeight) box.style.height = box.scrollHeight + 2 + "px";
   }
+  const tooMuch = `Questions are limited to ${MAX_QUESTION.toLocaleString("en")} characters. Shorten it${composer ? ", or press Check my working for longer working" : ""}.`;
   function send() {
     // A question typed under Hints is tidied the same way as working (see tidyMaths).
     const text = (composer ? box.value.split("\n").map(tidyMaths).join("\n") : box.value).trim();
     if (!text || current) return;
-    // This box holds more, for working. The plain one is limited by maxLength, but a question that came
-    // back to it ahead of what was typed since can be longer.
-    if (text.length > MAX_QUESTION) {
-      say(`Questions are limited to ${MAX_QUESTION.toLocaleString("en")} characters. Shorten it${composer ? ", or press Check my working for longer working" : ""}.`, true);
-      return;
-    }
+    if (text.length > MAX_QUESTION) { say(tooMuch, true); return; }
     box.focus({ preventScroll: true }); // the Send button is about to be hidden
     onSend(text);
   }
@@ -258,8 +256,10 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     refresh();
     const over = !!composer && tooLong(box.value.split("\n"));
     if (composer) say(over ? "That is a lot to check: only the first part of it will be sent." : "", over);
+    else if (box.value.trim().length > MAX_QUESTION) say(tooMuch, true);
+    else if (problem.textContent === tooMuch) say("");
   });
-  box.addEventListener("limit", () => say(`The box holds up to ${MAX_WORKING_CHARS.toLocaleString("en")} characters, so some of what you added was left out.`, true));
+  box.addEventListener("limit", (e) => { e.preventDefault(); say(FULL, true); });
   box.addEventListener("keydown", (e) => {
     // Enter also confirms a word in Chinese or Japanese input (Safari marks that only by code 229).
     if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
@@ -308,7 +308,7 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
     for (const line of workingLines(text)) {
       const one = document.createElement("div");
       one.dir = "auto";
-      renderReply(one, line, { seen: false });
+      renderReply(one, line, { seen: false, stars: false }); // a star the reader typed is a product
       target.append(one);
     }
   }
@@ -405,6 +405,17 @@ export function createChatView({ panel, label, makeButton, decorate, onSend, onS
       row.scrollIntoView({ block: "nearest" });
     },
     hide() { el.hidden = true; },
+    // What has been typed or added and not answered yet, for Undo of a deletion.
+    draft: () => ({ text: [current?.typed ? current.question : "", box.value].filter((t) => t.trim()).join("\n"), pictures: pictures.slice() }),
+    setDraft({ text, pictures: kept }) {
+      if (!text && !kept.length) return;
+      box.value = text;
+      pictures.splice(0, Infinity, ...kept);
+      drawTray();
+      el.hidden = false;
+      fit();
+      refresh();
+    },
     // What was typed has been acted on without a request.
     clearBox() {
       box.value = "";

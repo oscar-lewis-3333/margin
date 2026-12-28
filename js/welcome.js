@@ -44,6 +44,7 @@ export function initWelcome({ openFile, pickFile, openSettings, onKey }) {
     if (!key) { say("Paste your key into the box first.", "bad"); $("setupKey").focus(); return; }
     if (testing) return; // Enter pressed again while the first test runs
     testing = true;
+    const before = chosenProvider();
     $("setupSave").disabled = true;
     say("Testing the key…");
     try {
@@ -54,8 +55,14 @@ export function initWelcome({ openFile, pickFile, openSettings, onKey }) {
         say("This browser wouldn't save the key. Private browsing can cause this.", "bad");
         return;
       }
-      chooseProvider(free.id);
       $("setupKey").value = "";
+      // They have chosen another provider since, or have Settings open on one: it stays, or the key
+      // they are giving there would be saved for, and sent to, this one.
+      if (chosenProvider() !== free && (chosenProvider() !== before || $("settingsDialog").open)) {
+        say(`This ${free.name} key works and has been saved. ${chosenProvider().name} is still the one in use.`, "ok");
+        return;
+      }
+      chooseProvider(free.id);
       say("");
       const then = waiting; // none if they closed the window while the key was being tested
       keyDialog.close();

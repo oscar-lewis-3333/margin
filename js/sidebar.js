@@ -85,6 +85,7 @@ export function createSidebar() {
     toggleBtn.setAttribute("aria-expanded", String(open));
     toggleBtn.textContent = open ? "Hide panel" : "Show panel";
     if (keep && !narrow()) remember(OPEN_KEY, open ? "1" : "0");
+    if (open) sayWidth(panel.offsetWidth);
   }
   const isOpen = () => !document.body.classList.contains("side-closed");
   // Closed until there is a PDF to explain.
@@ -99,11 +100,16 @@ export function createSidebar() {
   $("sidebarClose").addEventListener("click", () => showPanel(false));
 
   // ---- resize by dragging the edge (or arrow keys on the edge) ----
-  const maxWidth = () => Math.max(MIN_WIDTH, Math.round(window.innerWidth * 0.6));
+  function sayWidth(width) {
+    for (const [name, value] of [["min", MIN_WIDTH], ["max", maxWidth()], ["now", width], ["text", `${width} pixels wide`]]) {
+      handle.setAttribute("aria-value" + name, String(value));
+    }
+  }
+  function maxWidth() { return Math.max(MIN_WIDTH, Math.round(window.innerWidth * 0.6)); }
   function setWidth(px, keep = true) {
     const width = Math.min(maxWidth(), Math.max(MIN_WIDTH, Math.round(px)));
     document.documentElement.style.setProperty("--side-w", width + "px");
-    handle.setAttribute("aria-valuenow", String(width));
+    sayWidth(width);
     if (keep) remember(WIDTH_KEY, String(width));
   }
   const saved = Number(recall(WIDTH_KEY));
@@ -162,6 +168,7 @@ export function createSidebar() {
   // menu: lists and boxes under it, with a button that goes on with what is chosen (see the fields below):
   // { fields: [{ label, options: [{ label, value }], value, allowed, visible } or { label, text: true, placeholder,
   // maxLength, visible, note(values) (a line under it) }], fix, ready, action (the button), run(values) }.
+  let keepName = () => {}; // saves a note's name still being typed
   let keepPending = () => {}; // saves what is typed under a waiting highlight, as leaving its box does
   function setPending(quote, choices, onDismiss, { choices: picking = false, more: others = [], heading = "", menu = null, own = null } = {}) {
     pending.textContent = "";
@@ -377,6 +384,7 @@ export function createSidebar() {
       const finish = (save, refocus) => {
         if (done) return;
         done = true;
+        keepName = () => {};
         const text = box.value.replace(/\s+/g, " ").trim();
         box.replaceWith(name);
         if (save && text && text !== was && text !== title) {
@@ -391,6 +399,7 @@ export function createSidebar() {
         else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false, true); }
       });
       box.addEventListener("blur", () => finish(true, false));
+      keepName = () => finish(true, false);
       box.addEventListener("click", (e) => e.stopPropagation());
       name.replaceWith(box);
       box.focus();
@@ -719,5 +728,5 @@ export function createSidebar() {
     refreshEmpty();
   }
 
-  return { open: () => showPanel(true, false), isOpen, documentOpened, setTabs, showTab, addNote, collapseAll, setPending, clearPending, keepPending: () => keepPending(), notice, clearCards };
+  return { open: () => showPanel(true, false), close: () => showPanel(false, false), isOpen, documentOpened, setTabs, showTab, addNote, collapseAll, setPending, clearPending, keepPending: () => keepPending(), keepName: () => keepName(), notice, clearCards };
 }

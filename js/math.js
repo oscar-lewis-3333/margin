@@ -1,6 +1,10 @@
 // Shows a model reply as paragraphs with LaTeX rendered by KaTeX.
 import katex from "katex";
 
+// Words in a formula, which may hold maths of their own (\text{if $x>0$}), or any other escaped character.
+const WORDS = String.raw`\\(?:text|textrm|textbf|textit|mbox)\{[^{}\n]*\}`;
+const ESCAPED = String.raw`${WORDS}|(?!${WORDS})\\.`; // either, never both: an unclosed formula must not be read over and over
+
 // Where maths is, in reply text. Four forms:
 //   $$...$$ and \[...\]   displayed maths (may span lines)
 //   \(...\)               inline maths
@@ -24,12 +28,17 @@ const MATHS = new RegExp([
   String.raw`(?<!\\)\$\$[\s\S]+?(?<!\\)\$\$`,
   String.raw`\\\[[\s\S]+?\\\]`,
   String.raw`\\\([\s\S]+?\\\)`,
-  String.raw`(?<![\\$])\$(?:(?=[^\s$])(?:\\.|[^$\\\n])*?(?:\\.|[^\s\\$])\$(?![\d$])|(?=[^$]*?[\\^_{])(?:\\.|(?!\n\s*\n)[^$\\]){1,400}?\$(?=[\s.,;:!?)\]'"’”-]|$))`,
+  String.raw`(?<![\\$])\$(?:(?=[^\s$])(?:${ESCAPED}|[^$\\\n])*?(?:\\.|[^\s\\$])\$(?![\d$])|(?=[^$]*?[\\^_{])(?:${ESCAPED}|(?!\n\s*\n)[^$\\]){1,400}?\$(?=[\s.,;:!?)\]'"’”-]|$))`,
 ].join("|"), "g");
+// `code` in a line: left as written, unless it is only a formula ("`$x$`"). What starts first wins.
+const CODE = /(?<![`\w\\])`(?=\S)(?!\$[^`$\n]*\$`|\$\$[^`\n]*\$\$`|\\\()(?:[^`\n]*[^\s`])?`(?![`\w])/.source;
+const isCode = (part) => part.startsWith("`");
+const MATHS_OR_CODE = new RegExp(`${CODE}|${MATHS.source}`, "g");
 
 // Display environments a model sometimes writes with no $$ round them
 // ("\begin{aligned} ... \end{aligned}"); KaTeX draws them only in display mode.
-const BARE_ENV = /\\begin\{(align|aligned|equation|gather|gathered|multline|cases|matrix|pmatrix|bmatrix|vmatrix|array)(\*?)\}[\s\S]*?\\end\{\1\2\}/g;
+const BARE_ENV = /\\begin\{(align|aligned|equation|gather|gathered|multline|cases|matrix|pmatrix|bmatrix|vmatrix|array)(\*?)\}[\s\S]*?\\end\{\1\2\}/;
+const ANY = new RegExp(`${BARE_ENV.source}|${MATHS_OR_CODE.source}`, "g"); // the environment first: its groups are numbered
 
 // Models often leave out the space between inline maths and the next word
 // ("$X_{t}$as the sum"), or before it ("the sum$X_{t}$"). Put it back, in the
@@ -43,14 +52,9 @@ export function tidyReply(text) {
 }
 function tidyProse(text) {
   // Bare environments outside any maths get $$ round them.
-  let source = "";
-  let from = 0;
-  for (const m of text.matchAll(MATHS)) {
-    source += text.slice(from, m.index).replace(BARE_ENV, (env) => `$$${env}$$`) + m[0];
-    from = m.index + m[0].length;
-  }
-  source += text.slice(from).replace(BARE_ENV, (env) => `$$${env}$$`);
-  return source.replace(MATHS, (maths, at) => {
+  const source = text.replace(ANY, (part) => (part.startsWith("\\begin") ? `$$${part}$$` : part));
+  return source.replace(MATHS_OR_CODE, (maths, at) => {
+    if (isCode(maths)) return maths;
     const inline = !maths.startsWith("$$") && !maths.startsWith("\\[");
     if (!inline) return maths;
     const before = source[at - 1] || "";
@@ -68,12 +72,13 @@ function tidyProse(text) {
 // LaTeX (Convert to LaTeX) is shown rendered, with its source folded below.
 // seen: fold away a leading "I can see" paragraph. Off in a chat, where a
 // message may well begin "I can see why that is confusing".
-export function renderReply(target, text, { seen = true } = {}) {
+// lines: every line break is kept, and stars: * marks emphasis. For the reader's own words, which are not Markdown.
+export function renderReply(target, text, { seen = true, lines = false, stars = true } = {}) {
   // A streaming reply is drawn again many times: folds keep their state.
   const opened = [...target.querySelectorAll("details")].map((d) => d.open);
   target.textContent = "";
   for (const part of splitCode(tidyReply(text))) {
-    if (part.code === undefined) { renderProse(target, part.prose, seen); continue; }
+    if (part.code === undefined) { renderProse(target, part.prose, seen, lines, stars); continue; }
     const pre = document.createElement("pre");
     pre.className = "code-block";
     const code = document.createElement("code");
@@ -157,17 +162,18 @@ function outdent(code, indent) {
 const unlabelled = (tex) => tex.replace(/\\(?:label\s*\{[^{}]*\}|[\s\S])/g, (m) => (m.startsWith("\\label") ? "" : m));
 
 // Maths and bold or italic marks written into an element, from one block of text.
-function inline(p, block) {
+function inline(p, block, stars = true) {
   p.dir = "auto"; // Urdu, Arabic and Hebrew answers read right to left
   const plain = (part) => part.replace(/\\([$*])/g, "$1"); // \$ and \* outside maths are plain
-  const maths = [...block.matchAll(MATHS)].map((m) => ({ at: m.index, end: m.index + m[0].length, maths: m[0] }));
+  const found = [...block.matchAll(MATHS_OR_CODE)].map((m) => ({ at: m.index, end: m.index + m[0].length, maths: m[0] }));
+  const maths = found.filter((m) => !isCode(m.maths));
   // Maths and bold or italic marks, in order. Text goes into the innermost
   // of <strong>/<em> that is on at that point.
   let bold = false;
   let italic = false;
   let into = p;
   let from = 0;
-  for (const e of [...maths, ...emphasisMarks(block, maths)].sort((x, y) => x.at - y.at)) {
+  for (const e of [...maths, ...(stars ? emphasisMarks(block, found) : [])].sort((x, y) => x.at - y.at)) {
     if (e.at > from) into.append(plain(block.slice(from, e.at)));
     from = e.end;
     if (!e.maths) {
@@ -214,8 +220,8 @@ function bullets(block) {
   return lines.length && lines.every((l) => BULLET.test(l)) ? lines.map((l) => l.replace(BULLET, "")) : null;
 }
 
-function renderProse(target, text, foldSeen) {
-  const blocks = splitParagraphs(text).flatMap(splitList);
+function renderProse(target, text, foldSeen, lines = false, stars = true) {
+  const blocks = splitParagraphs(text, lines).flatMap(splitList);
   for (let i = 0; i < blocks.length; i++) {
     // Two or more bullets in a row, one to a paragraph or several to one, are a list: a lone dash is text.
     const items = [];
@@ -225,7 +231,7 @@ function renderProse(target, text, foldSeen) {
       const list = document.createElement("ul");
       for (const item of items) {
         const li = document.createElement("li");
-        inline(li, item);
+        inline(li, item, stars);
         list.append(li);
       }
       target.append(list);
@@ -234,7 +240,7 @@ function renderProse(target, text, foldSeen) {
     }
     const block = blocks[i];
     const p = document.createElement("p");
-    inline(p, block);
+    inline(p, block, stars);
     // What the model saw in a picture comes first, folded away: it is there to
     // check a misreading, not to read (see PICTURE in prompt.js). Only when
     // something follows it: a model that leaves out the blank line runs the
@@ -250,44 +256,49 @@ function renderProse(target, text, foldSeen) {
   }
 }
 
+// A star straight after a letter, a digit or a closing bracket opens nothing: it is a product or a power
+// (2*3, x**2). Not so after Chinese or Japanese, which put no space before a mark.
+const PRODUCT = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N})\]}]/u;
 // Bold and italic, which models write whatever the prompt says: **bold** and
 // *italic*, by Pandoc's rule (an opening mark is followed by a non-space, a
 // closing one follows a non-space), outside maths and not escaped. Returns
 // only marks that pair up: one still waiting for its partner, as while a
 // reply is arriving, or a lone "a * b", stays as written.
-function emphasisMarks(block, maths) {
-  const inMaths = (i) => maths.some((m) => i >= m.at && i < m.end);
+function emphasisMarks(block, spans) { // spans: the maths and the code in it
+  const inSpan = (i) => spans.some((m) => i >= m.at && i < m.end);
   const marks = [];
   const open = {};
   for (const m of block.matchAll(/\*\*|\*/g)) {
     const at = m.index;
     const end = at + m[0].length;
-    if (inMaths(at) || block[at - 1] === "\\") continue;
+    if (inSpan(at) || block[at - 1] === "\\") continue;
     const mark = { at, end, kind: m[0] };
     if (open[mark.kind] && /\S/.test(block[at - 1] ?? " ")) {
       marks.push(open[mark.kind], mark);
       open[mark.kind] = null;
-    } else if (!open[mark.kind] && /\S/.test(block[end] ?? " ")) {
+    } else if (!open[mark.kind] && /\S/.test(block[end] ?? " ") && !PRODUCT.test(block[at - 1] ?? " ")) {
       open[mark.kind] = mark;
     }
   }
   return marks;
 }
 
-// Split on blank lines, but never inside a $$...$$ block.
-function splitParagraphs(text) {
+// Split on blank lines (or on every line), but never inside displayed maths: $$...$$ or \[...\].
+function splitParagraphs(text, everyLine = false) {
   const blocks = [];
   let current = "";
-  let inDisplay = false;
+  let until = ""; // what closes the displayed maths the line starts in
   for (const line of String(text ?? "").trim().split("\n")) {
-    const marks = (line.match(/\$\$/g) || []).length;
-    if (line.trim() === "" && !inDisplay) {
+    if ((everyLine || line.trim() === "") && !until) {
       if (current.trim()) blocks.push(current.trim());
       current = "";
-      continue;
     }
     current += line + "\n";
-    if (marks % 2 === 1) inDisplay = !inDisplay;
+    for (const [mark] of line.matchAll(/\\\\|\$\$|\\[[\]]/g)) { // a double backslash first: \\[2pt] opens nothing
+      if (until) { if (mark === until) until = ""; }
+      else if (mark === "$$") until = "$$";
+      else if (mark === "\\[") until = "\\]";
+    }
   }
   if (current.trim()) blocks.push(current.trim());
   return blocks;

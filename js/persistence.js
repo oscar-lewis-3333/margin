@@ -8,6 +8,7 @@ import { settleTwins } from "./twins.js";
 import { mergeNote, same } from "./notes.js";
 import { migrate, recordOf, kindOf, kindFrom, contentOf, contentIn, liveOrOwn } from "./notemodel.js";
 import { shortDate } from "./replyutil.js";
+import { APP_NAME } from "./name.js";
 import { jobs, dropJobs } from "./jobs.js";
 
 export function createPersistence(ctx) {
@@ -42,6 +43,14 @@ export function createPersistence(ctx) {
     if (forgotten(entry) || entry.removed) return Promise.resolve();
     return inTurn(entry, () => writeNote(entry));
   }
+  async function newNote(entry, now = Date.now()) {
+    const { text, firstPage, lastPage, anchor, region, box, partial, parts, section, page } = entry.selection;
+    return {
+      id: newId(), docId: entry.doc.id, docName: entry.doc.name, createdAt: now,
+      selection: { text, firstPage, lastPage, anchor, region, box, ...(partial && { partial }), ...(parts && { parts }), ...(section && { section }), ...(page && { page }) },
+      thumb: await thumbOf(entry),
+    };
+  }
   // Whether it saves was settled when it was asked for (persistNote): a save
   // still waiting when another PDF opens is written, to its own document, but
   // nothing from before "Delete all" is.
@@ -50,15 +59,8 @@ export function createPersistence(ctx) {
     const home = entry.doc; // the document it belongs to, open or not
     if (!home.id) { storageProblem(); return; }
     const now = Date.now();
-    const { text, firstPage, lastPage, anchor, region, box, partial, parts, section, page } = entry.selection;
     const first = !entry.note;
-    const note = entry.note
-      ? { ...entry.note }
-      : {
-          id: newId(), docId: home.id, docName: home.name, createdAt: now,
-          selection: { text, firstPage, lastPage, anchor, region, box, ...(partial && { partial }), ...(parts && { parts }), ...(section && { section }), ...(page && { page }) },
-          thumb: await thumbOf(entry),
-        };
+    const note = entry.note ? { ...entry.note } : await newNote(entry, now);
     const mine = contentOf(entry);
     Object.assign(note, mine, { updatedAt: now });
     if (entry.era !== ctx.era) return; // everything was deleted while the thumbnail was made
@@ -74,7 +76,9 @@ export function createPersistence(ctx) {
     if (!askedToKeep && liveOrOwn(mine)) { askedToKeep = true; askToKeep(); }
     entries.set(note.id, entry);
     adopt(entry, written); // what another tab had added
-    if (first && ![...jobs].some((job) => job.entry === entry)) await settleTwin(entry, written);
+    // Not while more is on its way for it. A request whose answer is the one being saved here is still listed.
+    const working = ({ mode }) => !mode || entry.kinds[mode]?.busy || entry.kinds[mode]?.chatJob;
+    if (first && ![...jobs].some((job) => job.entry === entry && working(job))) await settleTwin(entry, written);
     if (entry.removed) return;
     if (first) entry.card.setActions(noteActions(entry)); // the kinds menu, without the one now answered
     refreshExport();
@@ -174,42 +178,54 @@ export function createPersistence(ctx) {
   });
 
   async function removeNote(entry) {
-    const note = entry.note;
-    // Never saved (this browser refused): nothing to delete from storage or to undo.
-    if (!note) {
+    const note = entry.note; // none if this browser would not save it
+    if (!note && !entry.own && !Object.values(entry.kinds).some((k) => k.answer)) {
       discardNote(entry);
       sidebar.notice("Note removed.");
       return;
     }
     const began = ctx.era;
+    // Typed under its answers and not answered: Undo brings it back too. Read before its requests are dropped.
+    const drafts = Object.keys(entry.kinds).map((mode) => [mode, entry.card.section(mode)?.chat.draft()]);
     dropJobs(entry); // an answer arriving later would save it again
     entry.removed = true;
     entry.card.remove();
-    entries.delete(note.id);
-    markers.remove(note.id);
+    if (note) {
+      entries.delete(note.id);
+      markers.remove(note.id);
+    }
     refreshExport();
-    // After any save on its way, which would otherwise write it back.
-    const removed = inTurn(entry, () => deleteNote(note.id).catch(() => { /* it may come back on reopening */ }));
-    leaving.set(note.id, removed);
-    sidebar.notice(note.title ? `Deleted “${note.title}”.` : "Note deleted.", {
+    let undone = false;
+    const undo = {
       label: "Undo",
       run: async () => {
+        undone = true;
         await removed; // the deletion finishes before the note is put back
         if (began !== ctx.era) return; // everything has been deleted since
-        const last = entry.note; // with any save that was on its way
+        // With any save that was on its way. One never saved is tried again.
+        const last = entry.note || { ...(await newNote(entry)), ...contentOf(entry), updatedAt: Date.now() };
         let back = last;
-        try {
+        if (!entry.doc.id) storageProblem();
+        else try {
           back = (await saveNote(last, (stored) => (stored
             ? { ...last, ...mergeNote({ title: "", answers: {} }, contentIn(last), contentIn(stored)) }
             : last))) || last;
         } catch { storageProblem(); }
         // Back in storage either way; shown only in its own document's panel.
-        if (began !== ctx.era || ctx.doc !== entry.doc || entries.has(note.id)) return; // or another tab brought it back
-        restoreCard(back);
+        if (began !== ctx.era || ctx.doc !== entry.doc || entries.has(last.id)) return; // or another tab brought it back
+        const { card } = restoreCard(back);
+        for (const [mode, draft] of drafts) if (draft && card.hasSection(mode)) card.section(mode).chat.setDraft(draft);
         markers.add(markerOf(back));
         refreshExport();
       },
-    });
+    };
+    // After any save on its way, which would otherwise write it back.
+    const removed = inTurn(entry, () => entry.note && deleteNote(entry.note.id).catch(() => {
+      if (undone || began !== ctx.era || ctx.doc !== entry.doc) return;
+      sidebar.notice(`This browser would not let ${APP_NAME} delete “${entry.title || "that note"}”, so it will be back when you reopen this PDF.`, undo);
+    }));
+    if (note) leaving.set(note.id, removed);
+    sidebar.notice(entry.title ? `Deleted “${entry.title}”.` : "Note deleted.", undo);
   }
 
   return { persistNote, removeNote, inTurn };

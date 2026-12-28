@@ -128,8 +128,9 @@ export function withMarks(study, marks) {
 
 // For the Markdown export, whose headings for a kind are at level 3. k: the note's record, when it was cut off.
 export function cardsMarkdown(text, study, k = null) {
-  const cards = (k?.cutOff ? finishedCards(k) : parseCards(text)).map((c) => studied(c, study));
-  if (!cards.length) return String(text ?? "").trim();
+  const written = (k?.cutOff ? finishedCards(k) : parseCards(text)).map((c) => studied(c, study));
+  if (!written.length) return String(text ?? "").trim();
+  const cards = written.filter((c) => !k?.out?.includes(c.id)); // not the ones the reader removed
   const out = [];
   let topic = null;
   for (const c of cards) {

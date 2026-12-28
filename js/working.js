@@ -177,25 +177,41 @@ export function nextSlot(text, from) {
 // ---- edits on the box's text (composer.js): each takes the whole text and the selection a..b and
 // returns { text, caret } ----
 const splice = (t, a, b, s) => t.slice(0, a) + s + t.slice(b);
+// Whether a selection can go inside a pair of dollar signs.
+export const fitsPair = (t, a, b) => {
+  const picked = t.slice(a, b);
+  return !inMaths(t, a) && !picked.includes("\n") && !dollars(picked, 0, picked.length);
+};
 // A $ typed: selected text goes inside a pair (when it is on one line, outside maths, and holds no $
 // of its own; any other selection is replaced, as typing over it would); \$ is a dollar sign; inside
 // maths it steps over the closing $ (or adds one); elsewhere it opens a pair with the caret between.
 export function dollarEdit(t, a, b = a) {
   if (a !== b) {
-    const picked = t.slice(a, b);
-    if (!inMaths(t, a) && !picked.includes("\n") && !dollars(picked, 0, picked.length)) {
-      return { text: t.slice(0, a) + "$" + picked + "$" + t.slice(b), caret: b + 2 };
-    }
+    if (fitsPair(t, a, b)) return { text: t.slice(0, a) + "$" + t.slice(a, b) + "$" + t.slice(b), caret: b + 2 };
     return dollarEdit(splice(t, a, b, ""), a);
   }
   if (t[a - 1] === "\\") return { text: splice(t, a, a, "$"), caret: a + 1 };
-  if (inMaths(t, a)) return t[a] === "$" ? { text: t, caret: a + 1 } : { text: splice(t, a, a, "$"), caret: a + 1 };
+  if (inMaths(t, a)) {
+    if (t[a] !== "$") return { text: splice(t, a, a, "$"), caret: a + 1 };
+    const m = mathEnd(t, a);
+    return { text: t, caret: m.end === a ? a + m.len : a + 1 }; // over both of a closing $$
+  }
   return { text: splice(t, a, a, "$$"), caret: a + 1 };
 }
 // A key from the maths keypad. Outside maths it goes in a pair of its own; just after a finished
 // formula it goes inside that one, so that several keys build one formula.
 export function keyEdit(t, a, b, snippet) {
-  const selected = t.slice(a, b);
+  let selected = t.slice(a, b);
+  // A key that takes the selection in: one whole formula goes in without its dollar signs; a selection of
+  // several lines, or of words and formulas, cannot go in, and the key goes after it.
+  if (/#[0@]/.test(snippet) && (selected.includes("\n") || dollars(selected, 0, selected.length))) {
+    const [m] = mathSpans(selected);
+    if (inMaths(t, a) || m?.raw !== selected) return keyEdit(t, b, b, snippet);
+    const n = selected.startsWith("$$") ? 2 : 1;
+    a += n;
+    b -= n;
+    selected = t.slice(a, b);
+  }
   const { text, slot } = expandSnippet(snippet, selected);
   const inside = slot < 0 ? text.length : slot;
   const closer = selected ? 0 : closerBefore(t, a);

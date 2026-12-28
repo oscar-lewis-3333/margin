@@ -123,3 +123,12 @@ test("cards: Undo of Restart puts back the marks and nothing else", () => {
   assert.deepEqual(marksOf(before), { a: "got", b: "again" });
   assert.deepEqual(withMarks(since, marksOf(before)), { a: { hint: "new", mark: "got" }, b: { mark: "got" }, c: { q: "worded" }, d: { hint: "d" } });
 });
+
+test("cards the reader removed are not exported", () => {
+  const text = "Q: one?\nA: 1\n\nQ: two?\nA: 2";
+  const [one, two] = parseCards(text).map(cardId);
+  const md = cardsMarkdown(text, {}, { answer: text, out: [one] });
+  assert.doesNotMatch(md, /one\?/);
+  assert.match(md, /two\?/);
+  assert.equal(cardsMarkdown(text, {}, { answer: text, out: [one, two] }), "");
+});

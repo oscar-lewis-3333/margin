@@ -342,3 +342,19 @@ test("waitingForLimit retries per-minute limits only, up to a point", async () =
   } finally { globalThis.setTimeout = realSet; }
   assert.ok(new CannotRead("x") instanceof Error);
 });
+
+test("a highlight with joined letters (fi as one character) is placed, and its results found, as without them", async () => {
+  const lines = (list) => list.map((text, i) => ({ text, h: 10, y: 0.1 + i * 0.03, x0: 0.1, x1: 0.9 }));
+  const pages = [
+    ["Definition 2.1. A space is compact when each open cover has a finite subcover.", "Other words follow."],
+    ["By Definition 2.1 the closed ball is compact.", "More words.", "The first field is finite and the last one is not."],
+  ];
+  const doc = createDocText({ pageCount: () => pages.length, getPageLines: async (n) => lines(pages[n - 1]) });
+  await doc.whenAll;
+  const cited = await buildContext(doc, { page: 2, yTop: 0.09, linesText: "By De\ufb01nition 2.1 the closed ball is compact." });
+  assert.deepEqual(cited.cited.map((c) => c.label), ["Definition 2.1"]);
+  assert.equal(cited.found, "text");
+  assert.equal((await buildContext(doc, { page: 2, linesText: "The \ufb01rst \ufb01eld is \ufb01nite and the last one is not." })).found, "text");
+  const asked = await buildContext(doc, { page: 2, yTop: 0.12, linesText: "More words.", mentions: "What does De\ufb01nition 2.1 say?" });
+  assert.deepEqual(asked.cited.map((c) => c.label), ["Definition 2.1"]);
+});

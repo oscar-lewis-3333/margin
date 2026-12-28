@@ -195,8 +195,12 @@ main {
   position: absolute;
   inset: 0;
   overflow: auto;
+  /* Room kept for the scroll bar: fitting a page to the width must not make one come and go, and the page with it. */
+  scrollbar-gutter: stable;
 }
+@supports not (scrollbar-gutter: stable) { #viewerContainer { overflow-y: scroll; } }
 #viewerContainer:focus { outline: none; }
+#viewerContainer:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* PDF.js puts its border around the size it gives a page. Counted inside it (the rule for *, above),
    the print shrinks but the text over it does not, and highlights miss the lines they are on. */
 .pdfViewer .page { box-sizing: content-box; }
@@ -442,6 +446,8 @@ body.dragging #dropHint { display: flex; }
   outline: none;
 }
 body.resizing { cursor: col-resize; user-select: none; }
+/* A highlight being made stays in the PDF, wherever the pointer goes. */
+body.from-pdf :is(.toolbar, #sidebar, #sidebarHandle, #thumbsTab, #thumbs) { user-select: none; -webkit-user-select: none; }
 body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .sidebar-head {
   position: sticky;
@@ -536,7 +542,7 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .card-body p { margin: 0 0 8px; }
 .card-body ul { margin: 0 0 8px; padding-left: 20px; }
 .card-body li { margin: 0 0 4px; }
-.card-body .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; }
+:is(.card-body, .flash-words) .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; }
 .card-body details { margin-bottom: 8px; color: var(--muted); font-size: 13px; }
 .card-message { color: var(--danger); }
 .card-message.calm { color: var(--ink); }
@@ -551,6 +557,7 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .flash-words > :last-child { margin-bottom: 0; }
 #review .flash-words, #saved .flash-words { cursor: text; border-radius: 4px; }
 #review .flash-words:hover, #saved .flash-words:hover { background: var(--hover); }
+#review .flash-words pre.code-block, #saved .flash-words pre.code-block { padding-top: 10px; } /* no Copy button there */
 .flash-edit { margin-bottom: 8px; }
 .flash-note { margin: 8px 0 0; }
 .own-note { margin: 8px 12px; } /* in line with the rest of its card */
@@ -571,7 +578,7 @@ body.side-closed #sidebar, body.side-closed #sidebarHandle { display: none; }
 .card-body details.latex-source pre.code-block { padding-top: 10px; margin-top: 6px; color: var(--ink); }
 /* Python code in a "Test it in Python" answer */
 .card-body .code-wrap { position: relative; margin: 0 0 8px; }
-.card-body pre.code-block {
+:is(.card-body, .flash-words) pre.code-block {
   margin: 0 0 8px;
   padding: 34px 10px 10px;
   background: var(--panel-2);
@@ -843,6 +850,7 @@ dialog h2 + label { margin-top: 0; }
 .box-mode, .box-mode .page { cursor: crosshair; touch-action: none; }
 .box-mode, .box-mode .page, .box-mode .textLayer, .box-mode .textLayer * { user-select: none; -webkit-user-select: none; }
 .box-mode .textLayer, .box-mode .annotationLayer { pointer-events: none; }
+.past-links .annotationLayer, .past-links .annotationLayer * { pointer-events: none !important; } /* a highlight begun on a link */
 .box-draw {
   position: absolute;
   box-sizing: border-box;
@@ -1154,3 +1162,10 @@ dialog input:disabled { color: var(--muted); background: var(--panel-2); opacity
 .composer-key:active { background: var(--accent); color: var(--accent-ink); }
 .chat-working { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; align-items: flex-end; text-align: left; }
 @media (pointer: coarse) { .composer-key { height: 42px; min-width: 38px; font-size: 16px; } }
+
+/* Contrast themes replace background colours, which is all that shows these are on. */
+@media (forced-colors: active) {
+  .switch input { appearance: auto; -webkit-appearance: auto; width: 18px; }
+  .switch input::before { display: none; }
+  :is(.btn, .side-tab)[aria-pressed="true"], .composer-tabs .btn.on { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
+}

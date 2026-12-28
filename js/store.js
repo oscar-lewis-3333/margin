@@ -28,7 +28,7 @@ const noteChannel = typeof BroadcastChannel === "function" ? new BroadcastChanne
 let opening = null;
 function db() {
   if (!opening) {
-    opening = new Promise((resolve, reject) => {
+    const mine = opening = new Promise((resolve, reject) => {
       if (!("indexedDB" in globalThis)) return reject(new Error("no IndexedDB"));
       const request = indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
@@ -52,22 +52,32 @@ function db() {
       request.onerror = () => reject(request.error || new Error("storage refused"));
       request.onblocked = () => reject(new Error("storage blocked by another tab"));
     });
-    opening.catch(() => { opening = null; });
+    const drop = () => { if (opening === mine) opening = null; };
+    mine.then((d) => { d.onclose = drop; }, drop);
   }
   return opening;
 }
+// fn(d): work on the open database. A browser may close it by itself (the site's data cleared, or, in Safari, a
+// spell in the background), and then nothing more is saved through it: the work is done once more on a new one.
+async function onDb(fn) {
+  const mine = db();
+  const d = await mine;
+  try { return await fn(d); } catch (err) {
+    if (err?.name !== "InvalidStateError" && err?.name !== "UnknownError") throw err;
+    if (opening === mine) opening = null;
+    return fn(await db());
+  }
+}
 
 // Runs fn(store) in one transaction and resolves with fn's IDBRequest result.
-async function run(storeName, mode, fn) {
-  const d = await db();
-  return new Promise((resolve, reject) => {
+const run = (storeName, mode, fn) => onDb((d) =>
+  new Promise((resolve, reject) => {
     const tx = d.transaction(storeName, mode);
     const result = fn(tx.objectStore(storeName));
     tx.oncomplete = () => resolve(result && "result" in result ? result.result : undefined);
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error || new Error("storage aborted"));
-  });
-}
+  }));
 
 // A save: checked against DELETED_ALL in the transaction that writes it, so
 // no deletion can fall between the check and the write.
@@ -76,14 +86,15 @@ async function run(storeName, mode, fn) {
 // Resolves with what was written, or null if refused.
 async function save(storeName, record, change) {
   let expected = known; // as it was when the save was asked for, not when it runs, and the same for both tries
-  const d = await db();
+  await db();
   if (expected === undefined) expected = known;
+  const once = () => onDb((d) => saveOnce(d, storeName, record, change, expected));
   try {
-    return await saveOnce(d, storeName, record, change, expected);
+    return await once();
   } catch (err) {
     if (storeName !== "notes" || !makeRoom || err?.name !== "QuotaExceededError") throw err;
     await makeRoom();
-    return saveOnce(d, storeName, record, change, expected);
+    return once();
   }
 }
 async function saveOnce(d, storeName, record, change, expected) {
@@ -101,7 +112,8 @@ async function saveOnce(d, storeName, record, change, expected) {
     };
     const mark = tx.objectStore("answers").get(DELETED_ALL);
     mark.onsuccess = () => {
-      stale = (mark.result?.id ?? null) !== expected;
+      // No id at all is not a "Delete all", which leaves one: the browser has emptied its storage.
+      stale = !!mark.result && mark.result.id !== expected;
       if (stale) return;
       if (!change) { put(() => record); return; }
       const stored = tx.objectStore(storeName).get(record.id);
@@ -118,7 +130,7 @@ async function saveOnce(d, storeName, record, change, expected) {
 // Adopts a deletion made in another tab, and has the app forget what it held.
 async function catchUp() {
   const id = (await run("answers", "readonly", (s) => s.get(DELETED_ALL)))?.id ?? null;
-  if (id === known) return;
+  if (id === null || id === known) return;
   known = id; // in the same breath as forgetting, so old work never saves under the new id
   onDeleted();
 }
@@ -176,9 +188,8 @@ export async function saveAnswer(key, value) {
 // Everything Margin has saved (notes and answers), for "Delete all".
 // One transaction, so it deletes all of it or none; then the other tabs are told.
 export async function deleteEverything() {
-  const d = await db();
   const id = newId();
-  await new Promise((resolve, reject) => {
+  await onDb((d) => new Promise((resolve, reject) => {
     const tx = d.transaction(["notes", "answers"], "readwrite");
     tx.oncomplete = resolve;
     tx.onerror = () => reject(tx.error);
@@ -191,7 +202,7 @@ export async function deleteEverything() {
       tx.abort(); // otherwise the part already asked for would still be committed
       reject(err);
     }
-  });
+  }));
   known = id;
   channel?.postMessage("deleted");
 }

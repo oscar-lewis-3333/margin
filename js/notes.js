@@ -160,7 +160,10 @@ function mergeAnswer(base, mine, theirs) {
 const DATE = { day: "numeric", month: "long", year: "numeric" };
 const dateOf = (ms) => new Date(ms).toLocaleDateString("en-GB", DATE);
 
-// notes: saved note records. kinds: [{ id, label }], in the order to list answers.
+// Text from the PDF, or a name, is not Markdown: its symbols are kept as they are.
+const asWritten = (text) => String(text ?? "").replace(/[\\`*_~<[]/g, "\\$&");
+const quoted = (text) => asWritten(text).replace(/\$/g, "\\$").replace(/^([#+>-])/, "\\$1").replace(/^(\d+)([.)])/, "$1\\$2");
+// notes: note records; unsaved marks one this browser would not save. kinds: [{ id, label }], in the order to list answers.
 // labelFor(id, answer): the heading for one answer (its language, for code).
 export function notesToMarkdown(docName, notes, kinds, labelFor = (id) => kinds.find((k) => k.id === id)?.label || id) {
   const ordered = notes.slice().sort((a, b) =>
@@ -168,7 +171,7 @@ export function notesToMarkdown(docName, notes, kinds, labelFor = (id) => kinds.
     (a.selection.anchor.marks[0]?.y ?? 0) - (b.selection.anchor.marks[0]?.y ?? 0) ||
     a.createdAt - b.createdAt);
   const out = [
-    `# Notes on ${docName}`,
+    `# Notes on ${asWritten(docName)}`,
     "",
     `Exported from ${APP_NAME} on ${dateOf(Date.now())}. ${ordered.length} note${ordered.length === 1 ? "" : "s"}, in page order. ` +
     "Maths is written in LaTeX between dollar signs.",
@@ -176,15 +179,17 @@ export function notesToMarkdown(docName, notes, kinds, labelFor = (id) => kinds.
   for (const note of ordered) {
     const s = note.selection;
     const pages = `Page ${s.firstPage}${s.lastPage > s.firstPage ? `–${s.lastPage}` : ""}`;
-    out.push("", `## ${note.title ? `${note.title} (${pages.toLowerCase()})` : pages}`, "");
+    out.push("", `## ${note.title ? `${asWritten(note.title)} (${pages.toLowerCase()})` : pages}`, "");
     if (s.box && note.thumb) out.push(`![Boxed region on page ${s.firstPage}](${note.thumb})`, "");
-    if (s.text) out.push("> " + s.text.replace(/\s+/g, " ").trim(), "");
+    if (s.text) out.push("> " + quoted(s.text.replace(/\s+/g, " ").trim()), "");
     else if (!note.thumb && !s.page) out.push(`> (Boxed region on page ${s.firstPage})`, "");
     if (note.own) out.push("", "### My note", "", note.own);
     for (const kind of kinds) {
       const a = note.answers?.[kind.id];
       if (!a?.answer) continue;
-      out.push("", `### ${labelFor(kind.id, a)}`, "", kind.id === "cards" ? cardsMarkdown(a.answer, a.study, a) : a.answer.trim(), "");
+      const body = kind.id === "cards" ? cardsMarkdown(a.answer, a.study, a) : a.answer.trim();
+      if (!body) continue; // every card was removed
+      out.push("", `### ${labelFor(kind.id, a)}`, "", body, "");
       const about = [a.deep ? "Deeper answer" : null, a.cutOff ? "Answer cut off before it finished" : null, a.style ? `Style: ${a.style}` : null, a.summaryLength ? `Length: ${summaryLengthLabel(a.summaryLength)}` : null, a.summaryType === "other" && a.summaryOwn ? `Type: Own: “${a.summaryOwn}”` : a.summaryType ? `Type: ${summaryTypeLabel(a.summaryType)}` : null, a.recorded ? recordedNote(a.recorded) : [a.provider, a.model].filter(Boolean).join(", ")].filter(Boolean);
       if (about.length) out.push(`*${about.join(" · ")}*`);
       // The chat that followed, in order; a revealed Hints solution and a check of the reader's working are labelled as such.
@@ -201,7 +206,7 @@ export function notesToMarkdown(docName, notes, kinds, labelFor = (id) => kinds.
         else out.push("", `**You:** ${String(x.question || "").replace(/\s+/g, " ").trim()}`, "", x.answer.trim());
       }
     }
-    out.push("", `*Saved ${dateOf(note.updatedAt || note.createdAt)}*`);
+    out.push("", note.unsaved ? "*Not saved in this browser*" : `*Saved ${dateOf(note.updatedAt || note.createdAt)}*`);
   }
   return out.join("\n") + "\n";
 }

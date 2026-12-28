@@ -3,7 +3,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { installIndexedDB } from "./fakeidb.mjs";
 
-const { stores, fullFor } = installIndexedDB();
+const { stores, fullFor, close } = installIndexedDB();
 globalThis.BroadcastChannel = undefined; // it would keep Node waiting
 const store = await import("../js/store.js");
 
@@ -42,4 +42,33 @@ test("a document's notes are counted apart from its flashcard sections", async (
   await store.saveNote({ id: "2", docId: "d", selection: { section: true } });
   await store.saveNote({ id: "3", docId: "other", selection: {} });
   assert.deepEqual(await store.tallyFor("d"), { notes: 1, cards: 1 });
+});
+
+test("a connection the browser has closed is opened again, whether or not it said so", async () => {
+  for (const tell of [true, false]) {
+    await store.saveNote({ id: "n", docId: "d" });
+    close(tell);
+    assert.ok(await store.saveNote({ id: "n2", docId: "d" }));
+    close(tell);
+    assert.equal(await store.countNotes(), 2);
+    close(tell);
+    await store.deleteNote("n2");
+    close(tell);
+    await store.deleteEverything();
+    assert.equal(stores.notes.size, 0);
+  }
+});
+
+test("storage emptied by the browser is not taken for another tab's Delete all", async () => {
+  await store.deleteEverything(); // leaves its mark, which this tab knows
+  let forgot = 0;
+  store.watchDeletions(() => { forgot++; });
+  stores.answers.clear();
+  stores.notes.clear();
+  close(true);
+  assert.ok(await store.saveNote({ id: "n", docId: "d" }));
+  assert.equal(forgot, 0);
+  stores.answers.set("deleted-all", { key: "deleted-all", id: "another tab's" });
+  assert.equal(await store.saveNote({ id: "n3", docId: "d" }), null, "a real one still is");
+  assert.equal(forgot, 1);
 });

@@ -13,7 +13,7 @@
 // caret, then draw the whole box again from it.
 import katex from "katex";
 import {
-  MAX_WORKING_CHARS, mathSpans, inMaths, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths, autoStep, renderPlan,
+  MAX_WORKING_CHARS, mathSpans, inMaths, fitsPair, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths, autoStep, renderPlan,
 } from "./working.js";
 import { KEYPAD_TABS } from "./keyboard.js";
 
@@ -36,6 +36,7 @@ const typeset = (() => {
   };
 })();
 const typesets = (math) => !!typeset(math);
+export const FULL = `The box holds up to ${MAX_WORKING_CHARS.toLocaleString("en")} characters, so some of what you added was left out.`;
 
 // The text of some DOM: its text, and a formula span's source. Lines (in a copied selection) are
 // joined with newlines.
@@ -64,7 +65,7 @@ export function createComposer({ makeButton, takesPictures = false }) {
   root.dir = "auto";
 
   const lines = () => [...root.children];
-  const valueOf = () => lines().map(source).join("\n");
+  const valueOf = () => source(root); // text typed into an emptied box lies there bare until tidy() gives it a line
 
   // ---- the caret, as a position in the text ----
   const selection = () => {
@@ -175,8 +176,11 @@ export function createComposer({ makeButton, takesPictures = false }) {
     root.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
+  // The box holds no more. The chat says so in its own line; any other box says it here.
+  function full() {
+    if (root.dispatchEvent(new Event("limit", { cancelable: true }))) tell(FULL);
+  }
   // Replaces the whole text and puts the caret in it.
-  const full = () => root.dispatchEvent(new Event("limit")); // the box holds no more: the chat says so
   function change(text, caret) {
     if (text.length > MAX_WORKING_CHARS) { full(); return false; }
     remember(false);
@@ -193,20 +197,20 @@ export function createComposer({ makeButton, takesPictures = false }) {
     return !!done && change(done.text, done.caret);
   }
   // Inserts at the caret. What does not fit under the limit is left out (cut at the end of a line if it
-  // can be), and the chat is told.
-  function insertText(s) {
+  // can be), and the reader is told. at: where, if not at the caret.
+  function insertText(s, at) {
     let cut = false;
     const done = edit((t, a, b) => {
       const room = MAX_WORKING_CHARS - (t.length - (b - a));
       let add = s;
       if (add.length > room) {
         cut = true;
-        const at = add.lastIndexOf("\n", Math.max(room, 0));
-        add = at > 0 ? add.slice(0, at) : add.slice(0, Math.max(room, 0));
+        const end = add.lastIndexOf("\n", Math.max(room, 0));
+        add = end > 0 ? add.slice(0, end) : add.slice(0, Math.max(room, 0));
         if (/[\ud800-\udbff]$/.test(add)) add = add.slice(0, -1); // not half a character
       }
       return add || !s ? { text: t.slice(0, a) + add + t.slice(b), caret: a + add.length } : null;
-    });
+    }, at);
     if (cut) full(); // after the input event, which clears the chat's notes
     return done;
   }
@@ -230,6 +234,8 @@ export function createComposer({ makeButton, takesPictures = false }) {
     let pos = 0;
     for (const l of lines()) {
       const t = source(l);
+      // Words deleted from in front of a formula can leave a line break there.
+      if (t && [...l.childNodes].some((n) => n.nodeName === "BR" && n.nextSibling)) return true;
       const c = caret >= pos && caret <= pos + t.length ? caret - pos : -1;
       const want = renderPlan(t, c, typesets).map((p) => p.raw).join("\u0000");
       if (want !== [...l.querySelectorAll(".cm")].map((f) => f.getAttribute("data-raw")).join("\u0000")) return true;
@@ -278,18 +284,37 @@ export function createComposer({ makeButton, takesPictures = false }) {
     settle(true);
   });
 
+  // Where one $ has just stepped over a closing $$: typed as two, the second is part of it, not a new pair.
+  let stepped = null;
   // A $ is typed; Enter starts a line. Handled before the browser acts, so phones' keyboards work too.
   root.addEventListener("beforeinput", (e) => {
     if (e.isComposing) return;
     const type = e.inputType || "";
     if (type === "historyUndo") { e.preventDefault(); travel(-1); }
     else if (type === "historyRedo") { e.preventDefault(); travel(1); }
-    else if (type === "insertText" && e.data === "$") { e.preventDefault(); edit((t, a, b) => dollarEdit(t, a, b)); }
+    else if (type === "insertText" && e.data === "$") {
+      e.preventDefault();
+      const r = range();
+      const text = valueOf();
+      const rest = stepped && r && r[0] === r[1] && stepped.caret === r[0] && stepped.text === text;
+      stepped = null;
+      if (rest) return;
+      edit(dollarEdit);
+      const at = range();
+      if (r && at && r[0] === r[1] && at[0] - r[0] === 2 && valueOf() === text) stepped = { text, caret: at[0] };
+    }
     else if (type === "insertParagraph" || type === "insertLineBreak") { e.preventDefault(); insertText("\n"); }
     else if (type === "insertText" || type === "insertReplacementText") {
       const [a, b] = range() || [0, 0];
       if (valueOf().length - (b - a) >= MAX_WORKING_CHARS) { e.preventDefault(); full(); }
-    } else if (type.startsWith("format") || type === "insertFromDrop" || type === "deleteByDrag") e.preventDefault(); // a dragged selection is copied, never moved
+    } else if (type === "insertFromDrop") {
+      e.preventDefault();
+      const at = e.getTargetRanges?.()[0];
+      const text = (e.dataTransfer?.getData("text/plain") || "").replace(/\r\n?/g, "\n");
+      if (!at || !text) return;
+      const i = indexAt(at.startContainer, at.startOffset);
+      insertText(text, [i, i]);
+    } else if (type.startsWith("format") || type === "deleteByDrag") e.preventDefault(); // a dragged selection is copied, never moved
   });
 
   // The formula right beside the caret (nothing but the placeholder character between), or null.
@@ -377,6 +402,10 @@ export function createComposer({ makeButton, takesPictures = false }) {
     e.preventDefault();
     e.clipboardData.setData("text/plain", t);
   });
+  root.addEventListener("dragstart", (e) => {
+    const t = selectedText();
+    if (t) e.dataTransfer.setData("text/plain", t);
+  });
   root.addEventListener("cut", (e) => {
     const t = selectedText();
     if (!t) return;
@@ -388,19 +417,22 @@ export function createComposer({ makeButton, takesPictures = false }) {
   const refusal = document.createElement("p");
   refusal.className = "limit-note full";
   refusal.setAttribute("role", "alert");
-  function refuse() {
-    refusal.textContent = "This box takes text only, so the picture was not added.";
+  function tell(text) {
+    refusal.textContent = text;
     root.after(refusal);
   }
+  const refuse = () => tell("This box takes text only, so the picture was not added.");
   root.addEventListener("input", () => refusal.remove());
   const hasPicture = (data) => [...(data?.files || [])].some((f) => f.type.startsWith("image/"));
+  // Words copied from a spreadsheet or Word come with a picture of them, and as HTML. A picture's file comes with its name only.
+  const hasWords = (data) => !!data.getData("text/html") && !!data.getData("text/plain").trim();
   // Pasted text goes in as plain text. In the chat, a pasted picture is left for the chat to take.
   root.addEventListener("paste", (e) => {
     const data = e.clipboardData;
-    if (!data || (takesPictures && hasPicture(data))) return;
+    if (!data || (takesPictures && hasPicture(data) && !hasWords(data))) return;
     e.preventDefault();
     const text = data.getData("text/plain").replace(/\r\n?/g, "\n");
-    if (text) insertText(text); // a copy from a spreadsheet is text with a picture of it
+    if (text) insertText(text);
     else if (hasPicture(data)) refuse();
   });
   // Marked as handled, so the app does not try to open the picture as a PDF.
@@ -482,7 +514,13 @@ export function createComposer({ makeButton, takesPictures = false }) {
   const textButton = makeButton("Text", () => { const r = place(); edit((t, a) => leaveMaths(t, a), r); });
   const mathButton = makeButton("Maths", () => {
     const r = place();
-    if (!r || !inMaths(valueOf(), r[0])) edit((t, a, b) => dollarEdit(t, a, b), r);
+    const t = valueOf();
+    const [a, b] = r || [t.length, t.length];
+    if (inMaths(t, a)) return;
+    // A selection that cannot go in one pair stays, and the pair opens after it.
+    if (a === b || fitsPair(t, a, b)) edit(dollarEdit, [a, b]);
+    else if (inMaths(t, b)) moveTo(b);
+    else edit((s) => dollarEdit(s, b), [a, b]);
   });
   const padButton = makeButton("Maths keypad", () => {
     pad.hidden = !pad.hidden;

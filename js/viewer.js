@@ -2,6 +2,7 @@
 import * as pdfjsLib from "pdfjs";
 import { regionScale } from "./scale.js";
 import { onlyText } from "./ink.js";
+import { nearestBox } from "./nearest.js";
 
 // The PDF.js viewer component reads the core library from a global.
 globalThis.pdfjsLib = pdfjsLib;
@@ -14,6 +15,8 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = import.meta.resolve("pdfjs-worker");
 const MIN_SCALE = 0.1; // small enough to see many pages, to box them
 const MAX_SCALE = 5;
 const ZOOM_STEP = 1.15;
+const DAMAGED = "That file doesn't look like a PDF, or it is damaged. Try another file.";
+const PASSAGE_EDGE = 24;      // pixels kept to the left of a passage scrolled to
 const STACKED = 4;            // pages shown in the picture of a box across pages
 const BLANK_CHECK_SIDE = 400; // pixels: enough to see a line of pencil
 const PRINT_CHECK_SIDE = 800; // and enough to tell a thin curve from the letters beside it
@@ -43,7 +46,8 @@ export function createViewer(container, { onScale, onPage, onPageDrawn, onPlace 
   // A web link in the PDF opens in a new tab: in this one it would replace the
   // app and the open document. Links to pages inside the PDF still jump there.
   const linkService = new PDFLinkService({ eventBus, externalLinkTarget: LinkTarget.BLANK, externalLinkRel: "noopener noreferrer nofollow" });
-  const pdfViewer = new PDFViewer({ container, eventBus, linkService });
+  // Its editor off: it would paste a dropped picture onto the page, and stop words being highlighted.
+  const pdfViewer = new PDFViewer({ container, eventBus, linkService, annotationEditorMode: pdfjsLib.AnnotationEditorType.DISABLE });
   linkService.setViewer(pdfViewer);
 
   let doc = null;
@@ -93,6 +97,76 @@ export function createViewer(container, { onScale, onPage, onPageDrawn, onPlace 
       }
     }, 120);
   }).observe(container);
+
+  // Chrome and Edge lose a highlight begun just beside a line, and leave out the last words of one that runs on past the
+  // end of its line. Here such a drag is taken to the words beside it. (Other browsers are left to do it their own way.)
+  // drag: from is where the highlight begins, if that was in the blank; moved, because a mere click highlights nothing.
+  let pressedAt = null;
+  let drag = null;
+  container.addEventListener("pointerdown", (e) => {
+    pressedAt = [e.clientX, e.clientY];
+    const words = !!navigator.userAgentData && e.pointerType === "mouse" && e.button === 0 && !e.shiftKey && e.target.closest(".textLayer");
+    drag = words ? { from: blank(e.target) ? wordBeside(e) : null, moved: false } : null;
+  }, true);
+  document.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    drag.moved ||= e.clientX !== pressedAt[0] || e.clientY !== pressedAt[1];
+    const sel = document.getSelection();
+    if (!drag.moved || !blank(e.target) || !(drag.from || (!sel.isCollapsed && inText(sel.anchorNode)))) return;
+    const to = wordBeside(e);
+    if (to) sel.setBaseAndExtent(...(drag.from || [sel.anchorNode, sel.anchorOffset]), ...to);
+  });
+  document.addEventListener("selectionchange", () => {
+    const sel = document.getSelection();
+    if (!drag?.moved || !drag.from || !inText(sel.focusNode)) return;
+    const [node, at] = drag.from;
+    if (sel.anchorNode !== node || sel.anchorOffset !== at) sel.setBaseAndExtent(node, at, sel.focusNode, sel.focusOffset);
+  });
+  // A moment after the button is up, as the last change of the selection is told late; the next press may come first.
+  for (const type of ["pointerup", "pointercancel"]) {
+    document.addEventListener(type, () => {
+      const over = drag;
+      setTimeout(() => { if (drag === over) drag = null; });
+    }, true);
+  }
+  const blank = (el) => el.matches?.(".textLayer, .endOfContent");
+  const inText = (node) => node?.nodeType === Node.TEXT_NODE && !!node.parentElement?.closest(".textLayer") && container.contains(node);
+  // The start or end of the line beside a point of the window, or null if there is none near it.
+  function wordBeside({ target, clientX: x, clientY: y }) {
+    const pieces = [...target.closest(".textLayer").querySelectorAll("span")].filter((s) => s.firstChild?.nodeType === Node.TEXT_NODE);
+    const boxes = pieces.map((s) => s.getBoundingClientRect());
+    const near = nearestBox(boxes, x, y);
+    if (!near) return null;
+    const text = pieces[near.i].firstChild;
+    const { top, bottom } = boxes[near.i];
+    if (near.side === "over") return wordAt(x, (top + bottom) / 2);
+    return [text, (near.side === "left") === (pieces[near.i].dir !== "rtl") ? 0 : text.length];
+  }
+
+  // Links lie over the words they are on, so a drag begun on one would drag the link. It highlights the words instead.
+  container.addEventListener("dragstart", (e) => {
+    if (!pressedAt || !e.target.closest?.(".annotationLayer a")) return;
+    e.preventDefault();
+    container.classList.add("past-links");
+    const from = wordAt(...pressedAt);
+    const extend = (ev) => {
+      const to = from && wordAt(ev.clientX, ev.clientY);
+      if (to) document.getSelection().setBaseAndExtent(...from, ...to);
+    };
+    const stop = () => {
+      document.removeEventListener("pointermove", extend);
+      setTimeout(() => container.classList.remove("past-links")); // after the click, which must not follow a link
+    };
+    document.addEventListener("pointermove", extend);
+    for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, stop, { once: true });
+  });
+  // The place in the PDF's text at a point of the window, or null.
+  function wordAt(x, y) {
+    const at = document.caretPositionFromPoint?.(x, y);
+    const range = at ? null : document.caretRangeFromPoint?.(x, y); // older Safari
+    const [node, offset] = at ? [at.offsetNode, at.offset] : range ? [range.startContainer, range.startOffset] : [];
+    return node?.nodeType === Node.TEXT_NODE && node.parentElement.closest(".textLayer") ? [node, offset] : null;
+  }
 
   // Ctrl+wheel (and a trackpad pinch, which arrives as the same thing) zooms the
   // PDF about the pointer. Left to the browser it zooms the whole app, and
@@ -151,6 +225,11 @@ export function createViewer(container, { onScale, onPage, onPageDrawn, onPlace 
     } catch (err) {
       throw new Error(openErrorMessage(err));
     }
+    // A damaged file can load and yet have no first page to show.
+    if (!(await newDoc.getPage(1).catch(() => null))) {
+      newTask.destroy();
+      throw new Error(DAMAGED);
+    }
     const from = await ready();
     if (from === false) { newTask.destroy(); return false; }
     const oldTask = task;
@@ -171,7 +250,7 @@ export function createViewer(container, { onScale, onPage, onPageDrawn, onPlace 
       return "This PDF is locked with a password, so it can't be opened here yet.";
     }
     if (name === "InvalidPDFException") {
-      return "That file doesn't look like a PDF, or it is damaged. Try another file.";
+      return DAMAGED;
     }
     return "That PDF couldn't be opened. Try another file.";
   }
@@ -432,11 +511,15 @@ export function createViewer(container, { onScale, onPage, onPageDrawn, onPlace 
     const pageEl = container.querySelector(`.page[data-page-number="${anchor.page}"]`);
     if (!pageEl || !anchor.marks.length) return;
     const pageBox = pageInnerBox(pageEl);
-    const boxTop = container.getBoundingClientRect().top;
+    const view = container.getBoundingClientRect();
     const top = Math.min(...anchor.marks.map((m) => m.y));
+    // Sideways only if some of it is out of sight, as when zoomed in on another column.
+    const from = pageBox.left - view.left + Math.min(...anchor.marks.map((m) => m.x)) * pageBox.width;
+    const to = pageBox.left - view.left + Math.max(...anchor.marks.map((m) => m.x + m.w)) * pageBox.width;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     container.scrollTo({
-      top: container.scrollTop + (pageBox.top - boxTop) + top * pageBox.height - container.clientHeight / 3,
+      ...((from < 0 || to > container.clientWidth) && { left: container.scrollLeft + from - PASSAGE_EDGE }),
+      top: container.scrollTop + (pageBox.top - view.top) + top * pageBox.height - container.clientHeight / 3,
       behavior: still ? "auto" : "smooth",
     });
     for (const old of container.querySelectorAll(".passage-flash")) old.remove();

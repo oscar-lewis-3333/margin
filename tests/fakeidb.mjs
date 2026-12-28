@@ -1,9 +1,13 @@
 // A small IndexedDB, just enough for js/store.js: transactions that commit when idle, or abort whole.
 // fullFor(n): the next n writes to the notes store fail as if the browser were out of space.
+// close(tell): the browser closes the connections there are, with or without the event that says so.
+// refuseDeletes(on): deleting a note fails.
 export function installIndexedDB() {
   const stores = { notes: new Map(), answers: new Map() };
   const KEY = { notes: "id", answers: "key" };
   let failing = 0;
+  let refusing = false;
+  const open = new Set();
   const later = (fn) => setTimeout(fn, 0);
 
   function transaction(names) {
@@ -39,7 +43,7 @@ export function installIndexedDB() {
           if (name === "notes" && failing > 0) { failing--; throw Object.assign(new Error("full"), { name: "QuotaExceededError" }); }
           keepOld(); map.set(v[KEY[name]], v);
         }),
-        delete: (k) => request(() => { keepOld(); map.delete(k); }),
+        delete: (k) => request(() => { if (refusing) throw new Error("refused"); keepOld(); map.delete(k); }),
         clear: () => request(() => { keepOld(); map.clear(); }),
         count: () => request(() => map.size),
         index: () => ({ getAll: (id) => request(() => [...map.values()].filter((v) => v.docId === id)), count: () => request(() => [...map.values()].filter((v) => v.savedAt).length) }),
@@ -50,10 +54,20 @@ export function installIndexedDB() {
   }
   globalThis.indexedDB = {
     open() {
-      const req = { result: { transaction, createObjectStore: () => ({ createIndex() {} }) } };
+      const connection = {
+        closed: false,
+        transaction(names) {
+          if (connection.closed) throw Object.assign(new Error("closing"), { name: "InvalidStateError" });
+          return transaction(names);
+        },
+        createObjectStore: () => ({ createIndex() {} }),
+      };
+      open.add(connection);
+      const req = { result: connection };
       later(() => req.onsuccess?.());
       return req;
     },
   };
-  return { stores, fullFor: (n) => { failing = n; } };
+  const close = (tell) => { for (const c of open) { c.closed = true; if (tell) c.onclose?.(); } open.clear(); };
+  return { stores, close, fullFor: (n) => { failing = n; }, refuseDeletes: (on) => { refusing = on; } };
 }

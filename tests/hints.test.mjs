@@ -119,3 +119,13 @@ test("picturesSent, seconds, shortDate", () => {
   assert.match(shortDate(Date.now()), /^\d{1,2} \w{3}$/);
   assert.match(shortDate(Date.UTC(2001, 5, 15, 12)), /^15 Jun 2001$/);
 });
+
+test("Try again is named under an answer only while its button is there", () => {
+  const talk = [{ question: "Why?", answer: "Because." }];
+  for (const k of [{ answer: "a", cutOff: true }, { answer: "uses \\frac{1}{2} and \\alpha" }]) {
+    assert.match(statusOf({ ...k, chat: [] }), /Try again/);
+    assert.doesNotMatch(statusOf({ ...k, chat: talk }), /Try again/);
+    assert.match(statusOf({ ...k, chat: talk }), /chat/);
+    assert.match(statusOf({ ...k, chat: [{ question: "q", answer: "a", revealed: true }] }), /Try again/); // the button stays
+  }
+});

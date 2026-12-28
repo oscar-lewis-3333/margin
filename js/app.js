@@ -1,6 +1,6 @@
 // Wires the page together: opening a PDF, the toolbar, and highlight -> explanation card.
 import { createViewer, pageInnerBox } from "./viewer.js";
-import { createSidebar, mac, openOnKeys } from "./sidebar.js";
+import { createSidebar, mac, narrow, openOnKeys } from "./sidebar.js";
 import { saveTyped } from "./ownnote.js";
 import { createBoxSelect } from "./boxselect.js";
 import { createThumbs } from "./thumbs.js";
@@ -15,7 +15,7 @@ import { tidyReply } from "./math.js";
 import { panelTools, splitKinds, tuckAway } from "./calm.js";
 import { APP_NAME } from "./name.js";
 import { initWelcome } from "./welcome.js";
-import { jobs, takeTurn, stopJob, dropJobs } from "./jobs.js";
+import { jobs, takeTurn, orStopped, stopJob, dropJobs } from "./jobs.js";
 import { migrate, orderOf, kindFrom, contentOf, kindOf, sameSummary } from "./notemodel.js";
 import { parseCards, finishedCards, remadeCards, cardId, studied, studyWith, marksOf, withMarks } from "./cards.js";
 import { createReview } from "./review.js";
@@ -126,6 +126,7 @@ window.addEventListener("pagehide", keepPlace);
 
 let doc = { id: null, name: "" }; // the open document
 const entries = new Map();          // note id -> the card's entry
+const onShow = new Set();           // every entry with a card, saved or not
 const typedInto = new Set();        // entries given the reader's own words since this PDF opened
 let era = 0;                        // counts "Delete all": what began in an earlier era saves and sends nothing
 // Its work began before "Delete all", or another PDF has been opened since: it shows nothing
@@ -218,8 +219,9 @@ function placeTip(tip, anchor) {
 
 const markerOf = (note) => ({ id: note.id, anchor: note.selection.anchor, label: note.title || quoteOf(note.selection) });
 
-let storageWarned = false;
+let storageWarned = false; // once for each PDF
 function storageProblem() {
+  refreshExport(); // what is on show can still be saved to a file
   if (storageWarned) return;
   storageWarned = true;
   sidebar.notice(
@@ -230,7 +232,7 @@ function storageProblem() {
 
 // Called whenever the saved notes change, so the Review and Saved tabs follow them too.
 function refreshExport() {
-  $("exportNotes").hidden = ![...entries.values()].some((e) => e.note);
+  $("exportNotes").hidden = ![...onShow].some(exportable);
   for (const entry of entries.values()) placeNote(entry);
   sidebar.setTabs({ review: review.refresh(), saved: savedDeck.refresh() });
 }
@@ -309,6 +311,7 @@ function deckCards(saved) {
       const card = studied(written, k.study); // as the reader has left it
       if (k.out?.includes(card.id)) { if (!saved) removed++; continue; }
       if (!!k.fresh?.includes(card.id) === saved) continue;
+      if (!saved) card.got = card.again = false; // in Review it is new, whatever was marked while it was saved
       const { firstPage, lastPage, section } = entry.selection;
       const page = section && lastPage > firstPage ? `${firstPage}–${lastPage}` : firstPage;
       cards.push({ ...card, key: `${entry.note.id}\n${card.id}`, page, entry, cut: cutNote(k) });
@@ -325,15 +328,27 @@ function setMarks(entry, marks) {
   refreshExport();
 }
 const stillThere = (entry) => !forgotten(entry) && !entry.removed;
-const showCard = ({ entry }) => viewer.showPassage(entry.selection.anchor, entry.selection.box ? entry.selection.parts : []);
+// On a narrow screen the panel lies over the page, so it goes first.
+function showLines({ page, firstPage, anchor, box, parts }) {
+  if (narrow()) { sidebar.close(); viewer.focus(); }
+  if (page) viewer.goToPage(firstPage);
+  else viewer.showPassage(anchor, box ? parts : []);
+}
+const showCard = ({ entry }) => showLines(entry.selection);
 const freshOf = (entry) => kindOf(entry, "cards").fresh || [];
 // The reader's wording, note and Got it / Again for one card.
 const change = ({ entry, id }, changes) => setMarks(entry, { study: studyWith(kindOf(entry, "cards").study, id, changes) });
 // Only wording that differs from what was written is kept; an emptied question or answer goes back to it.
 const editCard = (card, { q, a, hint }) =>
   change(card, { q: q === card.orig.q ? "" : q, a: a === card.orig.a ? "" : a, hint });
+// Back in Review a card is new: a mark made since goes.
+function backToReview(entry, ids) {
+  let study = kindOf(entry, "cards").study || {};
+  for (const id of ids) if (study[id]?.mark) study = studyWith(study, id, { mark: "" });
+  setMarks(entry, { fresh: [...new Set([...freshOf(entry), ...ids])], study });
+}
 const markNew = (entry, q, isNew) =>
-  setMarks(entry, { fresh: isNew ? [...new Set([...freshOf(entry), q])] : freshOf(entry).filter((x) => x !== q) });
+  (isNew ? backToReview(entry, [q]) : setMarks(entry, { fresh: freshOf(entry).filter((x) => x !== q) }));
 const undoNotice = (text, tab, { entry, id }, undo) =>
   sidebar.notice(text, { label: "Undo", run: () => {
     if (!stillThere(entry)) return;
@@ -353,21 +368,20 @@ const review = createReview({
   },
   onSaveAll: () => {
     const { cards } = deckCards(false);
-    const before = [...new Set(cards.map((c) => c.entry))].map((entry) => [entry, freshOf(entry)]);
     // Only the ones shown: one removed, or left unfinished by a cut-off reply, is not saved with them.
-    for (const [entry, fresh] of before) {
-      setMarks(entry, { fresh: fresh.filter((q) => !cards.some((c) => c.entry === entry && c.id === q)) });
-    }
+    const moved = [...new Set(cards.map((c) => c.entry))].map((entry) => [entry, cards.filter((c) => c.entry === entry).map((c) => c.id)]);
+    for (const [entry, ids] of moved) setMarks(entry, { fresh: freshOf(entry).filter((q) => !ids.includes(q)) });
     sidebar.notice(`${cards.length} card${cards.length === 1 ? "" : "s"} saved.`, { label: "Undo", run: () => {
-      for (const [entry, fresh] of before) if (stillThere(entry)) setMarks(entry, { fresh });
+      // These cards only: others may have been made, saved or removed since.
+      for (const [entry, ids] of moved) if (stillThere(entry)) backToReview(entry, ids);
       if (deckCards(false).cards.length) sidebar.showTab("review");
     } });
   },
   onRemove: (card) => {
     const { entry, id } = card;
-    const before = kindOf(entry, "cards").out || [];
-    setMarks(entry, { out: [...before, id] });
-    undoNotice("Card removed.", "review", card, () => setMarks(entry, { out: before }));
+    const removed = () => kindOf(entry, "cards").out || [];
+    setMarks(entry, { out: [...removed(), id] });
+    undoNotice("Card removed.", "review", card, () => setMarks(entry, { out: removed().filter((x) => x !== id) }));
   },
   onRestore: () => {
     for (const entry of entries.values()) if (entry.kinds.cards?.out?.length) setMarks(entry, { out: [] });
@@ -423,7 +437,7 @@ function makeCard(entry, { when, open = false } = {}) {
     when,
     kinds: ALL_KINDS,
     pageNote: !!selection.page,
-    onJump: () => (selection.page ? viewer.goToPage(selection.firstPage) : viewer.showPassage(selection.anchor, selection.box ? selection.parts : [])),
+    onJump: () => showLines(selection),
     onOpenKind: (mode) => openKind(entry, mode),
     onOpen: () => nameNote(entry),
     onRename: (text) => renameNote(entry, text),
@@ -441,6 +455,12 @@ function makeCard(entry, { when, open = false } = {}) {
     open,
   });
   entry.card = card;
+  onShow.add(entry);
+  // A page note left with nothing in it goes. Naming it first, or pressing something else on it, is not leaving it.
+  if (selection.page) card.el.addEventListener("focusout", () => setTimeout(() => {
+    if (!document.hasFocus() || card.el.contains(document.activeElement)) return;
+    if (!entry.removed && !forgotten(entry) && !entry.note && !entry.title && !entry.own && !card.ownText()) discardNote(entry);
+  }));
   if (selection.section) placeNote(entry); // never listed in Notes, even while being made
   card.el.addEventListener("pointerdown", () => selectNote(entry));
   card.el.addEventListener("focusin", () => selectNote(entry));
@@ -513,23 +533,26 @@ function deleteKind(entry, mode, button) {
       sidebar.notice(`“${label}” is now the only explanation in “${nameOf(entry)}”, so it was not deleted.`);
       return;
     }
+    const draft = entry.card.section(mode)?.chat.draft(); // typed under it and not sent
     removeKind(entry, mode);
     sidebar.notice(`Deleted the “${label}” explanation in “${nameOf(entry)}”.`, {
       label: "Undo",
-      run: () => putBack(entry, mode, kept),
+      run: () => putBack(entry, mode, kept, draft),
     });
   });
 }
 // Undo of a deleted explanation. One asked for since is stopped, or, if it
 // has arrived, changes places with it and can itself be brought back.
-function putBack(entry, mode, kept) {
+function putBack(entry, mode, kept, draft) {
   if (!entry.card.el.isConnected) return;
   const other = entry.kinds[mode];
+  const otherDraft = other && entry.card.section(mode)?.chat.draft();
   dropJobs(entry, mode);
   entry.card.removeSection(mode); // that one's fold, chat and draft
   Object.assign(kept, { busy: false, chatJob: null }); // its requests were dropped with it
   entry.kinds[mode] = kept;
   showAnswer(entry, mode);
+  if (draft) entry.card.section(mode)?.chat.setDraft(draft);
   entry.card.section(mode)?.open();
   entry.card.setActions(noteActions(entry));
   refreshMenus(entry);
@@ -537,7 +560,7 @@ function putBack(entry, mode, kept) {
   if (!other?.answer) return;
   sidebar.notice(`Swapped the “${kindLabel(mode)}” explanation in “${nameOf(entry)}” for the one you had deleted.`, {
     label: "Undo",
-    run: () => putBack(entry, mode, other),
+    run: () => putBack(entry, mode, other, otherDraft),
   });
 }
 // Take a kind's fold out of a note (also for a kind that failed: nothing to lose).
@@ -571,8 +594,11 @@ async function restoreNotes() {
   return list.length;
 }
 
+// Notes are exported as they are on show, so that what this browser would not save is in the file too.
+const exportable = (entry) => !entry.removed && !forgotten(entry) && !!(entry.note || entry.own || hasAnswer(entry));
 $("exportNotes").addEventListener("click", () => {
-  const list = [...entries.values()].map((e) => e.note).filter(Boolean);
+  const list = [...onShow].filter(exportable)
+    .map((entry) => ({ ...(entry.note || { createdAt: Date.now(), unsaved: true }), selection: entry.selection, ...contentOf(entry) }));
   if (!list.length) return;
   const base = doc.name.replace(/\.pdf$/i, "") || "Document";
   download(`${base} - notes.md`, notesToMarkdown(doc.name, list, ALL_KINDS));
@@ -592,6 +618,7 @@ function forget() {
   sidebar.clearPending();
   sidebar.clearCards();
   entries.clear();
+  onShow.clear();
   markers.set([]);
   refreshExport();
 }
@@ -742,6 +769,7 @@ let opening = 0; // counts the files chosen: a slow one must not replace one cho
 // Words typed and not saved yet belong to the PDF still open.
 function keepTyped() {
   sidebar.keepPending();
+  sidebar.keepName();
   saveTyped();
 }
 // A page that is going may not wait for the note store, so what is not saved yet is also put where it can be
@@ -754,8 +782,9 @@ window.addEventListener("pagehide", () => {
   const at = Date.now();
   const words = doc.id ? [...new Set([...typedInto, ...entries.values()])].filter((entry) => !entry.removed && !forgotten(entry)).map((entry) => {
     const own = (entry.base?.own || "") !== (entry.own || "");
+    const title = !!entry.title && (entry.base?.title || "") !== entry.title;
     const cards = studyChanges(entry);
-    return (own || cards) && { docId: doc.id, id: entry.note?.id, selection: entry.selection, at, ...(own && { own: entry.own }), ...(cards && { cards }) };
+    return (own || title || cards) && { docId: doc.id, id: entry.note?.id, selection: entry.selection, at, ...(own && { own: entry.own }), ...(title && { title: entry.title }), ...(cards && { cards }) };
   }).filter(Boolean) : [];
   if (words.length) keepWords([...unsavedWords(), ...words].slice(-20));
 });
@@ -780,7 +809,7 @@ function takeUpWords(saved) {
   const mine = all.filter((w) => w.docId === doc.id);
   if (!mine.length) return;
   keepWords(all.filter((w) => w.docId !== doc.id));
-  for (const { id, selection, own, cards, at } of mine) {
+  for (const { id, selection, own, title, cards, at } of mine) {
     if (id && !saved.some((note) => note.id === id)) continue; // deleted since, in another tab
     // A note not saved yet had no id. Another of the same lines, or of the same page, is that note only if
     // the words in it are where these began: otherwise it is a different one, and keeps its own.
@@ -792,11 +821,17 @@ function takeUpWords(saved) {
       for (const card of Object.keys(study)) if (!study[card]) delete study[card];
       setMarks(entry, { study });
     }
-    if (own === undefined || own === entry?.own) continue;
+    const named = (to) => { if (title && title !== to.title) { to.card.setTitle(title); renameNote(to, title); } };
     if (entry) {
+      named(entry);
+      if (own === undefined || own === entry.own) continue;
       entry.card.setOwn(own);
       writeOwn(entry, own);
-    } else if (own) startOwnNote(selection, own).card.setOpen(false);
+    } else if (own || (title && selection.page)) {
+      const made = startOwnNote(selection, own || "");
+      named(made);
+      made.card.setOpen(false);
+    }
   }
 }
 // wanted: the recent PDF this file was asked for, if any.
@@ -832,9 +867,11 @@ async function openFile(file, wanted = null) {
     sidebar.notice("");
     sidebar.clearCards();
     entries.clear();
+    onShow.clear();
     markers.set([]);
     lastKey = null;
     doc = { id, name: file.name };
+    storageWarned = false;
     here = null;
     review.reset();
     savedDeck.reset();
@@ -1044,28 +1081,36 @@ if ($("fileInput").files[0]) openFile($("fileInput").files[0]);
 
 // Drag and drop anywhere on the page. Only files from outside count: a picture
 // or text dragged within the page (which browsers also offer as a file) is ignored.
-let dragDepth = 0;
+// The cover goes when the drag no longer reports being here. Entering and leaving cannot be counted: a part of the
+// page redrawn under the pointer never says that it was left.
+let coverTimer = 0;
+function cover(ms) {
+  clearTimeout(coverTimer);
+  document.body.classList.toggle("dragging", ms > 0);
+  if (ms > 0) coverTimer = setTimeout(cover, ms, 0);
+}
 let draggingHere = false;
-document.addEventListener("dragstart", () => { draggingHere = true; });
+document.addEventListener("dragstart", (e) => { draggingHere = !e.defaultPrevented; });
 document.addEventListener("dragend", () => { draggingHere = false; });
 const hasFiles = (e) => !draggingHere && Array.from(e.dataTransfer?.types || []).includes("Files");
 window.addEventListener("dragenter", (e) => {
   if (!hasFiles(e)) return;
-  dragDepth++;
-  document.body.classList.add("dragging");
+  cover(1500);
 });
 window.addEventListener("dragleave", (e) => {
   if (!hasFiles(e)) return;
-  dragDepth = Math.max(0, dragDepth - 1);
-  if (!dragDepth) document.body.classList.remove("dragging");
+  if (!e.relatedTarget) cover(400); // out of the window, unless it says otherwise by then
 });
-window.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+window.addEventListener("dragover", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  cover(1500);
+});
 window.addEventListener("drop", (e) => {
   if (!hasFiles(e)) return;
   const taken = e.defaultPrevented; // dropped on something that took it (pictures for a Hints check)
   e.preventDefault();
-  dragDepth = 0;
-  document.body.classList.remove("dragging");
+  cover(0);
   if (taken) return;
   const file = e.dataTransfer.files[0];
   if (file) openFile(file);
@@ -1154,16 +1199,14 @@ function readSelection() {
   const startPage = pageElOf(range.startContainer) || pageElOf(range.endContainer);
   const endPage = pageElOf(range.endContainer) || startPage;
   if (!startPage) return null;
+  const first = Number(startPage.dataset.pageNumber);
+  const last = Number(endPage.dataset.pageNumber);
+  const rects = [];
+  for (let n = first; n <= last; n++) rects.push(...(inPageText(range, n)?.rects || []));
+  if (!rects.length) return null;
   // Where the passage sits on its page, as fractions of the page size, so it
   // can be found again at any zoom level.
   const box = pageInnerBox(startPage);
-  // Across pages, the range's rectangles include whole elements it covers (a
-  // page's layers): page-sized, they would make the picture and marker the whole page.
-  const rects = Array.from(range.getClientRects())
-    .filter((r) => r.width > 1 && r.height > 1 && r.width * r.height < 0.9 * box.width * box.height);
-  if (!rects.length) return null;
-  const first = Number(startPage.dataset.pageNumber);
-  const last = Number(endPage.dataset.pageNumber);
   // PDF.js keeps about ten pages drawn. The words of the others are missing from
   // the selection, though it still starts and ends on their pages.
   let partial = false;
@@ -1195,24 +1238,32 @@ function readSelection() {
   };
 }
 
-// A selection across pages, page by page, for a Summary's pictures. The range's
-// own rectangles will not do: they include whole pages, as boxes of elements inside it.
+// The part of a range that is in one page's text, and where its lines are on the screen; null if none is. The
+// range's own rectangles will not do across pages: they include all that lies between, such as whole pages and the
+// markers of other notes.
+function inPageText(range, page) {
+  const pageEl = viewerEl.querySelector(`.page[data-page-number="${page}"]`);
+  const layer = pageEl?.querySelector(".textLayer");
+  if (!layer || !range.intersectsNode(layer)) return null;
+  const own = document.createRange();
+  own.selectNodeContents(layer);
+  if (range.compareBoundaryPoints(Range.START_TO_START, own) > 0) own.setStart(range.startContainer, range.startOffset);
+  if (range.compareBoundaryPoints(Range.END_TO_END, own) < 0) own.setEnd(range.endContainer, range.endOffset);
+  const box = pageInnerBox(pageEl);
+  const rects = [...own.getClientRects()].filter((r) => r.width > 1 && r.height > 1 && r.width * r.height < 0.9 * box.width * box.height);
+  return { own, box, rects };
+}
+// A selection across pages, page by page, for a Summary's pictures.
 function partsOfRange(range, first, last) {
   const parts = [];
   for (let page = first; page <= last; page++) {
-    const pageEl = viewerEl.querySelector(`.page[data-page-number="${page}"]`);
-    const layer = pageEl?.querySelector(".textLayer");
-    if (!layer || !range.intersectsNode(layer)) continue;
-    const own = document.createRange();
-    own.selectNodeContents(layer);
-    if (range.compareBoundaryPoints(Range.START_TO_START, own) > 0) own.setStart(range.startContainer, range.startOffset);
-    if (range.compareBoundaryPoints(Range.END_TO_END, own) < 0) own.setEnd(range.endContainer, range.endOffset);
+    const here = inPageText(range, page);
+    if (!here) continue;
+    const { own, box, rects } = here;
     const words = own.cloneContents();
     for (const br of words.querySelectorAll("br")) br.replaceWith(" ");
     const text = words.textContent.replace(/\s+/g, " ").trim();
     if (!text) continue; // it only reached into the gap before this page
-    const box = pageInnerBox(pageEl);
-    const rects = [...own.getClientRects()].filter((r) => r.width > 1 && r.height > 1 && r.width * r.height < 0.9 * box.width * box.height);
     if (!rects.length) continue;
     const x = Math.max(0, (Math.min(...rects.map((r) => r.left)) - box.left) / box.width);
     const y = Math.max(0, (Math.min(...rects.map((r) => r.top)) - box.top) / box.height);
@@ -1239,6 +1290,7 @@ const DRAG_PX = 4;
 document.addEventListener("pointerdown", (e) => {
   pointerDown = true;
   downOnPdf = container.contains(e.target);
+  document.body.classList.toggle("from-pdf", downOnPdf); // a highlight let go over the panel or toolbar stays in the PDF
   downAt = null;
   if (downOnPdf && e.target !== container) pressedPdf = true; // not its scroll bar
   // A new drag on the PDF is a new highlight, even of the same lines (for
@@ -1258,6 +1310,7 @@ for (const type of ["pointerup", "pointercancel"]) {
   // in the PDF alone: it was handled already. A change to it fires selectionchange.
   document.addEventListener(type, () => {
     pointerDown = false;
+    document.body.classList.remove("from-pdf");
     downAt = null;
     if (downOnPdf) scheduleSettle();
     downOnPdf = false;
@@ -1504,7 +1557,6 @@ function writeOwn(entry, text, leaving = false) {
   if (!text && !hasAnswer(entry) && ![...jobs].some((job) => job.entry === entry)) {
     if (entry.note && entry.title && !entry.own) return; // kept for its name, and nothing was taken out of it
     if (leaving && entry.note) removeNote(entry); // with its Undo, which brings the words back
-    else if (leaving && entry.selection.page) discardNote(entry); // added and left empty
     return;
   }
   if (text === (entry.own || "")) return;
@@ -1549,9 +1601,9 @@ function noteActions(entry) {
   ];
 }
 // The × in a note's corner, or Ctrl+X (⌘X) on the selected note: asked first
-// for a saved note; one with no answer yet just goes.
+// when there is something in it, saved or not; one with no answer yet just goes.
 function closeNote(entry, button) {
-  if (entry.note) confirmThenDelete(entry, button);
+  if (entry.note || entry.own || entry.card.ownText() || hasAnswer(entry)) confirmThenDelete(entry, button);
   else discardNote(entry);
 }
 
@@ -1588,7 +1640,10 @@ function discardNote(entry) {
 // The reader's own name for a note replaces the model's, and is kept.
 function renameNote(entry, text) {
   entry.title = text;
-  if (entry.note) persistNote(entry); // an unsaved note gets it when its answer is saved
+  // An unsaved note gets it when its answer is saved. One being saved now may have been read already; a page note
+  // has no answer coming, and is kept for its name.
+  if (entry.selection.page) typedInto.add(entry);
+  if (entry.note || entry.saving || entry.selection.page) persistNote(entry);
 }
 
 // A note with an answer but no name is named by a small request of its own,
@@ -1668,8 +1723,9 @@ function kindActions(entry, mode, without = new Set()) {
     });
   }
   // After a cut-off answer, the same request again (it was not saved), not "do better than this".
-  // A reply with bare maths is not offered back as the one that was not good enough: it asks afresh.
-  if (replaceable && !k.recorded) list.push({ label: "Try again", run: () => ask(entry, mode, !!(k.cutOff && k.deep), { again: !k.cutOff && !hasBareMaths(k.answer) }) });
+  // A reply with bare maths is not offered back as the one that was not good enough: it asks afresh, and not for a saved answer.
+  const bare = hasBareMaths(k.answer);
+  if (replaceable && !k.recorded) list.push({ label: "Try again", run: () => ask(entry, mode, !!(k.deep && (k.cutOff || bare)), { again: !k.cutOff && !bare, afresh: bare }) });
   if (!k.deep && replaceable && canThinkHarder(entry)) list.push({ label: "Think harder (slower)", run: () => ask(entry, mode, true) });
   // Hints: the hidden solution, only once every rung has been given.
   if (k.answer) list.push(remove);
@@ -1804,7 +1860,7 @@ async function prepare(entry, mode, { title = false, unhelpful = "", chat = null
     pictured: read.images.map((picture) => picture.page),
     notes: read.notes,
     boxed: !!selection.box,
-    onlyPrint: !!(await entry.onlyPrint),
+    onlyPrint: !!(await orStopped(entry.onlyPrint, signal)),
     after: context.after,
     hasPageImage: !!pageImage,
     title,
@@ -1952,8 +2008,9 @@ const NO_PROBLEM =
 // One kind of explanation for a note. deep = false: the fast model.
 // deep = true: "Think harder" on a kind that already has an answer.
 // again: "Try again", which shows the model the answer it is replacing.
+// afresh: the same request again, passing over an answer saved for it.
 // solved: { key, result }, the solution a failed try of Hints had already worked out.
-async function ask(entry, mode, deep = false, { again = false, solved: solvedBefore = null, length = "", type: typeAsked = "", own: ownAsked = "", bulk = null } = {}) {
+async function ask(entry, mode, deep = false, { again = false, afresh = false, solved: solvedBefore = null, length = "", type: typeAsked = "", own: ownAsked = "", bulk = null } = {}) {
   const { card, selection } = entry;
   const fresh = !card.hasSection(mode);
   const section = card.section(mode); // made now, the first time this kind is asked
@@ -1998,7 +2055,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
   const openSettings = { label: "Open Settings", run: () => settings.open() };
   const switchProvider = { label: "Choose another model or provider", run: () => settings.open("switch") };
   let workedOut = solvedBefore;
-  const retry = { label: "Try again", primary: true, run: () => ask(entry, mode, deep, { again, solved: workedOut, length, type: typeAsked, own: ownAsked }) };
+  const retry = { label: "Try again", primary: true, run: () => ask(entry, mode, deep, { again, afresh, solved: workedOut, length, type: typeAsked, own: ownAsked }) };
   // A kind that failed in a note that has (or had) other answers can be taken out.
   const removable = () => (entry.note || hasAnswer(entry) ? [{ label: "Remove", run: () => removeKind(entry, mode) }] : []);
   k.failure = "";
@@ -2078,6 +2135,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
   let streamed = "";
   let ticker = null;
   let reading = ""; // what is being read first, for a box over many pages
+  let queued = waiting; // until its turn comes
   let setAsking = () => {};
   const stopButton = [{ label: "Stop", run: () => stopJob(job) }];
   // An ordinary request offers Stop while it waits its turn, or once it has run
@@ -2094,6 +2152,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     let asking = deepModel.model;
     const tick = () => {
       if (firstAt !== null || ctrl.signal.aborted) return;
+      if (queued) { section.setStatus("Waiting for the explanation before it to finish", true); return; }
       if (reading) { section.setStatus(reading, true); return; }
       const waited = Math.round((performance.now() - started) / 1000);
       section.setStatus(`Thinking harder with ${asking}: ${waited} s so far. This is slower and can take a minute or more`, true);
@@ -2114,6 +2173,8 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     bulk?.alive(); // its turn: the time without a reply counts from here
     if (!deep && !waiting) offerStopLater();
     started = performance.now(); // timings leave out the wait
+    queued = false;
+    if (deep) setAsking(deepModel.model); // the seconds count from here
     const onProgress = (text) => {
       if (ctrl.signal.aborted) return;
       reading = text;
@@ -2203,10 +2264,16 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
         x.requestKey === requestKey && (mode !== "summary" || sameSummary(x, asked))));
       if (twin) {
         // Kinds chosen on this card while it waited are asked on the note that takes its place.
-        const chosen = [...jobs].filter((j) => j.entry === entry && j.mode && j !== job).map((j) => j.mode);
+        const chosen = [...jobs].filter((j) => j.entry === entry && j.mode && j !== job && !j.stopped).map((j) => j.mode);
         dropJobs(entry);
         entry.removed = true;
         card.remove();
+        if (entry.title) { // the name they typed here goes with them, as in sampleguide.js
+          const was = twin.title;
+          const name = (text) => { twin.card.setTitle(text); renameNote(twin, text); };
+          name(entry.title);
+          if (was) sidebar.notice(`Renamed “${was}” to “${entry.title}”.`, { label: "Undo", run: () => { if (!twin.removed && !forgotten(twin)) name(was); } });
+        }
         twin.card.reveal();
         if (twin.card.hasSection(mode)) twin.card.section(mode).open();
         for (const other of new Set(chosen)) addKind(twin, other);
@@ -2217,7 +2284,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
     // Asked before (here or in another visit): reuse the saved answer, send nothing.
     // Hints trying again solves afresh rather than reading the last attempt.
     const fresh = mode === "hints" && again;
-    let saved = fresh ? null : await lookUp(answerKey, requestKey);
+    let saved = fresh || (afresh && mode !== "hints") ? null : await lookUp(answerKey, requestKey); // for Hints, the solution
     if (ctrl.signal.aborted) return;
 
     let result;
@@ -2274,7 +2341,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       k.lastSent = { ...k.lastSent, system: system + "\n\n----- then, for the first hint, with the solution -----\n\n" + firstHint(HIDDEN_SOLUTION) };
       const hintModel = deep ? "think-harder:" + deepModel.id : option.id;
       cacheKey = await digest(hintModel, firstHint(solution, false));
-      saved = fresh ? null : await lookUp(cacheKey, await digest(hintModel, reqSystem));
+      saved = fresh || afresh ? null : await lookUp(cacheKey, await digest(hintModel, reqSystem));
       if (ctrl.signal.aborted) return;
     }
     if (saved) {
@@ -2350,6 +2417,7 @@ async function ask(entry, mode, deep = false, { again = false, solved: solvedBef
       return;
     }
     await persistNote(entry);
+    if (entry.removed) return; // another tab had made the same note
     if (mode === "cards" && !bulk) cardsArrived(entry); // they have left Notes
     section.setActions(kindActions(entry, mode));
     inviteAnswer(entry, mode);

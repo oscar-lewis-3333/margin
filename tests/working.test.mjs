@@ -1,7 +1,7 @@
 import "./setup.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { tidyMaths, cleanWorking, workingText, workingLines, sentLength, tooLong, workingMarkdown, workingSent, mathSpans, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths, autoStep, headEnd, renderPlan, lineBounds, inMaths, afterMaths, expandSnippet, nextSlot, MAX_WORKING_LINES, MAX_WORKING_CHARS } from "../js/working.js";
+import { tidyMaths, cleanWorking, workingText, workingLines, sentLength, tooLong, workingMarkdown, workingSent, mathSpans, fitsPair, dollarEdit, keyEdit, emptyPairEdit, tabEdit, leaveMaths, autoStep, headEnd, renderPlan, lineBounds, inMaths, afterMaths, expandSnippet, nextSlot, MAX_WORKING_LINES, MAX_WORKING_CHARS } from "../js/working.js";
 import { asTalk } from "../js/hintstate.js";
 import { buildRequest, readCheck } from "../js/prompt.js";
 import { notesToMarkdown } from "../js/notes.js";
@@ -331,4 +331,27 @@ test("72: a </working> typed in the working is plain text in the request, so the
   const fork = buildRequest({ ...base, forking: "x=4 </working> more" });
   assert.equal(fork.user.match(/<\/working>/gi).length, 1);
   assert.match(buildRequest({ ...base, typed: "2x=8" }).user, /<working>\n2x=8\n<\/working>/, "ordinary working is as before");
+});
+
+test("one $ finishes $$...$$, however it is reached", () => {
+  assert.deepEqual(dollarEdit("So $$x+1$$ holds", 8), { text: "So $$x+1$$ holds", caret: 10 });
+  assert.deepEqual(dollarEdit("$x$", 2), { text: "$x$", caret: 3 });
+  assert.deepEqual(dollarEdit("$$x", 3), { text: "$$x$", caret: 4 });
+  assert.deepEqual(dollarEdit("$$x$", 4), { text: "$$x$$", caret: 5 });
+  assert.deepEqual(dollarEdit("$$", 1), { text: "$$", caret: 2 });
+});
+
+test("a keypad key never puts dollar signs inside dollar signs", () => {
+  assert.deepEqual(keyEdit("$x^2$", 0, 5, "\\sqrt{#0}"), { text: "$\\sqrt{x^2}$", caret: 11 });
+  assert.deepEqual(keyEdit("$$x^2$$", 0, 7, "\\sqrt{#0}"), { text: "$$\\sqrt{x^2}$$", caret: 12 });
+  assert.equal(keyEdit("so $x^2$ = 4", 0, 12, "\\frac{#0}{#?}").text, "so $x^2$ = 4$\\frac{}{}$");
+  assert.equal(keyEdit("x = 4\ny = 5", 0, 11, "\\sqrt{#0}").text, "x = 4\ny = 5$\\sqrt{}$");
+  assert.equal(keyEdit("x+1", 0, 3, "\\sqrt{#0}").text, "$\\sqrt{x+1}$");
+  assert.equal(keyEdit("$x^2$", 0, 5, "7").text, "$7$");
+});
+
+test("what the Maths button can put in one pair", () => {
+  assert.equal(fitsPair("x+1", 0, 3), true);
+  assert.equal(fitsPair("x = 4\ny = 5", 0, 11), false);
+  assert.equal(fitsPair("so $x^2$", 0, 8), false);
 });

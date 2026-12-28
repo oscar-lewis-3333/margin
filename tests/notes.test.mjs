@@ -156,3 +156,13 @@ test("the reader's own words: a change in either tab is kept, and clearing them 
   assert.equal(mergeNote(n("old"), n("mine"), n("theirs")).own, "mine");
   assert.equal(mergeNote(n("old"), n(""), n("old")).own, "");
 });
+
+test("notesToMarkdown: symbols in the quote and the file's name are not taken for Markdown", () => {
+  const line = "# of samples: from $5 to $10 for <T> and a * b_1";
+  const md = notesToMarkdown("my_draft_*v2*.pdf", [saved({ selection: { ...saved().selection, text: line } })], kinds);
+  assert.match(md, /^# Notes on my\\_draft\\_\\\*v2\\\*\.pdf/);
+  assert.ok(md.includes("> \\# of samples: from \\$5 to \\$10 for \\<T> and a \\* b\\_1"), md);
+  assert.ok(md.includes("Because $x$."), "an answer's maths is left alone");
+  assert.match(notesToMarkdown("D", [saved({ selection: { ...saved().selection, text: "2. Second" } })], kinds), /> 2\\\. Second/);
+  assert.match(notesToMarkdown("D", [saved({ unsaved: true })], kinds), /Not saved in this browser/);
+});

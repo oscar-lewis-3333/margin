@@ -38,7 +38,8 @@ export function makeFace() {
       side.textContent = turned ? "Answer" : "Question";
       el.classList.toggle("turned", turned);
       const text = turned ? card.a : card.q;
-      if (text !== shown) renderReply(words, (shown = text), { seen: false });
+      const lines = !!card.orig && text !== (turned ? card.orig.a : card.orig.q); // the reader's wording: their lines stay lines
+      if (text !== shown) renderReply(words, (shown = text), { seen: false, lines });
     },
   };
 }

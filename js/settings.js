@@ -313,6 +313,8 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {}, onCho
 
   // Another tab changed a setting. What is asked goes by what is stored, so the pickers must show it.
   window.addEventListener("storage", (e) => {
+    // Or a key would be saved for, and sent to, a provider that this panel does not name.
+    if (dialog.open && providerSelect.value !== chosenProvider().id) { keyTest?.abort(); showProvider(); }
     const chosen = [MODE_NAME, SUMMARY_LENGTH_NAME, SUMMARY_TYPE_NAME, SUMMARY_OWN_NAME, CODE_LANGUAGE_NAME, ANSWER_LANGUAGE_NAME, CHOOSE_NAME, CHOOSE_LENGTH_NAME];
     if (e.key !== null && !chosen.includes(e.key)) return;
     showType();
@@ -413,6 +415,7 @@ export function initSettings({ onLanguage = () => {}, onTiming = () => {}, onCho
     if (save()) say("Key saved in this browser.", "ok");
   });
   $("removeKey").addEventListener("click", () => {
+    keyTest?.abort(); // a test that passed would save it again
     write(keyName(chosenProvider()), null);
     input.value = "";
     say("Key removed from this browser.");
