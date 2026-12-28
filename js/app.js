@@ -30,7 +30,7 @@ import { same, earned, createMarkers, notesToMarkdown, download } from "./notes.
 import { notesFor, tallyFor, deleteNote, countNotes, savedAnswer, saveAnswer, deleteEverything, watchDeletions, whenFull, fileDigest, textDigest } from "./store.js";
 import * as recent from "./recent.js";
 import { createRecentView, titleOf, askAgainWords } from "./recentview.js";
-import { isSample } from "./sample.js";
+import { documentId, isSample } from "./sample.js";
 import { friendlyMessage, suggestsSwitch } from "./providers/errors.js";
 import {
   initSettings, loadKey, modelChoice, deepChoice, isAutoExplain, readerLevel, currentMode, setMode,
@@ -846,7 +846,7 @@ async function openFile(file, wanted = null) {
     mine = ++opening;
     const bytes = await file.arrayBuffer();
     const bytesLong = bytes.byteLength; // PDF.js takes the bytes, and leaves none here
-    const id = await fileDigest(bytes).catch(() => null); // before PDF.js takes the bytes
+    const id = documentId(await fileDigest(bytes).catch(() => null)); // before PDF.js takes the bytes
     let from = null; // where this PDF was left
     const shown = await viewer.open(bytes, async () => {
       if (mine !== opening) return false;

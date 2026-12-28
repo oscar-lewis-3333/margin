@@ -5,8 +5,11 @@ import { dropBoxMark, splitTitle } from "./prompt.js";
 export const SAMPLE = {
   url: "sample/why-averaging-smooths.pdf",
   name: "Why averaging smooths (sample).pdf",
-  digest: "3e6ea4c6ec7e3b1e3a6203285c2a988f3ffbe9a5a05d7a233060537bbd2f17a8", // of its bytes, so it is recognised however it is opened
+  digest: "3e6ea4c6ec7e3b1e3a6203285c2a988f3ffbe9a5a05d7a233060537bbd2f17a8", // of its first printing: what its notes are kept under
+  bytes: "003c46ddc067be8788b7992a9a3ae8d1d8879bbae9b29e0fc197eb97afe1e88f", // of the file as it is now, with the same words in the same places
 };
+// What a PDF's notes are kept under, from the digest of its bytes: that digest, so it is recognised however it is opened.
+export const documentId = (digest) => (digest === SAMPLE.bytes ? SAMPLE.digest : digest);
 export const isSample = (docId) => docId === SAMPLE.digest;
 
 // Fetched once, when the sample is opened. Null if it could not be: then it is tried again the next time.

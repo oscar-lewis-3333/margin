@@ -3,9 +3,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { inflateSync } from "node:zlib";
 import katex from "katex";
 import * as recorded from "../js/sampleanswers.js";
-import { SAMPLE, isSample, placesFor, recordingOf, recordedAs, recordedNote, selectionOf } from "../js/sample.js";
+import { SAMPLE, documentId, isSample, placesFor, recordingOf, recordedAs, recordedNote, selectionOf } from "../js/sample.js";
 import { MODES } from "../js/prompt.js";
 import { tidyReply } from "../js/math.js";
 import { hasBareMaths } from "../js/replyutil.js";
@@ -20,11 +21,35 @@ const drag = (page, rects, text = "") => ({ text, firstPage: page, lastPage: pag
 const box = (page, x, y, w, h, text = "") => ({ text, firstPage: page, lastPage: page, box: true, region: { x, y, w, h }, anchor: { page, marks: [{ x, y, w, h }] } });
 const found = (selection) => placesFor(selection, PLACES).place?.id ?? null;
 
-test("the sample is known by its bytes: if this fails the PDF has changed, and its answers must be recorded again", () => {
+test("the sample is known by its bytes: if this fails the PDF has changed. If its words or their places have, its answers must be recorded again", () => {
   const digest = createHash("sha256").update(read(SAMPLE.url)).digest("hex");
-  assert.equal(SAMPLE.digest, digest);
-  assert.ok(isSample(digest));
-  assert.ok(!isSample(null));
+  assert.equal(SAMPLE.bytes, digest);
+  assert.ok(isSample(documentId(digest)));
+  assert.ok(!isSample(documentId(null)));
+});
+
+test("notes on the sample's first printing are still found, and other PDFs keep their own identity", () => {
+  assert.equal(documentId(SAMPLE.bytes), SAMPLE.digest);
+  assert.equal(documentId(SAMPLE.digest), SAMPLE.digest, "a copy of the first printing, kept for reading offline");
+  assert.equal(documentId("ab12"), "ab12");
+  assert.equal(documentId(null), null);
+});
+
+test("no letter at the end of a line of the sample is cut off: each page shows a little more than its column of text", () => {
+  const pdf = read(SAMPLE.url);
+  const text = pdf.toString("latin1");
+  const paper = Number(text.match(/\/MediaBox \[0 0 ([\d.]+)/)[1]) / 0.24; // the pages are drawn at 0.24 points a unit
+  let pages = 0;
+  for (const m of text.matchAll(/\/Length (\d+)[^>]*>>\s*stream\r?\n/g)) {
+    const at = m.index + m[0].length;
+    const drawn = inflateSync(pdf.subarray(at, at + Number(m[1]))).toString("latin1");
+    const [, x, w, column] = drawn.match(/^\.2\d+ 0 0 [^q]*q\s+([\d.]+) [\d.]+ ([\d.]+) [\d.]+ re\s+W\*? n\s+q\s+[\d.]+ 0 0 [\d.]+ ([\d.]+)/)?.map(Number) || [];
+    if (!column) continue; // a font
+    assert.ok(x < column - 12, "on the left");
+    assert.ok(x + w > paper - column + 12, "on the right");
+    pages++;
+  }
+  assert.equal(pages, 3);
 });
 
 test("the recordings are kept word for word", () => {

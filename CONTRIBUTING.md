@@ -94,7 +94,7 @@ opening a pull request, please:
 | `js/menu.js` | What the menus behind an arrow share: how they close |
 | `js/providers/` | One file per provider, plus shared helpers |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installing the app and opening it offline |
-| `sample/` | The sample PDF, written for the project. If it changes, its explanations must be recorded again (`tests/sample.test.mjs` says so) |
+| `sample/` | The sample PDF, written for the project. If its words or their places change, its explanations must be recorded again; if only its bytes do, put their digest in `SAMPLE.bytes` (`js/sample.js`) so that notes on it are still found |
 | `tools/` | The version stamp and the git hook |
 | `vendor/` | PDF.js and KaTeX, unmodified, with their licences |
 
